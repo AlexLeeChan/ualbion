@@ -29,7 +29,7 @@ public class MapSounds : GameComponent
 
             if (e.SoundId.IsNone) // Makes the place silent
                 _sounds.RemoveAll(x => x.X == source.X && x.Y == source.Y);
-            else if (_sounds.Count < SavedGame.MaxSounds)
+            else if (e.RestartProbability != 0 && _sounds.Count < SavedGame.MaxSounds) // Zero = only once
                 _sounds.Add((source.X, source.Y, e));
         });
     }
@@ -64,7 +64,7 @@ public class MapSounds : GameComponent
         var oldContext = Context;
         foreach (var sound in save.Sounds)
         {
-            if (sound is not { IsUsed: true })
+            if (sound is not { IsUsed: true, Probability: > 0 })
                 continue;
 
             var id = SampleId.FromDisk(sound.SampleNumber, AssetMapping.Global);

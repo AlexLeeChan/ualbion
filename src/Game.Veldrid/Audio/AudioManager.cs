@@ -198,7 +198,7 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         var source = _device.CreateSource(buffer);
         float baseVolume = e.Volume == 0 ? 1.0f : e.Volume / 255.0f;
         source.Volume = baseVolume * _fxGain;
-        source.Looping = e.Mode == SoundMode.LocalLoop;
+        source.Looping = e.Mode == SoundMode.LocalLoop && e.RestartProbability != 0;
         source.Position = tileSize * new Vector3(context.Source.X, context.Source.Y, 0.0f);
         source.SourceRelative = context.Source.AssetId.Type != AssetType.Map; // If we couldn't localise the sound then play it at (0,0) relative to the player.
         source.ReferenceDistance = 1.0f * tileSize.X;
