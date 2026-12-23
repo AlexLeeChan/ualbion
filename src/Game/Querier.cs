@@ -78,11 +78,10 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
 
         OnQuery<QueryConsciousEvent, bool>(q =>
         {
+            // Someone who isn't in the party can't take part in the conversation either.
             var state = Resolve<IGameState>();
-            var member = state.GetSheet(q.PartyMemberId.ToSheet());
-            if (member == null)
-                return false;
-            return (member.Combat.Conditions & PlayerConditions.UnconsciousMask) == 0;
+            return state.Party?[q.PartyMemberId] != null
+                && PlayerConditionMasks.CanAct(state.GetSheet(q.PartyMemberId.ToSheet()));
         });
 
         OnQuery<QueryEventUsedEvent, bool>(_ =>
