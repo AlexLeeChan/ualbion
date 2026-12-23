@@ -10,6 +10,9 @@ using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Core;
+using UAlbion.Game;
+using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
 using UAlbion.Game.Magic;
 using UAlbion.Game.Scenes;
@@ -146,19 +149,103 @@ public class PartyRulesTests
         Assert.True(game.Observer.IsGameOver);
     }
 
+    // Start a fight by way of an event chain that writes a text when it's over, without ending the fight
+    static AlbionTask StartFight(HeadlessGame game)
+    {
+        var fight = new EventNode(0, Event.Parse("encounter MonsterGroup.TwoSkrinn1 CombatBackground.Dungeon", out _));
+        var won = new EventNode(2, new TextEvent(1, TextLocation.NoPortrait, SheetId.None));
+        var lost = new EventNode(3, new TextEvent(2, TextLocation.NoPortrait, SheetId.None));
+        var result = new BranchNode(1, new QueryPreviousActionResultEvent(QueryOperation.NonZero, 0, 0)) { Next = won, NextIfFalse = lost };
+        fight.Next = result;
+        var set = new TestEventSet(((MapId)game.Maps.Current.MapId).ToMapText(), fight, result, won, lost);
+
+        game.Observer.Texts.Clear();
+        var task = game.Exchange.RaiseA(new TriggerChainEvent(set, 0, new EventSource(game.Maps.Current.MapId, TriggerType.Normal)), null);
+        Assert.Equal(SceneId.Combat, game.Exchange.Resolve<ISceneManager>().ActiveSceneId);
+        Assert.False(task.IsCompleted);
+        Assert.Empty(game.Observer.Texts);
+        return task;
+    }
+
+    static void EndFight(HeadlessGame game, CombatResult result) => game.Exchange.Raise(new EndCombatEvent(result), null);
+
     [GameDataFact]
-    public void UnfitLeaderIsReplacedAfterTheFightTest()
+    public void ChainWaitsForTheEndOfTheFightTest()
+    {
+        CheckChain(CombatResult.Victory, "text 1");
+        CheckChain(CombatResult.Retreat, "text 2");
+    }
+
+    static void CheckChain(CombatResult result, string expected)
+    {
+        var game = NewGame("Drirr");
+        var task = StartFight(game);
+        EndFight(game, result);
+        game.Finish(() => task.IsCompleted, "fight");
+        Assert.Contains(expected, Assert.Single(game.Observer.Texts));
+        Assert.False(game.IsAskingForLeader);
+        Assert.NotEqual(SceneId.Combat, game.Exchange.Resolve<ISceneManager>().ActiveSceneId);
+    }
+
+    [GameDataFact]
+    public void EverythingWaitsForTheNewLeaderAfterAFightTest()
+    {
+        var game = NewGame("Drirr");
+        game.Exchange.Raise(StartClockEvent.Instance, null);
+        var clock = game.Exchange.Resolve<IClock>();
+        var task = StartFight(game);
+        game.Exchange.Raise(Event.Parse("change_status PartyMember.Tom Insane SetToMaximum", out _), null);
+        Assert.False(game.IsAskingForLeader); // Not in the middle of a turn
+
+        EndFight(game, CombatResult.Victory);
+        Assert.True(game.IsAskingForLeader);
+        Assert.False(task.IsCompleted);
+        Assert.False(clock.IsRunning);
+        Assert.Empty(game.Observer.Texts);
+
+        game.Exchange.Raise(new RespondEvent(1), null);
+        Assert.Equal((PartyMemberId)Base.PartyMember.Drirr, game.Party.Leader.Id);
+        game.Finish(() => task.IsCompleted, "fight");
+        Assert.True(clock.IsRunning);
+        Assert.Contains("text 1", Assert.Single(game.Observer.Texts));
+    }
+
+    [GameDataFact]
+    public void TheRoundWaitsForTheNewLeaderTest()
+    {
+        var game = NewGame("Drirr");
+        var task = StartFight(game);
+        game.Exchange.Raise(Event.Parse("change PartyMember.Tom Health SetToMinimum", out _), null);
+        var round = game.Exchange.RaiseA(new BeginCombatRoundEvent(), null);
+        Assert.True(game.IsAskingForLeader);
+        Assert.False(round.IsCompleted);
+
+        game.Exchange.Raise(new RespondEvent(1), null);
+        Assert.True(round.IsCompleted);
+        Assert.Equal((PartyMemberId)Base.PartyMember.Drirr, game.Party.Leader.Id);
+        Assert.False(task.IsCompleted); // Only the round is over
+    }
+
+    [GameDataFact]
+    public void LosingEveryoneInAFightIsLeftToTheBattleTest()
+    {
+        var game = NewGame();
+        StartFight(game);
+        game.Exchange.Raise(Event.Parse("change PartyMember.Tom Health SetToMinimum", out _), null);
+        game.Do(new CheckLeaderEvent());
+        Assert.False(game.Observer.IsGameOver);
+        EndFight(game, CombatResult.PartyKilled);
+        Assert.True(game.Observer.IsGameOver);
+    }
+
+    [GameDataFact]
+    public void LookingIntoTheBackpackDoesNotChangeTheLeaderTest()
     {
         var game = NewGame("Drirr");
         game.Do("change_status PartyMember.Tom Insane SetToMaximum");
-        game.Do(new SetSceneEvent(SceneId.Inventory)); // Looking into the backpack changes nothing
+        game.Do(new SetSceneEvent(SceneId.Inventory));
         game.Do(new SetSceneEvent(SceneId.World2D));
         Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
-
-        game.Do(new SetSceneEvent(SceneId.Combat));
-        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
-        game.Do(new SetSceneEvent(SceneId.World2D));
-        Assert.Equal((PartyMemberId)Base.PartyMember.Drirr, game.Party.Leader.Id);
     }
 
     [GameDataFact]

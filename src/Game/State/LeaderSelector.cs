@@ -13,54 +13,37 @@ namespace UAlbion.Game.State;
 /// who could, the game is over.
 ///
 /// The leader is replaced as soon as he loses consciousness, but being paralysed, asleep, insane, panicking or
-/// on the run only disqualifies him after a trap or a fight. During a fight nothing happens: the battle has its
-/// own rules for defeat, and the question is asked when it is over.
+/// on the run only disqualifies him after a trap, after each turn of a fight, and when the fight is over. The
+/// battle itself decides when it is lost, so during a fight having nobody left isn't the end yet.
 /// </summary>
 public class LeaderSelector : GameComponent
 {
     AlbionTaskCore _pending;
-    bool _isFighting;
 
     public LeaderSelector()
     {
         AfterAsync<DataChangeEvent>(_ => Check(PlayerConditions.Unconscious));
         AfterAsync<ChangeStatusEvent>(_ => Check(PlayerConditions.Unconscious));
         AfterAsync<TrapEvent>(_ => Check(PlayerConditionMasks.CannotLead));
-        AfterAsync<SetSceneEvent>(OnSceneChanged);
         AfterAsync<HourElapsedEvent>(_ => Check(PlayerConditions.Unconscious));
+        OnAsync<CheckLeaderEvent>(_ => Check(PlayerConditionMasks.CannotLead, true));
         OnAsync<SelectLeaderEvent>(_ => Select());
-        On<LoadGameEvent>(_ => Reset());
-        On<NewGameEvent>(_ => Reset());
+        On<LoadGameEvent>(_ => _pending = null);
+        On<NewGameEvent>(_ => _pending = null);
     }
 
-    void Reset()
-    {
-        _pending = null;
-        _isFighting = false;
-    }
+    SceneId? Scene => TryResolve<ISceneManager>()?.ActiveSceneId;
+    bool IsFighting => Scene == SceneId.Combat;
+    bool IsOnMap => Scene is SceneId.World2D or SceneId.World3D or SceneId.Inventory;
 
-    AlbionTask OnSceneChanged(SetSceneEvent e)
-    {
-        if (e.SceneId == SceneId.Combat)
-            _isFighting = true;
-
-        if (!_isFighting || e.SceneId is not (SceneId.World2D or SceneId.World3D))
-            return AlbionTask.CompletedTask;
-
-        _isFighting = false;
-        return Check(PlayerConditionMasks.CannotLead);
-    }
-
-    bool IsOnMap => !_isFighting && TryResolve<ISceneManager>()?.ActiveSceneId is SceneId.World2D or SceneId.World3D or SceneId.Inventory;
-
-    AlbionTask Check(PlayerConditions conditions)
+    AlbionTask Check(PlayerConditions conditions, bool evenInFight = false)
     {
         if (_pending != null)
             return _pending.UntypedTask;
 
         var state = TryResolve<IGameState>();
         var leader = state?.Loaded == true ? state.Party?.Leader : null;
-        if (leader == null || !IsOnMap)
+        if (leader == null || !(IsOnMap || evenInFight && IsFighting))
             return AlbionTask.CompletedTask;
 
         var sheet = state.GetSheet(leader.Id.ToSheet());
@@ -95,7 +78,8 @@ public class LeaderSelector : GameComponent
 
         if (candidates.Length == 0)
         {
-            await RaiseA(new GameOverEvent());
+            if (!IsFighting)
+                await RaiseA(new GameOverEvent());
             return;
         }
 

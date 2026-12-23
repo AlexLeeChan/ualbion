@@ -39,7 +39,8 @@ public class CombatManager : GameComponent
     Battle _currentBattle;
     CombatResult _lastResult;
 
-    // The rest of the event chain has to wait for the end of the fight: it usually depends on who won.
+    // The rest of the event chain has to wait for the end of the fight: it usually depends on who won. If the leader
+    // didn't make it, it also has to wait until the player has chosen a new one.
     async AlbionTask Fight(EncounterEvent e)
     {
         var context = Context as EventContext;
@@ -52,8 +53,16 @@ public class CombatManager : GameComponent
             return;
 
         await done.UntypedTask;
+        if (_currentBattle == null) // Another game was loaded
+            return;
+
+        _currentBattle = null;
+        var result = _lastResult;
+        if (result != CombatResult.PartyKilled)
+            await RaiseA(new CheckLeaderEvent());
+
         if (context != null)
-            context.LastEventResult = _lastResult is CombatResult.Victory or CombatResult.Surrender;
+            context.LastEventResult = result is CombatResult.Victory or CombatResult.Surrender;
     }
 
     void AbortActiveBattle()
@@ -61,8 +70,9 @@ public class CombatManager : GameComponent
         if (_currentBattle == null)
             return;
         Info("[Combat] aborting live battle (load/new game supersedes it)");
-        _currentBattle.AbortForLoad();
+        var battle = _currentBattle;
         _currentBattle = null;
+        battle.AbortForLoad();
     }
 
     bool BeginCombat(MonsterGroupId groupId, SpriteId backgroundId, Action onEnded)

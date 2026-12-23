@@ -59,7 +59,7 @@ class ConversationPlayer : Component
     }
 
     static readonly PropertyInfo ChildrenProperty = typeof(Component).GetProperty("Children", BindingFlags.Instance | BindingFlags.NonPublic);
-    static IEnumerable<IComponent> Descendants(IComponent component) =>
+    public static IEnumerable<IComponent> Descendants(IComponent component) =>
         ((IEnumerable<IComponent>)ChildrenProperty.GetValue(component))!
             .Where(x => x.IsSubscribed)
             .SelectMany(x => Descendants(x).Prepend(x));

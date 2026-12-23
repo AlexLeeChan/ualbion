@@ -311,6 +311,8 @@ public class Battle : GameComponent, IReadOnlyBattle
             await TakeTurnWithScripts(attacker, isParty);
             if (Exchange == null || _combatEnded) return;
             await AnnounceFallenMembers(awake);
+            if (Exchange == null || _combatEnded) return;
+            await RaiseA(new CheckLeaderEvent()); // The round goes on when there is a leader again
             // The turn itself may end the battle (kill, retreat, boss surrender -> endgame):
             // HandleCombatEnd detaches this component, and RaiseA on a detached component
             // throws NRE — re-check before the post-turn pause.

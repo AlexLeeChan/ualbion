@@ -16,6 +16,7 @@ using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game;
+using UAlbion.Game.Combat;
 using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
@@ -24,6 +25,7 @@ using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
 using UAlbion.Game.Tests;
 using UAlbion.Game.Text;
+using UAlbion.Scripting;
 
 namespace UAlbion.Tests;
 
@@ -67,6 +69,9 @@ sealed class HeadlessGame
             .Attach(new MockCursorManager())
             .Attach(new GameWindow(720, 480, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height))
             .Attach(new TestSceneManager())
+            .Attach(new SceneStack())
+            .Attach(new MonsterFactory())
+            .Attach(new CombatManager())
             .Attach(new TestClock())
             .Attach(new RandomNumberGenerator())
             .Attach(new EventChainManager())
@@ -110,8 +115,25 @@ sealed class HeadlessGame
         }
     }
 
+    /// <summary>Is the window that asks for the new leader open?</summary>
+    public bool IsAskingForLeader => ConversationPlayer
+        .Descendants((Component)Exchange.Resolve<IDialogManager>())
+        .Any(x => x.GetType().Name == "PartyMemberPromptDialog");
+
     public T Query<T>(IQueryEvent<T> e) => Exchange.RaiseQuery(e, null);
     public IAssetManager Assets => Exchange.Resolve<IAssetManager>();
+}
+
+/// <summary>Any events as one chain</summary>
+class TestEventSet(StringSetId texts, params EventNode[] nodes) : IEventSet
+{
+    public AssetId Id => new EventSetId(AssetType.EventSet, 999);
+    public StringSetId StringSetId => texts;
+    public IList<EventNode> Events => nodes;
+    public IList<ushort> Chains => [0];
+    public IList<ushort> ExtraEntryPoints => null;
+    public ushort GetChainForEvent(ushort index) => 0;
+    public DecompilationResult Decompiled { get; set; }
 }
 
 class TestObserver : Component
@@ -147,11 +169,20 @@ class TestClock : ServiceComponent<IClock>, IClock
 
 class TestSceneManager : ServiceComponent<ISceneManager>, ISceneManager
 {
-    public IScene ActiveScene => null;
+    public IScene ActiveScene { get; }
     public SceneId ActiveSceneId { get; private set; } = SceneId.World2D;
     public IScene GetScene(SceneId sceneId) => null;
     public ICamera Camera => null;
-    public TestSceneManager() => On<SetSceneEvent>(e => ActiveSceneId = e.SceneId);
+    public TestSceneManager()
+    {
+        ActiveScene = AttachChild(new TestScene());
+        On<SetSceneEvent>(e => ActiveSceneId = e.SceneId);
+    }
+
+    class TestScene() : Container("Test"), IScene // One for everything
+    {
+        public ICamera Camera => null;
+    }
 }
 
 /// <summary>Provides the data of the current map and fires its chains, but doesn't build anything that can be seen.</summary>
