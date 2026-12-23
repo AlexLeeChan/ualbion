@@ -459,16 +459,19 @@ public class AutomapDialog : GameComponent
         if (_floorMinis.TryGetValue(floorIndex, out var cached))
             return cached;
 
-        var mini = Assets.LoadTexture(fc.SpriteId) switch
-        {
-            IReadOnlyTexture<byte> { Regions.Count: > 0 } indexed => Shrink(indexed.GetRegionBuffer(0), static x => x),
-            PaletteShadedTexture { Regions.Count: > 0 } shaded => Shrink(shaded.GetRegionBuffer(0), PaletteShadedTexture.PaletteIndex),
-            _ => null
-        };
+        var mini = Shrink(Assets.LoadTexture(fc.SpriteId));
 
         _floorMinis[floorIndex] = mini; // cache nulls too — don't retry failures per tile
         return mini;
     }
+
+    /// <summary>TilePx x TilePx palette indices of a floor picture, or null when it has none (plain true colour)</summary>
+    internal static byte[] Shrink(ITexture floor) => floor switch
+    {
+        IReadOnlyTexture<byte> { Regions.Count: > 0 } indexed => Shrink(indexed.GetRegionBuffer(0), static x => x),
+        PaletteShadedTexture { Regions.Count: > 0 } shaded => Shrink(shaded.GetRegionBuffer(0), PaletteShadedTexture.PaletteIndex),
+        _ => null
+    };
 
     static byte[] Shrink<T>(ReadOnlyImageBuffer<T> src, Func<T, byte> toPaletteIndex) where T : unmanaged
     {

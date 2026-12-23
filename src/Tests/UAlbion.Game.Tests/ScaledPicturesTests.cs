@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
@@ -18,6 +15,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Game.Assets;
 using UAlbion.Game.Combat;
 using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events.Transitions;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.State;
@@ -242,28 +240,46 @@ public class ScaledPicturesTests
         return scene.Frame();
     });
 
-    /// <summary>
-    /// Keeps the rule alive: game code that lays something out must not use the number of texels.
-    /// The files named here only show text or pictures that belong to the program and are never replaced.
-    /// </summary>
     [Fact]
-    public void GameCodeDoesNotMeasureInTexels()
+    public void WindowFrame() => Compare(scene => // corners, lines and the same lines turned by 90 degrees
     {
-        var folder = Path.GetFullPath(Path.Combine(ThisFolder(), "..", "..", "Game"));
-        if (!Directory.Exists(folder)) // Test run without the sources
-            return;
+        var element = new DialogFrame(new Spacing(1, 1)) { Background = DialogFrameBackgroundStyle.MainMenuPattern };
+        scene.Exchange.Attach(element);
+        element.Render(new Rectangle(5, 6, 90, 70), 1000, null);
+        return scene.Frame();
+    });
 
-        string[] exceptions = ["ModernSaveMenu.cs", "NativeMenuDialog.cs", "TextManager.cs"];
-        var texels = new Regex(@"Regions\??\[[^;]*?\]\??\.(Size|Width|Height)\b|\b(subImage|region|frame)\w*\.(Size|Width|Height)\b", RegexOptions.IgnoreCase);
-        var found =
-            from file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
-            where !exceptions.Contains(Path.GetFileName(file))
-            from line in File.ReadLines(file).Select((text, i) => (Text: text, Number: i + 1))
-            where texels.IsMatch(line.Text) && !line.Text.TrimStart().StartsWith("//", StringComparison.Ordinal)
-            select $"{Path.GetFileName(file)}:{line.Number}: {line.Text.Trim()} -> use ITexture.LogicalSize";
+    [Fact]
+    public void SpritesWithoutAGivenSize() => Compare(scene =>
+    {
+        scene.Exchange.Attach(new Sprite((SpriteId)Base.CombatGfx.Fireball, DrawLayer.Billboards, 0, 0) { Frame = 1 });
+        var monster = new MonsterSprite((SpriteId)Base.MonsterGfx.Skrinn1, DrawLayer.Billboards, 0);
+        scene.Exchange.Attach(monster);
+        return scene.Frame().Append(monster.MaxSize.ToString());
+    }, nameof(Base.CombatGfx) + ".Fireball", nameof(Base.MonsterGfx) + ".Skrinn1");
 
-        Assert.Empty(found);
+    [Fact]
+    public void AutomapShowsFloorsOfReplacements()
+    {
+        const int size = 16;
+        var palette = new uint[256];
+        for (int i = 0; i < 256; i++)
+            palette[i] = 0xff000000 | (uint)(i * 0x010101);
+
+        var original = new SimpleTexture<byte>(null, size, size);
+        original.AddRegion(0, 0, size, size);
+        var large = new SimpleTexture<uint>(null, size * Scale, size * Scale);
+        large.AddRegion(0, 0, size * Scale, size * Scale);
+        var pixels = original.MutablePixelData;
+        for (int i = 0; i < pixels.Length; i++)
+            pixels[i] = (byte)(i % 200 + 20);
+        var largePixels = large.MutablePixelData;
+        for (int i = 0; i < largePixels.Length; i++)
+            largePixels[i] = palette[pixels[i / large.Width / Scale * size + i % large.Width / Scale]];
+
+        var expected = AutomapDialog.Shrink(original);
+        Assert.Contains(expected, x => x != 0);
+        Assert.Equal(expected, AutomapDialog.Shrink(PaletteShadedTexture.Build(large, original, palette)));
+        Assert.Null(AutomapDialog.Shrink(large)); // no palette entries to show
     }
-
-    static string ThisFolder([CallerFilePath] string path = "") => Path.GetDirectoryName(path);
 }

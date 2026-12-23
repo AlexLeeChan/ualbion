@@ -17,6 +17,33 @@ public class ScaledTextureTests
         Assert.Equal(new Vector2(3, 2), Enlarged(original, Day).LogicalSize());
     }
 
+    [Fact]
+    public void TurnedPictureKeepsItsLogicalSize()
+        => Assert.Equal(new Vector2(2, 3), CoreUtil.BuildTransposedTexture(Enlarged(Indexed(3, 2, 1, 1, 1, 2, 2, 2), Day)).LogicalSize());
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PictureFillsAnAreaGivenInLogicalPixels(bool large)
+    {
+        var tile = Indexed(2, 2, 1, 2, 2, 1);
+        var composited = new CompositedTexture(null, "area", new TestPalette(0, [Day]));
+        composited.AddTexture(1, large ? Enlarged(tile, Day) : tile, 1, 2, 0, true, 5, 3);
+
+        int scale = large ? Scale : 1;
+        var region = composited.Regions[composited.GetSubImageAtTime(1, 0, false)];
+        Assert.Equal(new Vector2(6, 5), composited.LogicalSize(region));
+        var buffer = composited.GetRegionBuffer(region);
+        for (int y = 0; y < region.Height; y++)
+        {
+            for (int x = 0; x < region.Width; x++)
+            {
+                int tx = x / scale - 1, ty = y / scale - 2;
+                Assert.Equal(tx < 0 || ty < 0 ? 0 : Day[(tx + ty) % 2 == 0 ? 1 : 2], buffer.Buffer[y * buffer.Stride + x]);
+            }
+        }
+    }
+
     // A wall of 4x2 with a picture of 1x1 hung on it at (2, 1)
     static CompositedTexture Wall(ITexture wall, ITexture overlay, IPalette palette)
     {

@@ -74,6 +74,51 @@ public class PaletteShadedTextureTests
         Assert.Equal(1, PaletteShadedTexture.PaletteIndex(shaded.PixelData[Scale]));
     }
 
+    // Entry 5 is the hole of this picture, entry 0 an ordinary colour, as in some walls of the game
+    static readonly uint[] HolePalette = Colours((0, Rgb(200, 0, 0)), (1, Rgb(100, 50, 20)), (5, Rgb(90, 90, 90)));
+
+    // Left half entry 1, right half entry 5. The replacement is solid for the given columns.
+    static PaletteShadedTexture WithHole(int solidColumns, uint colour)
+    {
+        var original = Indexed(4, 1, 1, 1, 5, 5);
+        var replacement = Enlarged(original, HolePalette, (x, _, _) => x < solidColumns ? colour : 0);
+        return PaletteShadedTexture.Build(replacement, original, HolePalette);
+    }
+
+    [Fact]
+    public void SolidPlacesNeverGetTheIndexOfTheHole()
+    {
+        // The colour is exactly that of entry 5 and entry 5 is next to it, yet using it would tear a hole.
+        var shaded = WithHole(2 * Scale, HolePalette[5]);
+        for (int x = 0; x < 2 * Scale; x++)
+            Assert.Equal(1, PaletteShadedTexture.PaletteIndex(shaded.PixelData[x]));
+    }
+
+    [Fact]
+    public void HolesNeverGetASolidIndex()
+    {
+        // The hole of the replacement is one column larger than that of the original
+        var shaded = WithHole(2 * Scale - 1, HolePalette[1]);
+        for (int x = 0; x < shaded.Width; x++)
+            Assert.Equal(x < 2 * Scale - 1 ? 1 : 5, PaletteShadedTexture.PaletteIndex(shaded.PixelData[x]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HolesInAWallShowWhatIsBehind(bool alphaTested)
+    {
+        var palette = new TestPalette(0, [HolePalette]);
+        var wall = new CompositedTexture(null, "wall", palette);
+        if (!alphaTested) // a picture hung on a wall
+            wall.AddTexture(1, Indexed(4, 1, 0, 0, 0, 0), 0, 0, null, false);
+        wall.AddTexture(1, WithHole(2 * Scale, HolePalette[1]), 0, 0, 5, alphaTested);
+
+        var region = wall.GetRegionBuffer(wall.GetSubImageAtTime(1, 0, false));
+        for (int x = 0; x < 4 * Scale; x++)
+            Assert.Equal(x < 2 * Scale ? HolePalette[1] : alphaTested ? 0 : HolePalette[0], region.Buffer[x]);
+    }
+
     [Fact]
     public void DifferentFrameCountIsRefused()
     {
