@@ -20,8 +20,11 @@ public class PathResolver : IPathResolver
             throw new ArgumentNullException(nameof(appName));
 
         BasePath = baseDir;
-        Paths["CONFIG"] = Path.Combine(GetConfigBaseDir(), appName);
-        Paths["CACHE"] = Path.Combine(GetCacheBaseDir(), appName);
+        // Portable install: if a "portable" directory exists next to "mods" then settings and caches stay inside it.
+        var portableDir = Path.Combine(baseDir, "portable");
+        bool isPortable = Directory.Exists(portableDir);
+        Paths["CONFIG"] = isPortable ? portableDir : Path.Combine(GetConfigBaseDir(), appName);
+        Paths["CACHE"] = isPortable ? Path.Combine(portableDir, "cache") : Path.Combine(GetCacheBaseDir(), appName);
         Paths["MODS"] = Path.Combine(baseDir, ModsDirectory);
 
         foreach (var (key, value) in Paths.ToList())
