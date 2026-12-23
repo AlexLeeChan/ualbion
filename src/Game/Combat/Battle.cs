@@ -421,20 +421,10 @@ public class Battle : GameComponent, IReadOnlyBattle
     bool _combatEnded;
 
     /// <summary>
-    /// Immediate teardown when a save is loaded / new game starts while a battle is live
-    /// (only reachable via harness/debug — the original has no in-combat load). No XP,
-    /// loot or condition processing: the incoming game state supersedes the battle, we
-    /// just need the scene popped and the component tree released. Without this the old
-    /// battle (and its stale sheet references) survived the load and swallowed all
-    /// subsequent combat commands.
+    /// Called when a save is loaded / new game starts while a battle is live. No XP, loot or condition processing:
+    /// the incoming game state supersedes the battle. Whoever waits for its end waits in vain.
     /// </summary>
-    public void AbortForLoad()
-    {
-        if (_combatEnded)
-            return;
-        _combatEnded = true;
-        Complete?.Invoke();
-    }
+    public void Abort() => _combatEnded = true;
 
     void HandleCombatEnd(CombatResult result)
     {

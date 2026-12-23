@@ -25,6 +25,25 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         OnAsync<PartyMemberTextEvent>(OnPartyMemberTextEvent);
         OnAsync<ActiveMemberTextEvent>(OnActiveMemberTextEvent);
         On<DumpEventSetEvent>(OnDumpEventSet);
+        On<SessionEndingEvent>(_ => CheckSession());
+    }
+
+    int _session; // See DialogManager
+    void CheckSession()
+    {
+        int session = TryResolve<IGameState>()?.Session ?? 0;
+        if (_session == session)
+            return;
+
+        _session = session;
+        Conversation = null;
+        RemoveAllChildren();
+    }
+
+    protected override void Subscribed()
+    {
+        base.Subscribed();
+        CheckSession();
     }
 
     [Event("dump_eventset", "Diagnostic: log every action chain in an NPC's event set")]

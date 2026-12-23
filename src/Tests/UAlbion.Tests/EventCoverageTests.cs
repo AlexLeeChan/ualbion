@@ -93,13 +93,12 @@ public class EventCoverageTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    // These are handled by parts that the headless game doesn't have: tiles, people, camera, sound, pictures and the
-    // screens for chests, doors and services. For them only the first test applies.
+    // These are handled by parts that the headless game doesn't have: tiles, people, sound, and the screens for chests,
+    // doors and services. For them only the first test applies.
     const string NotRun = """
-        Ambient CameraJump CameraLock CameraMove CameraUnlock ChangeIcon ChangeNpcMovement Chest Door EndDialogue
-        FadeFromBlack FadeFromWhite FadeToBlack FadeToWhite FillScreen FillScreen0 GameUpdate LoadPalette NpcJump
-        NpcLock NpcMove NpcTurn NpcUnlock PartyJump PartyMove PartyOff PartyOn PartyTurn PlaceAction Play
-        PlayAnimation ShowMap ShowPic ShowPicture Song SoundEffect SoundFxOff Spinner StartAnim StopAnim Teleport Wipe
+        Ambient ChangeIcon ChangeNpcMovement Chest Door EndDialogue FadeFromBlack FadeFromWhite FadeToBlack
+        FadeToWhite FillScreen FillScreen0 GameUpdate NpcJump NpcLock NpcMove NpcTurn NpcUnlock PartyJump PartyMove
+        PartyOff PartyOn PartyTurn PlaceAction ShowMap Song SoundEffect SoundFxOff Spinner Teleport Wipe
         """;
 
     /// <summary>Runs examples of every event in the data. An event that fails is only logged and skipped in the game.</summary>

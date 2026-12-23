@@ -76,6 +76,8 @@ public class Video : GameComponent
             {
                 _lastCycle = _player.Cycle;
                 CycleCompleted?.Invoke();
+                if (Exchange == null) // The script was only waiting for this to stop the video
+                    return;
             }
 
             // Multi-scene FLICs (endgame montage etc.) carry palette chunks mid-stream; the
@@ -162,7 +164,8 @@ public class Video : GameComponent
     protected override void Unsubscribed()
     {
         base.Unsubscribed();
-        Raise(new LoadPaletteEvent(_previousPaletteId));
+        if (!_previousPaletteId.IsNone) // That of another video, which takes care of it
+            Raise(new LoadPaletteEvent(_previousPaletteId));
         FireEnded();
     }
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using UAlbion.Api.Eventing;
+using UAlbion.Core;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
@@ -10,7 +11,7 @@ using UAlbion.Game.State;
 
 namespace UAlbion.Game.Combat;
 
-public class CombatManager : GameComponent
+public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManager
 {
     /*
     CombatManager
@@ -31,12 +32,12 @@ public class CombatManager : GameComponent
         OnAsync<GameOverEvent>(_ => PartyWipedAsync());
         // A load / new game / scenario warp mid-combat must tear the battle down — the old
         // battle otherwise survives with stale sheet references and eats every combat event.
-        On<LoadGameEvent>(_ => AbortActiveBattle());
-        On<NewGameEvent>(_ => AbortActiveBattle());
-        On<SyntheticScenarioEvent>(_ => AbortActiveBattle());
+        On<SessionEndingEvent>(_ => AbortActiveBattle());
     }
 
+    public bool IsFighting { get; private set; }
     Battle _currentBattle;
+    IScene _battleScene;
     CombatResult _lastResult;
 
     // The rest of the event chain has to wait for the end of the fight: it usually depends on who won. If the leader
@@ -52,27 +53,28 @@ public class CombatManager : GameComponent
         if (!BeginCombat(e.GroupId, e.BackgroundId, done.Complete))
             return;
 
-        await done.UntypedTask;
-        if (_currentBattle == null) // Another game was loaded
-            return;
-
+        IsFighting = true;
+        await done.UntypedTask; // Never completes when another game begins
         _currentBattle = null;
         var result = _lastResult;
         if (result != CombatResult.PartyKilled)
             await RaiseA(new CheckLeaderEvent());
+        IsFighting = false;
 
         if (context != null)
             context.LastEventResult = result is CombatResult.Victory or CombatResult.Surrender;
     }
 
+    // The battle just vanishes, its scene is replaced by that of the next game
     void AbortActiveBattle()
     {
+        IsFighting = false;
         if (_currentBattle == null)
             return;
         Info("[Combat] aborting live battle (load/new game supersedes it)");
-        var battle = _currentBattle;
+        _currentBattle.Abort();
+        _battleScene.Remove(_currentBattle);
         _currentBattle = null;
-        battle.AbortForLoad();
     }
 
     bool BeginCombat(MonsterGroupId groupId, SpriteId backgroundId, Action onEnded)
@@ -120,6 +122,7 @@ public class CombatManager : GameComponent
         var battle = new Battle(groupId, backgroundId);
         scene.Add(battle);
         _currentBattle = battle;
+        _battleScene = scene;
 
         Raise(new DialogManager.CombatDialogEvent(battle));
 

@@ -320,7 +320,7 @@ public abstract class Component : IComponent
     /// </summary>
     protected void Detach()
     {
-        if (Exchange == null)
+        if (Exchange == null || !IsSubscribed) // The second case: its parent is inactive
             return;
 
         _nesting++;

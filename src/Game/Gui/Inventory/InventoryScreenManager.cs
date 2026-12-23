@@ -34,6 +34,13 @@ public class InventoryScreenManager : Component
                 SetDisplayedPartyMember(party.StatusBarOrder[e.Position].Id);
         });
         On<InventoryCloseEvent>(_ => InventoryClosed(false, false));
+        On<SessionEndingEvent>(_ =>
+        {
+            _modeEvent = new InventoryOpenEvent(PartyMemberId.None);
+            _screen?.Remove();
+            _screen = null;
+            _source = null;
+        });
         On<LockOpenedEvent>(_ => LockOpened());
         On<LockPickFailedEvent>(_ => OnLockPickFailed());
         On<TakeAllEvent>(_ =>

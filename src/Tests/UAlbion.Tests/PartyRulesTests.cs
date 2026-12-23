@@ -175,13 +175,12 @@ public class PartyRulesTests
     [GameDataFact]
     public void ChainWaitsForTheEndOfTheFightTest()
     {
-        CheckChain(CombatResult.Victory, "text 1");
-        CheckChain(CombatResult.Retreat, "text 2");
+        CheckChain(NewGame("Drirr"), CombatResult.Victory, "text 1");
+        CheckChain(NewGame("Drirr"), CombatResult.Retreat, "text 2");
     }
 
-    static void CheckChain(CombatResult result, string expected)
+    static void CheckChain(HeadlessGame game, CombatResult result, string expected)
     {
-        var game = NewGame("Drirr");
         var task = StartFight(game);
         EndFight(game, result);
         game.Finish(() => task.IsCompleted, "fight");
@@ -246,26 +245,125 @@ public class PartyRulesTests
         Assert.True(game.Observer.IsGameOver);
     }
 
+    static void Raise(HeadlessGame game, string text) => game.Exchange.Raise(Event.Parse(text, out _), null);
+
+    // Every scene has its own windows. When the menu is open those of the map don't notice that a game is loaded.
     [GameDataFact]
     public void TheQuestionBelongsToTheGameTest()
     {
-        var game = NewGame("Drirr");
-        game.Exchange.Raise(Event.Parse("change PartyMember.Tom Health SetToMinimum", out _), null);
-        Assert.True(game.IsAskingForLeader);
+        var game = NewGame();
+        WithSavedGame(game, () =>
+        {
+            foreach (bool useMenu in new[] { false, true })
+            {
+                foreach (IEvent begin in new IEvent[] { new LoadGameEvent(SaveSlot), new NewGameEvent(Base.Map.TorontoBegin, 31, 76) })
+                {
+                    game.Do("add_party_member PartyMember.Drirr");
+                    Raise(game, "change PartyMember.Tom Health SetToMinimum");
+                    Assert.True(game.IsAskingForLeader);
 
-        game.Exchange.Raise(new PushSceneEvent(SceneId.MainMenu), null);
-        Assert.False(game.IsAskingForLeader);
+                    if (useMenu)
+                    {
+                        game.Exchange.Raise(new PushSceneEvent(SceneId.MainMenu), null);
+                        Assert.False(game.IsAskingForLeader);
+                        game.Exchange.Raise(new PopSceneEvent(), null);
+                        Assert.True(game.IsAskingForLeader); // Nothing was decided
+                        game.Exchange.Raise(new PushSceneEvent(SceneId.MainMenu), null);
+                    }
+
+                    game.Exchange.Raise(begin, null);
+                    AssertFreshGame(game);
+                    Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+                }
+            }
+
+            // The next question is asked again
+            game.Do("add_party_member PartyMember.Sira");
+            game.Do("change PartyMember.Tom Health SetToMinimum");
+            Assert.Equal((PartyMemberId)Base.PartyMember.Sira, game.Party.Leader.Id);
+        });
+    }
+
+    [GameDataFact]
+    public void FightsEndWhenAnotherGameBeginsTest()
+    {
+        var game = NewGame();
+        WithSavedGame(game, () =>
+        {
+            foreach (bool useMenu in new[] { false, true })
+            {
+                foreach (bool withQuestion in new[] { false, true })
+                {
+                    foreach (IEvent begin in new IEvent[] { new LoadGameEvent(SaveSlot), new NewGameEvent(Base.Map.TorontoBegin, 31, 76) })
+                    {
+                        if (withQuestion)
+                            game.Do("add_party_member PartyMember.Drirr");
+
+                        var fight = StartFight(game);
+                        if (withQuestion)
+                        {
+                            Raise(game, "change PartyMember.Tom Health SetToMinimum");
+                            game.Exchange.Raise(new BeginCombatRoundEvent(), null);
+                            Assert.True(game.IsAskingForLeader);
+                        }
+
+                        if (useMenu)
+                            game.Exchange.Raise(new PushSceneEvent(SceneId.MainMenu), null);
+
+                        game.Exchange.Raise(begin, null);
+                        AssertFreshGame(game);
+                        Assert.False(fight.IsCompleted);
+                        Assert.DoesNotContain(game.Observer.Texts, x => x.StartsWith("text", StringComparison.Ordinal)); // The old chain doesn't go on
+                        Assert.Equal(["Tom"], game.Members);
+                    }
+                }
+            }
+
+            CheckChain(game, CombatResult.Victory, "text 1"); // The next fight is a normal one
+        });
+    }
+
+    static void AssertFreshGame(HeadlessGame game)
+    {
+        Assert.Equal(SceneId.World2D, game.Scene);
+        Assert.Empty(game.Windows);
+        Assert.True(game.Exchange.Resolve<IClock>().IsRunning);
+        Assert.Empty(game.Exchange.Resolve<IEventManager>().Contexts);
+
+        // Nothing is left of the scenes of the previous game
         game.Exchange.Raise(new PopSceneEvent(), null);
-        Assert.True(game.IsAskingForLeader); // Nothing was decided
+        Assert.Equal(SceneId.World2D, game.Scene);
+        foreach (var scene in new[] { SceneId.Combat, SceneId.Inventory, SceneId.World3D, SceneId.World2D })
+        {
+            game.Exchange.Raise(new SetSceneEvent(scene), null);
+            Assert.Empty(game.Windows);
+            Assert.DoesNotContain(ConversationPlayer.Descendants((Component)game.Exchange.Resolve<ISceneManager>()), x => x is Battle);
+        }
+    }
 
-        game.Exchange.Raise(new NewGameEvent(Base.Map.TorontoBegin, 31, 76), null);
-        Assert.False(game.IsAskingForLeader);
-        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+    // The script goes on in the middle of the update of the video that it was waiting for
+    [GameDataFact]
+    public void ScriptCanStopTheVideoItWaitsForTest()
+    {
+        var game = NewGame();
+        var nodes = new[] { "start_anim 2 0 0 2", "play 1", "stop_anim" }
+            .Select((x, i) => new EventNode((ushort)i, Event.Parse(x, out _)))
+            .ToArray();
+        nodes[0].Next = nodes[1];
+        nodes[1].Next = nodes[2];
+        var set = new TestEventSet(game.Maps.Current.MapId.ToMapText(), nodes);
+        var task = game.Exchange.RaiseA(new TriggerChainEvent(set, 0, new EventSource(game.Maps.Current.MapId, TriggerType.Normal)), null);
+        Assert.False(task.IsCompleted);
+        game.Finish(() => task.IsCompleted, "video");
+    }
 
-        // The next question is asked again
-        game.Do("add_party_member PartyMember.Sira");
-        game.Do("change PartyMember.Tom Health SetToMinimum");
-        Assert.Equal((PartyMemberId)Base.PartyMember.Sira, game.Party.Leader.Id);
+    [GameDataFact]
+    public void FlightToThePlanetPlaysToItsEndTest()
+    {
+        var game = new HeadlessGame();
+        game.Do(new NewGameEvent(Base.Map.FlightToAlbion, 20, 20));
+        Assert.Equal((MapId)Base.Map.HunterClan, game.Maps.Current.MapId);
+        Assert.Contains("Rainer", game.Members);
     }
 
     [GameDataFact]
@@ -347,6 +445,23 @@ public class PartyRulesTests
     // ------------------------------------------------------------------ saved games
 
     const int SaveSlot = 987;
+    static string SavePath(HeadlessGame game) => game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot}");
+
+    static void WithSavedGame(HeadlessGame game, Action action)
+    {
+        var path = SavePath(game);
+        try
+        {
+            game.Do($"save_game {SaveSlot} test");
+            action();
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".words");
+        }
+    }
+
     static byte[] Save(HeadlessGame game, bool loadAgain = false)
     {
         var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot}");

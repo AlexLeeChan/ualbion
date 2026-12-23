@@ -28,7 +28,7 @@ public class LeaderSelector : GameComponent
         AfterAsync<HourElapsedEvent>(_ => Check(PlayerConditions.Unconscious));
         OnAsync<CheckLeaderEvent>(_ => Check(PlayerConditionMasks.CannotLead, true));
         OnAsync<SelectLeaderEvent>(_ => Select());
-        On<SessionStartingEvent>(_ => _pending = null);
+        On<SessionEndingEvent>(_ => _pending = null);
     }
 
     SceneId? Scene => TryResolve<ISceneManager>()?.ActiveSceneId;

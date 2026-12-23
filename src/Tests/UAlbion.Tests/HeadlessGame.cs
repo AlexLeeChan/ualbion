@@ -68,24 +68,44 @@ sealed class HeadlessGame
             .Attach(new MockGameFactory())
             .Attach(new MockCursorManager())
             .Attach(new GameWindow(720, 480, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height))
-            .Attach(new TestSceneManager())
-            .Attach(new SceneStack())
-            .Attach(new MonsterFactory())
-            .Attach(new CombatManager())
             .Attach(new TestClock())
+            .Attach(BuildScenes())
+            // From here on in the same order as in Albion.cs, as that decides who handles an event first
+            .Attach(State)
+            .Attach(new UAlbion.Game.Magic.PartyMagicMenu())
             .Attach(new RandomNumberGenerator())
+            .Attach(new VideoManager())
             .Attach(new EventChainManager())
             .Attach(new EventActionManager())
             .Attach(new Querier())
+            .Attach(Maps)
+            .Attach(new SceneStack())
             .Attach(new TextFormatter())
             .Attach(new TextManager())
             .Attach(new LayoutManager())
-            .Attach(new DialogManager())
-            .Attach(new ConversationManager())
-            .Attach(new UAlbion.Game.Magic.PartyMagicMenu())
-            .Attach(State)
-            .Attach(Maps)
+            .Attach(new CombatManager())
             .Attach(Observer);
+
+        Exchange.Raise(new SetSceneEvent(SceneId.Empty), null);
+    }
+
+    // As in the real game every scene has its own windows. Those of the scenes that aren't active don't receive events.
+    static SceneManager BuildScenes()
+    {
+        var manager = new SceneManager();
+        IScene[] scenes = [new EmptyScene(), new FlatScene(), new DungeonScene(), new InventoryScene(), new CombatScene(), new TestMenuScene()];
+        foreach (var scene in scenes)
+        {
+            scene.Add(new DialogManager());
+            scene.Add(new PaletteManager());
+            if (scene is not (EmptyScene or TestMenuScene))
+                scene.Add(new ConversationManager());
+            if (scene is CombatScene)
+                scene.Add(new MonsterFactory());
+            manager.Add(scene);
+        }
+
+        return manager;
     }
 
     public void Do(string text)
@@ -110,6 +130,7 @@ sealed class HeadlessGame
 
             Exchange.Raise(new DismissMessageEvent(), null);
             Exchange.Raise(new EngineUpdateEvent(1.0f), null); // Long texts have to be scrolled
+            Exchange.Raise(new IdleClockEvent(), null); // Films
             Exchange.Raise(new LayoutEvent(), null);
             Exchange.Raise(new RespondEvent(1), null);
         }
@@ -118,6 +139,13 @@ sealed class HeadlessGame
         if (Observer.Errors.Count > 0)
             throw new InvalidOperationException($"\"{what}\" caused errors: {string.Join(" | ", Observer.Errors)}");
     }
+
+    public SceneId Scene => Exchange.Resolve<ISceneManager>().ActiveSceneId;
+
+    /// <summary>Everything that is open in the active scene</summary>
+    public IEnumerable<IComponent> Windows => ConversationPlayer
+        .Descendants((Component)Exchange.Resolve<IDialogManager>())
+        .OfType<UAlbion.Game.Gui.Controls.Dialog>();
 
     /// <summary>Is the window that asks for the new leader open?</summary>
     public bool IsAskingForLeader => ConversationPlayer
@@ -184,21 +212,23 @@ class TestClock : ServiceComponent<IClock>, IClock
     }
 }
 
-class TestSceneManager : ServiceComponent<ISceneManager>, ISceneManager
+/// <summary>The main menu without its picture and buttons</summary>
+[Scene(SceneId.MainMenu)]
+class TestMenuScene() : Container("Menu"), IScene
 {
-    public IScene ActiveScene { get; }
-    public SceneId ActiveSceneId { get; private set; } = SceneId.World2D;
-    public IScene GetScene(SceneId sceneId) => null;
+    bool _clockWasRunning;
     public ICamera Camera => null;
-    public TestSceneManager()
+
+    protected override void Subscribed()
     {
-        ActiveScene = AttachChild(new TestScene());
-        On<SetSceneEvent>(e => ActiveSceneId = e.SceneId);
+        _clockWasRunning = Resolve<IClock>().IsRunning;
+        Raise(new StopClockEvent());
     }
 
-    class TestScene() : Container("Test"), IScene // One for everything
+    protected override void Unsubscribed()
     {
-        public ICamera Camera => null;
+        if (_clockWasRunning)
+            Raise(new StartClockEvent());
     }
 }
 
@@ -212,7 +242,9 @@ class TestMapManager : ServiceComponent<IMapManager>, IMapManager
         {
             Raise(new UnloadMapEvent());
             RemoveAllChildren();
-            Current = AttachChild(new TestMap(e.MapId, Resolve<IAssetManager>().LoadMap(e.MapId)));
+            var map = Resolve<IAssetManager>().LoadMap(e.MapId);
+            Raise(new SetSceneEvent(map.MapType == MapType.ThreeD ? SceneId.World3D : SceneId.World2D));
+            Current = AttachChild(new TestMap(e.MapId, map));
             foreach (var member in Resolve<IParty>()?.StatusBarOrder ?? [])
                 member.SetPositionFunc(() => Vector3.One);
             await RaiseA(new MapInitEvent { IsSavedGame = e.IsSavedGame });

@@ -31,9 +31,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         // survive the load, keep showing in /chains, and can fire their remaining events
         // into the NEW game state if their awaited task ever completes (same bug class as
         // the stale-battle-survives-load fix in CombatManager).
-        On<LoadGameEvent>(_ => AbortAllForLoad());
-        On<NewGameEvent>(_ => AbortAllForLoad());
-        On<SyntheticScenarioEvent>(_ => AbortAllForLoad());
+        On<SessionEndingEvent>(_ => AbortAllForLoad());
         On<GameOverEvent>(_ => AbortAllForLoad());
         Context = new EventContext(new EventSource(AssetId.None, 0), null);
     }
@@ -52,6 +50,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
             context.Status = EventContextStatus.Complete;
         }
         _contexts.Clear();
+        Context = new EventContext(new EventSource(AssetId.None, 0), null); // Nothing that follows belongs to them
     }
 
     public void AddBreakpoint(Breakpoint bp) => _breakpoints.Add(bp);

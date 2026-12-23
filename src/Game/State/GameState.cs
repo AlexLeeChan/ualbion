@@ -13,6 +13,7 @@ using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
 using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
@@ -591,8 +592,16 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     public bool Loaded => _game != null && !_isOver;
     bool _isOver; // The party was defeated
 
+    public int Session { get; private set; }
+    void EndSession()
+    {
+        Session++;
+        Raise(new SessionEndingEvent());
+    }
+
     AlbionTask NewGame(MapId mapId, ushort x, ushort y)
     {
+        EndSession();
         Raise(new ReloadAssetsEvent()); // Make sure we don't end up with cached assets from the last game.
         _game = new SavedGame
         {
@@ -645,6 +654,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     async AlbionTask BuildSyntheticScenarioCore(SyntheticScenario spec)
     {
+        EndSession();
         Raise(new ReloadAssetsEvent());
         _game = new SavedGame
         {
@@ -740,6 +750,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
+        EndSession();
         _game = loaded;
         bool isComplete = _game.ActiveMember != 0;
         _game.CloseGapsInParty();
@@ -1082,7 +1093,6 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
 
         _isOver = false;
-        Raise(new SessionStartingEvent());
 
         _party?.Remove();
         _party = AttachChild(new Party(_game.Sheets, GetWriteableInventory, _game.CombatPositions));

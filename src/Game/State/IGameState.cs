@@ -13,6 +13,8 @@ namespace UAlbion.Game.State;
 public interface IGameState
 {
     bool Loaded { get; }
+    /// <summary>Different for every game that is started or loaded</summary>
+    int Session { get; }
     int TickCount { get; }
     // 48 ticks per day = one tick every 30 game-minutes. This matches the original Albion's
     // NPC waypoint table (48 entries per character, one per half-hour slot — see MapNpc).
