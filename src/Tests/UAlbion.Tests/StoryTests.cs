@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
@@ -7,6 +8,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game;
 using UAlbion.Game.Events;
+using UAlbion.Game.Text;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -152,6 +154,20 @@ public class StoryTests
         EventCoverageTests.Talk(game, Base.NpcSheet.Argim, BlockId.QueryItem, name);
         Assert.True(game.State.GetSwitch(Base.Switch.M122_GaveMusicToArgim));
         Assert.Equal(0, game.Party.GetItemCount(Base.Item.TurqMusicCrystal));
+    }
+
+    [GameDataFact]
+    public void MembersOfThePartySayGoodbyeInTheirOwnWayTest()
+    {
+        var game = NewGame(Base.Map.TorontoBegin);
+        game.Do("add_party_member PartyMember.Drirr");
+        string Text(TextId id) => ConversationPlayer.Letters(string.Concat(game.Exchange.Resolve<ITextFormatter>().Format(id).GetBlocks().Select(x => x.Text)));
+
+        var said = EventCoverageTests.Talk(game, Base.PartySheet.Drirr);
+        Assert.Contains(said, x => x.Contains(Text(Base.SystemText.Dialog_SeeYouTom), StringComparison.Ordinal));
+
+        said = EventCoverageTests.Talk(game, Base.NpcSheet.Riko);
+        Assert.Contains(said, x => x.Contains(Text(Base.SystemText.Dialog_Farewell), StringComparison.Ordinal));
     }
 
     static void TalkOnce(HeadlessGame game, string npc)

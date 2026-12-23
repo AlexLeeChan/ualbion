@@ -304,7 +304,7 @@ public class Conversation : GameComponent
                     if (await TriggerAction(ActionType.FinishDialogue, 0, AssetId.None))
                         return true; // If there was a custom finish-dialogue script then we don't need to show the default message
 
-                    await Say(Base.SystemText.Dialog_Farewell);
+                    await Say(IsPartnerInParty ? Base.SystemText.Dialog_SeeYouTom : Base.SystemText.Dialog_Farewell);
                     return true;
                 }
 
