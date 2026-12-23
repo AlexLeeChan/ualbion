@@ -1,4 +1,5 @@
-﻿using UAlbion.Api.Eventing;
+﻿using System;
+using UAlbion.Api.Eventing;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
@@ -24,7 +25,7 @@ public class CombatManager : GameComponent
      */
     public CombatManager()
     {
-        On<EncounterEvent>(e => BeginCombat(e.GroupId, e.BackgroundId));
+        OnAsync<EncounterEvent>(Fight);
         OnAsync<EndCombatEvent>(OnCombatEnded);
         OnAsync<GameCompleteEvent>(_ => PlayEndgameAsync());
         // A load / new game / scenario warp mid-combat must tear the battle down — the old
@@ -35,6 +36,24 @@ public class CombatManager : GameComponent
     }
 
     Battle _currentBattle;
+    CombatResult _lastResult;
+
+    // The rest of the event chain has to wait for the end of the fight: it usually depends on who won.
+    async AlbionTask Fight(EncounterEvent e)
+    {
+        var context = Context as EventContext;
+        if (context != null)
+            context.LastEventResult = false;
+
+        var done = new AlbionTaskCore("CombatManager.Fight");
+        _lastResult = CombatResult.Retreat;
+        if (!BeginCombat(e.GroupId, e.BackgroundId, done.Complete))
+            return;
+
+        await done.UntypedTask;
+        if (context != null)
+            context.LastEventResult = _lastResult is CombatResult.Victory or CombatResult.Surrender;
+    }
 
     void AbortActiveBattle()
     {
@@ -45,7 +64,7 @@ public class CombatManager : GameComponent
         _currentBattle = null;
     }
 
-    void BeginCombat(MonsterGroupId groupId, SpriteId backgroundId)
+    bool BeginCombat(MonsterGroupId groupId, SpriteId backgroundId, Action onEnded)
     {
         // Guard against empty/missing monster groups — e.g. a saved NPC slot typed MonsterGroup but
         // set to MonsterGroup.Empty (seen on Jirinaar save loads), or an encounter referencing a
@@ -54,7 +73,7 @@ public class CombatManager : GameComponent
         if (groupId.IsNone || Assets.LoadMonsterGroup(groupId) == null)
         {
             Warn($"Ignoring encounter with empty/missing monster group {groupId}");
-            return;
+            return false;
         }
 
         if (backgroundId.IsNone)
@@ -102,7 +121,10 @@ public class CombatManager : GameComponent
                 Raise(new SongEvent(mapSong));
             if (!mapAmbient.IsNone)
                 Raise(new AmbientEvent(mapAmbient));
+            onEnded();
         };
+
+        return true;
     }
 
     // Drive the post-combat sequence on EndCombatEvent. PartyKilled → play the GameOver
@@ -111,6 +133,7 @@ public class CombatManager : GameComponent
     // via its Complete callback in BeginCombat.
     AlbionTask OnCombatEnded(EndCombatEvent e)
     {
+        _lastResult = e.Result;
         if (e.Result == CombatResult.PartyKilled)
             return PartyWipedAsync();
         // The final boss "asks for surrender" once the party is mostly downed (combat outcome 4,
