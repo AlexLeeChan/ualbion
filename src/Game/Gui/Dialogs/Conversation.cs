@@ -22,6 +22,18 @@ public class Conversation : GameComponent
 {
     const int NoQuestion = 0xff;
     const int FirstAnswerId = 10; // The blocks below that are answers to the standard questions
+
+    // A question without the standard options can still offer some of them, worded by itself. It does so by having
+    // blocks with these numbers, which belong to the data and have nothing to do with the values of BlockId.
+    static readonly BlockId[] StandardDeeds =
+    [
+        BlockId.QueryWord,
+        BlockId.QueryItem,
+        BlockId.AskToJoin,
+        BlockId.AskToLeave,
+        BlockId.Farewell
+    ];
+
     static readonly Vector2 ConversationPositionLeft = new(20, 20); // For 'give item' transitions
     static readonly Vector2 ConversationPositionRight = new(335, 20);
 
@@ -139,12 +151,16 @@ public class Conversation : GameComponent
                 if (isNew)
                     await _textWindow.Closed();
 
-                answers = text.GetBlocks()
-                    .Where(x => (int)x.BlockId >= FirstAnswerId)
-                    .Select(x => x.BlockId)
-                    .Distinct()
-                    .Select(x => (text, (BlockId?)x, x))
-                    .ToArray();
+                var blocks = text.GetBlocks().Select(x => x.BlockId).Distinct().ToList();
+                var chosen = blocks.Where(x => (int)x >= FirstAnswerId).Select(x => (text, (BlockId?)x, x));
+                if (!question.HasStandardOptions)
+                {
+                    chosen = chosen.Concat(blocks
+                        .Where(x => (int)x >= 0 && (int)x < StandardDeeds.Length)
+                        .Select(x => (text, (BlockId?)x, StandardDeeds[(int)x])));
+                }
+
+                answers = chosen.ToArray();
             }
 
             if (_done || !IsSubscribed)
@@ -288,9 +304,7 @@ public class Conversation : GameComponent
                     if (await TriggerAction(ActionType.FinishDialogue, 0, AssetId.None))
                         return true; // If there was a custom finish-dialogue script then we don't need to show the default message
 
-                    var text = _tf.Ink(Base.Ink.Yellow).Format(Base.SystemText.Dialog_Farewell);
-                    _textWindow.Show(text, BlockId.MainText);
-                    await _textWindow.Closed();
+                    await Say(Base.SystemText.Dialog_Farewell);
                     return true;
                 }
 

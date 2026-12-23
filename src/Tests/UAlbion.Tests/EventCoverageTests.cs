@@ -303,7 +303,7 @@ public class EventCoverageTests
     static string WordText(HeadlessGame game, int number) => WordText(game, new WordId(AssetType.Word, number));
 
     // Start a conversation, pick one of the standard options, play on and say goodbye
-    static void Talk(HeadlessGame game, SheetId partner, BlockId option = BlockId.MainText, string word = null)
+    internal static List<string> Talk(HeadlessGame game, SheetId partner, BlockId option = BlockId.MainText, string word = null)
     {
         Speak(game, Tom, game.Assets.LoadSheet(partner).Languages);
         var player = new ConversationPlayer(option, word);
@@ -314,5 +314,6 @@ public class EventCoverageTests
 
         player.Play(game, () => task.IsCompleted);
         player.Remove();
+        return player.Said;
     }
 }

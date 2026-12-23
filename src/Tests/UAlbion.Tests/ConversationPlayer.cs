@@ -27,6 +27,9 @@ class ConversationPlayer : Component
         [BlockId.Farewell] = Base.SystemText.Dialog_ItsBeenNiceTalkingToYou,
     };
 
+    // Questions with their own words for the standard options have them in blocks with these numbers
+    static readonly List<BlockId> OwnWords = [BlockId.QueryWord, BlockId.QueryItem, BlockId.AskToJoin, BlockId.AskToLeave, BlockId.Farewell];
+
     readonly BlockId _wanted;
     readonly string _input;
     bool _wasAsked;
@@ -40,6 +43,10 @@ class ConversationPlayer : Component
         _input = input;
         _wasAsked = wanted == BlockId.MainText;
     }
+
+    /// <summary>What the other one said, without anything but the letters</summary>
+    public List<string> Said { get; } = [];
+    public static string Letters(string s) => string.Concat(s.Where(char.IsLetter));
 
     public void Play(HeadlessGame game, Func<bool> isDone)
     {
@@ -81,7 +88,6 @@ class ConversationPlayer : Component
         if (Find<ConversationItemWindow>().Count > 0)
         {
             Raise(new LayoutEvent()); // The lines of text don't exist before that
-            static string Letters(string s) => string.Concat(s.Where(char.IsLetter));
             Click(Find<Button>().First(x => Letters(string.Concat(Descendants(x).OfType<UiTextLine>()))
                 .Contains(Letters(_input), StringComparison.OrdinalIgnoreCase)));
             return;
@@ -90,7 +96,9 @@ class ConversationPlayer : Component
         var options = Find<ConversationOption>();
         if (options.Count > 0)
         {
-            ConversationOption Pick(BlockId id) => options.Find(x => GetText(x) == game.Assets.LoadStringSafe(OptionTexts[id]));
+            ConversationOption Pick(BlockId id) => options.Find(x => x.BlockId == null
+                ? GetText(x) == game.Assets.LoadStringSafe(OptionTexts[id])
+                : (int)x.BlockId == OwnWords.IndexOf(id));
             var option = _wasAsked ? null : Pick(_wanted);
             if (option != null)
                 _wasAsked = true;
@@ -98,7 +106,7 @@ class ConversationPlayer : Component
             // Say goodbye when it's done. Until then, or when that isn't possible, try one answer after the other
             if (_wasAsked)
                 option ??= Pick(BlockId.Farewell);
-            var answers = options.Where(x => x.BlockId != null).ToList();
+            var answers = options.Where(x => x.BlockId is >= (BlockId)10).ToList();
             option ??= answers.Count > 0 ? answers[_answersGiven++ % answers.Count] : Pick(BlockId.Farewell) ?? options[0];
             option.Trigger();
             return;
@@ -110,6 +118,8 @@ class ConversationPlayer : Component
             return;
         }
 
+        Raise(new LayoutEvent());
+        Said.AddRange(Find<ConversationTextWindow>().Select(x => Letters(string.Concat(Descendants(x).OfType<UiTextLine>()))));
         Raise(new DismissMessageEvent());
         Raise(new EngineUpdateEvent(1.0f)); // Long texts have to be scrolled
         Raise(new LayoutEvent());

@@ -5,6 +5,7 @@ using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Game;
 using UAlbion.Game.Events;
 using Xunit;
 
@@ -135,6 +136,22 @@ public class StoryTests
             if (e.EventSet.Id.Type == AssetType.Script)
                 Texts = e.EventSet.StringSetId;
         });
+    }
+
+    // His question is the only one in the data that offers a standard deed (to give him something) by itself
+    [GameDataFact]
+    public void ArgimGetsTheMusicCrystalTest()
+    {
+        var game = NewGame(Base.Map.TorontoBegin);
+        game.Do("change_item PartyMember.Tom Item.TurqMusicCrystal AddAmount 1");
+        game.Do("switch Set Switch.M122_ArgimRewardedParty");
+        game.Do("switch Set Switch.M122_AskedArgimToMove");
+        Assert.False(game.State.GetSwitch(Base.Switch.M122_GaveMusicToArgim));
+
+        var name = game.Assets.LoadStringSafe(game.Assets.LoadItem(Base.Item.TurqMusicCrystal).Name);
+        EventCoverageTests.Talk(game, Base.NpcSheet.Argim, BlockId.QueryItem, name);
+        Assert.True(game.State.GetSwitch(Base.Switch.M122_GaveMusicToArgim));
+        Assert.Equal(0, game.Party.GetItemCount(Base.Item.TurqMusicCrystal));
     }
 
     static void TalkOnce(HeadlessGame game, string npc)
