@@ -414,9 +414,12 @@ public class BattleView : GameComponent
         var monster = mob.Participant?.Effective?.Monster;
         float hPct = monster == null || monster.HeightPercentage <= 0 ? 100 : monster.HeightPercentage;
         var tex = Assets.LoadTexture(mob.Participant?.Effective?.CombatGfx ?? SpriteId.None);
-        float frameH = tex?.Regions is { Count: > 0 } ? tex.Regions[mob.Sprite.Frame % tex.Regions.Count].Height : 32;
-        return frameH * hPct / 100f * rowScale;
+        return FrameSize(tex, mob.Sprite.Frame, 32).Y * hPct / 100f * rowScale;
     }
+
+    /// <summary>Size of a frame in UI pixels before projection: that of the original picture, also when a mod supplies a larger one.</summary>
+    static Vector2 FrameSize(ITexture texture, int frame, float fallback)
+        => texture?.Regions is { Count: > 0 } ? texture.LogicalSize(frame % texture.Regions.Count) : new Vector2(fallback);
 
     /// <summary>
     /// Tile (col,row) → (screen UI x, baseline y, scale): the original's mini-3D
@@ -627,8 +630,7 @@ public class BattleView : GameComponent
             }
 
             var tex = Assets.LoadTexture(w.Sprite.Id);
-            float ww = tex?.Regions is { Count: > 0 } ? tex.Regions[0].Width : 8;
-            float wh = tex?.Regions is { Count: > 0 } ? tex.Regions[0].Height : 8;
+            var (ww, wh) = (FrameSize(tex, 0, 8).X, FrameSize(tex, 0, 8).Y);
             w.Sprite.Position = new Vector3(-1 + 2 * (w.UiX - ww / 2) / UiW, 1 - 2 * (w.UiY - wh) / UiH, 0);
             w.Sprite.Size = new Vector2(2 * ww / UiW, -2 * wh / UiH);
         }
@@ -710,9 +712,9 @@ public class BattleView : GameComponent
             return;
 
         effect.Sprite.Frame = effect.Frame;
-        var region = tex.Regions[effect.Frame % tex.Regions.Count];
-        float w = region.Width * effect.Scale;
-        float h = region.Height * effect.Scale;
+        var frameSize = FrameSize(tex, effect.Frame, 0);
+        float w = frameSize.X * effect.Scale;
+        float h = frameSize.Y * effect.Scale;
 
         // Centred on the aim point (anchor 50,50 in the original).
         effect.Sprite.Position = new Vector3(
@@ -750,11 +752,9 @@ public class BattleView : GameComponent
         float wPct = monster.WidthPercentage <= 0 ? 100 : monster.WidthPercentage;
         float hPct = monster.HeightPercentage <= 0 ? 100 : monster.HeightPercentage;
 
-        float frameW = animTex?.Regions is { Count: > 0 } ? animTex.Regions[physicalFrame].Width : 32;
-        float frameH = animTex?.Regions is { Count: > 0 } ? animTex.Regions[physicalFrame].Height : 32;
-
-        float w = frameW * wPct / 100f * scale * mob.SoulRiseScale;
-        float h = frameH * hPct / 100f * scale * mob.SoulRiseScale;
+        var frameSize = FrameSize(animTex, physicalFrame, 32);
+        float w = frameSize.X * wPct / 100f * scale * mob.SoulRiseScale;
+        float h = frameSize.Y * hPct / 100f * scale * mob.SoulRiseScale;
 
         // Vertical offset: the original sets slot.y = -Unk152 world units (ShowCombatant,
         // sheet+0x4B8) — flying monsters have NEGATIVE values, lifting the body above the
@@ -776,8 +776,9 @@ public class BattleView : GameComponent
             int shadowFrame = physicalFrame + 1;
             if (animTex?.Regions is { Count: > 0 } && shadowFrame < animTex.Regions.Count)
             {
-                float sw = animTex.Regions[shadowFrame].Width * wPct / 100f * scale;
-                float sh = animTex.Regions[shadowFrame].Height * hPct / 100f * scale;
+                var shadowSize = FrameSize(animTex, shadowFrame, 0);
+                float sw = shadowSize.X * wPct / 100f * scale;
+                float sh = shadowSize.Y * hPct / 100f * scale;
                 mob.Shadow.Frame = shadowFrame;
                 mob.Shadow.Position = new Vector3(-1 + 2 * (x - sw / 2) / UiW, 1 - 2 * (y - sh / 2) / UiH, 0);
                 mob.Shadow.Size = new Vector2(2 * sw / UiW, -2 * sh / UiH);

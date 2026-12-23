@@ -109,7 +109,7 @@ public class Sprite : Component, IPositioned
     }
 
     public ITexture Texture => _spriteLease?.Key.Texture;
-    public Vector2 FrameSize => _spriteLease == null ? Vector2.One : _spriteLease.Key.Texture.Regions[Frame].Size / TextureScale.Get(_spriteLease.Key.Texture); // Logical size
+    public Vector2 FrameSize => _spriteLease == null ? Vector2.One : _spriteLease.Key.Texture.LogicalSize(Frame);
 
     [DiagEdit(Style = DiagEditStyle.NumericSlider, Min = 0, MaxProperty = nameof(FrameCount))]
     public int Frame
@@ -185,7 +185,7 @@ public class Sprite : Component, IPositioned
         }
 
         var subImage = _spriteLease.Key.Texture.Regions[Frame];
-        _size ??= subImage.Size / TextureScale.Get(_spriteLease.Key.Texture); // Logical size of upscaled textures
+        _size ??= _spriteLease.Key.Texture.LogicalSize(subImage);
         _spriteLease.Update(0, new SpriteInfo(_flags, _position, Size, subImage));
     }
 

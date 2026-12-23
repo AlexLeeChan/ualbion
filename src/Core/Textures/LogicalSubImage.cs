@@ -8,8 +8,9 @@ sealed class LogicalSubImage
     public LogicalSubImage(int id) { Id = id; }
 
     public int Id { get; }
-    public int W { get; set; }
-    public int H { get; set; }
+    public int W { get; set; } // in texels
+    public int H { get; set; } // in texels
+    public int Scale { get; set; } = 1; // texels per logical pixel, the least common multiple of the components' scales
     public int Frames { get; set; }
     public bool IsAlphaTested { get; set; }
     public byte? TransparentColor { get; set; }

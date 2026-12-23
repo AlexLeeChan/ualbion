@@ -83,6 +83,10 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         return _layerLookup.GetValueOrDefault(new LayerKey(logicalId, frame), 0);
     }
 
+    /// <summary>
+    /// Add a component to a logical image. Position and size are in logical pixels (those of the original graphics),
+    /// so a component that has been replaced by a larger picture needs no special treatment by the caller.
+    /// </summary>
     public void AddTexture(
         int logicalId,
         ITexture texture,
@@ -151,6 +155,9 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             }
         }
 
+        // Only correct for all sub-images when they share one scale. The ones that do not are only used through texture coordinates.
+        TextureScale.Set(this, _logicalSubImages.Max(x => x.Scale));
+
         for (int i = 0; i < _layerSizes.Count; i++)
             _texture.AddRegion(Vector2.Zero, _layerSizes[i], i);
     }
@@ -165,30 +172,30 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         {
             lsi.W = 1;
             lsi.H = 1;
+            lsi.Scale = 1;
             long frames = 1;
+
+            foreach (var component in lsi.Components)
+                if (component.Texture != null)
+                    lsi.Scale = (int)ApiUtil.Lcm(lsi.Scale, ScaleOf(component.Texture));
 
             foreach (var component in lsi.Components)
             {
                 if (component.Texture == null)
                     continue;
 
-                var size = component.Texture.Regions[0].Size;
-                if (component.W.HasValue) size.X = component.W.Value;
-                if (component.H.HasValue) size.Y = component.H.Value;
+                var size = component.Texture.Regions[0].Size * (lsi.Scale / ScaleOf(component.Texture));
+                if (component.W.HasValue) size.X = component.W.Value * lsi.Scale;
+                if (component.H.HasValue) size.Y = component.H.Value * lsi.Scale;
 
-                if (lsi.W < component.X + size.X)
-                    lsi.W = component.X + (int)size.X;
-                if (lsi.H < component.Y + size.Y)
-                    lsi.H = component.Y + (int)size.Y;
+                lsi.W = Math.Max(lsi.W, component.X * lsi.Scale + (int)size.X);
+                lsi.H = Math.Max(lsi.H, component.Y * lsi.Scale + (int)size.Y);
 
                 int componentFrameCount = component.Regions?.Length ?? component.Texture.Regions.Count;
                 frames = ApiUtil.Lcm(frames, componentFrameCount);
-                if (component.Texture is IReadOnlyTexture<byte> eightBit)
+                var colours = PaletteIndices(component.Texture);
+                if (colours != null)
                 {
-                    var colours = new HashSet<byte>();
-                    foreach (var pixel in eightBit.PixelData)
-                        colours.Add(pixel);
-
                     long paletteFrames = BlitUtil.CalculatePalettePeriod(colours, Palette);
                     frames = ApiUtil.Lcm(frames, paletteFrames);
                 }
@@ -222,6 +229,13 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             _layerSizes.Add(new Vector2(1, 1));
     }
 
+    static int ScaleOf(ITexture texture) => Math.Max(1, (int)MathF.Round(TextureScale.Get(texture)));
+
+    static ISet<byte> PaletteIndices(ITexture texture)
+    {
+        return texture is IReadOnlyTexture<byte> eightBit ? BlitUtil.DistinctColors(eightBit.PixelData) : null;
+    }
+
     void RebuildLayer(LogicalSubImage lsi, int frameNumber, Span<uint> toBuffer, IReadOnlyTexture<uint> palette)
     {
         ArgumentNullException.ThrowIfNull(lsi);
@@ -236,51 +250,48 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 ? frameNumber % component.Texture.Regions.Count
                 : component.Regions[frameNumber % component.Regions.Length];
 
-            if (component.Texture is IReadOnlyTexture<byte> eightBitTexture)
+            int factor = lsi.Scale / ScaleOf(component.Texture);
+            int palFrame = frameNumber % palette.Height;
+            var paletteRow = palette.GetRegionBuffer(palFrame).Buffer;
+
+            switch (component.Texture)
             {
-                int palFrame = frameNumber % palette.Height;
-
-                var from = eightBitTexture.GetRegionBuffer(frame);
-                int destWidth = component.W ?? from.Width;
-                int destHeight = component.H ?? from.Height;
-
-                if (component.X + destWidth > Width || component.Y + destHeight > Height)
+                case IReadOnlyTexture<byte> eightBitTexture:
                 {
-                    CoreTrace.Log.Warning(
-                        "MultiTexture",
-                        $"Tried to write an oversize component to {Name}: {component.Texture.Name}:{frame} is ({destWidth}x{destHeight}) @ ({component.X}, {component.Y}) but multitexture is only ({Width}x{Height})");
-                    continue;
+                    var from = BlitUtil.Enlarge(eightBitTexture.GetRegionBuffer(frame), factor);
+                    if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
+                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, lsi.TransparentColor);
+                    break;
                 }
 
-                Span<uint> toSlice = toBuffer.Slice(
-                    component.Y * Width + component.X,
-                    destWidth + (destHeight - 1) * Width);
-
-                var to = new ImageBuffer<uint>(destWidth, destHeight, Width, toSlice);
-                BlitUtil.BlitTiled8To32(from, to, palette.GetRegionBuffer(palFrame).Buffer, component.Alpha, lsi.TransparentColor);
-            }
-
-            if (component.Texture is IReadOnlyTexture<uint> trueColorTexture)
-            {
-                var from = trueColorTexture.GetRegionBuffer(frame);
-                int destWidth = component.W ?? from.Width;
-                int destHeight = component.H ?? from.Height;
-
-                if (component.X + destWidth > Width || component.Y + destHeight > Height)
+                case IReadOnlyTexture<uint> trueColorTexture:
                 {
-                    CoreTrace.Log.Warning(
-                        "MultiTexture",
-                        $"Tried to write an oversize component to {Name}: {component.Texture.Name}:{frame} is ({destWidth}x{destHeight}) @ ({component.X}, {component.Y}) but multitexture is only ({Width}x{Height})");
-                    continue;
+                    var from = BlitUtil.Enlarge(trueColorTexture.GetRegionBuffer(frame), factor);
+                    if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
+                        BlitUtil.BlitTiled32(from, to);
+                    break;
                 }
-
-                Span<uint> toSlice = toBuffer.Slice(
-                    component.Y * Width + component.X,
-                    destWidth + (destHeight - 1) * Width);
-
-                var to = new ImageBuffer<uint>(destWidth, destHeight, Width, toSlice);
-                BlitUtil.BlitTiled32(from, to);
             }
         }
+    }
+
+    bool TryGetDestination(LogicalSubImage lsi, SubImageComponent component, int frame, int sourceWidth, int sourceHeight, Span<uint> toBuffer, out ImageBuffer<uint> to)
+    {
+        int x = component.X * lsi.Scale;
+        int y = component.Y * lsi.Scale;
+        int width = component.W * lsi.Scale ?? sourceWidth;
+        int height = component.H * lsi.Scale ?? sourceHeight;
+
+        if (x + width > Width || y + height > Height)
+        {
+            CoreTrace.Log.Warning(
+                "MultiTexture",
+                $"Tried to write an oversize component to {Name}: {component.Texture.Name}:{frame} is ({width}x{height}) @ ({x}, {y}) but multitexture is only ({Width}x{Height})");
+            to = default;
+            return false;
+        }
+
+        to = new ImageBuffer<uint>(width, height, Width, toBuffer.Slice(y * Width + x, width + (height - 1) * Width));
+        return true;
     }
 }

@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
+using UAlbion.Config;
+using UAlbion.Core;
+using UAlbion.Core.Events;
+using UAlbion.Core.Visual;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets.Sheets;
+using UAlbion.Formats.Ids;
+using UAlbion.Game.Assets;
+using UAlbion.Game.Combat;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Events.Transitions;
+using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.State;
+using Xunit;
+
+namespace UAlbion.Game.Tests;
+
+/// <summary>
+/// The rule for scaled pictures: a scene looks the same whether the pictures are the original ones or larger
+/// replacements. Every test plays one scene with both and compares all sprites handed to the renderer.
+/// </summary>
+public class ScaledPicturesTests
+{
+    const int Scale = 4;
+    const int MonsterTile = 7, SecondTile = 14, FlyingTile = 3, PartyTile = 25;
+
+    sealed class FixedRandom : ServiceComponent<IRandom>, IRandom { public int Generate(int max) => max / 3; }
+
+    sealed class Fighter(int position, SheetId id, IEffectiveCharacterSheet sheet) : ICombatParticipant
+    {
+        public int CombatPosition { get; set; } = position;
+        public SheetId SheetId { get; } = id;
+        public IEffectiveCharacterSheet Effective { get; } = sheet;
+    }
+
+    sealed class Field : IReadOnlyBattle
+    {
+        public List<ICombatParticipant> Fighters { get; } = [];
+        public IReadOnlyList<ICombatParticipant> Mobs => Fighters;
+        public ICombatParticipant GetTile(int x, int y) => GetTile(y * SavedGame.CombatColumns + x);
+        public ICombatParticipant GetTile(int tileIndex) => Fighters.FirstOrDefault(x => x.CombatPosition == tileIndex);
+        public int GetLifePoints(ICombatParticipant participant) => 1;
+        public int GetSpellPoints(ICombatParticipant participant) => 1;
+        public PlayerConditions GetConditions(ICombatParticipant participant) => 0;
+    }
+
+    sealed class Scene
+    {
+        readonly BatchManager<SpriteKey, SpriteInfo> _sprites = new(static (key, f) => f.CreateSpriteBatch(key));
+        public EventExchange Exchange { get; } = new(new LogExchange());
+
+        public Scene(int scale)
+        {
+            AssetMapping.GlobalIsThreadLocal = true;
+            AssetMapping.Global.Clear()
+                .RegisterAssetType(typeof(Base.Palette), AssetType.Palette)
+                .RegisterAssetType(typeof(Base.CoreGfx), AssetType.CoreGfx)
+                .RegisterAssetType(typeof(Base.CombatGfx), AssetType.CombatGfx)
+                .RegisterAssetType(typeof(Base.MonsterGfx), AssetType.MonsterGfx)
+                .RegisterAssetType(typeof(Base.MonsterSheet), AssetType.MonsterSheet)
+                .RegisterAssetType(typeof(Base.PartySheet), AssetType.PartySheet)
+                .RegisterAssetType(typeof(Base.Spell), AssetType.Spell);
+
+            var assets = new MockModApplier();
+            foreach (var id in Enum.GetValues<Base.CombatGfx>())
+                Add(assets, (SpriteId)id, scale, (20, 12), (14, 18), (31, 9));
+            foreach (var id in Enum.GetValues<Base.MonsterGfx>()) // odd frames are the shadows
+                Add(assets, (SpriteId)id, scale, (57, 97), (39, 23), (61, 90), (42, 20), (70, 60), (50, 25));
+            foreach (var id in Enum.GetValues<Base.CoreGfx>())
+                Add(assets, (SpriteId)id, scale, (16, 16));
+
+            var palette = (PaletteId)Base.Palette.Inventory;
+            var common = (PaletteId)Base.Palette.Common;
+            assets.Add(palette, new AlbionPalette(palette.ToUInt32(), "PInv", new uint[256]));
+            assets.Add(common, new AlbionPalette(common.ToUInt32(), "PCommon", new uint[256]));
+
+            var window = new GameWindow(720, 480, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height);
+            Exchange
+                .Attach(assets)
+                .Attach(new AssetManager())
+                .Attach(new MockSettings())
+                .Attach(new FixedRandom())
+                .Attach(_sprites)
+                .Attach(new MockGameFactory())
+                .Attach(window);
+            window.Resize(720, 480); // without it every size is 0
+        }
+
+        static void Add(MockModApplier assets, SpriteId id, int scale, params (int W, int H)[] frames)
+        {
+            int width = frames.Max(x => x.W) * scale, height = frames.Sum(x => x.H) * scale, y = 0;
+            var texture = new SimpleTexture<byte>(id, width, height);
+            foreach (var (w, h) in frames)
+            {
+                texture.AddRegion(0, y, w * scale, h * scale);
+                y += h * scale;
+            }
+
+            texture.MutablePixelData.Fill(1);
+            if (scale > 1)
+                TextureScale.Set(texture, scale);
+            assets.Add(id, texture);
+        }
+
+        public IEnumerable<string> Frame()
+        {
+            Exchange.Raise(new PrepareFrameEvent(), this);
+            var batches = new List<IRenderable>();
+            _sprites.Collect(batches);
+            foreach (var batch in batches.Cast<RenderableBatch<SpriteKey, SpriteInfo>>())
+            {
+                foreach (var x in batch.Snapshot())
+                {
+                    Assert.NotEqual(0, x.Size.X * x.Size.Y);
+                    yield return FormattableString.Invariant($"{batch.Key.Texture.Name} {(int)batch.RenderOrder:x} {x.Position} {x.Size} {x.TexPosition} {x.TexSize} {x.Flags}");
+                }
+            }
+        }
+    }
+
+    static void Compare(Func<Scene, IEnumerable<string>> play, params string[] mustOccur)
+    {
+        var original = play(new Scene(1)).ToList();
+        var large = play(new Scene(Scale)).ToList();
+        Assert.NotEmpty(original);
+        foreach (var name in mustOccur)
+            Assert.Contains(original, x => x.StartsWith(name, StringComparison.Ordinal));
+        Assert.Equal(original, large);
+    }
+
+    static Fighter Monster(int tile, Base.MonsterGfx gfx, byte renderClass)
+    {
+        var id = (SheetId)Base.MonsterSheet.Skrinn1;
+        return new Fighter(tile, id, new EffectiveCharacterSheet(id)
+        {
+            Type = CharacterType.Monster,
+            UnkownD = renderClass,
+            Monster = new MonsterData
+            {
+                CombatGfx = gfx,
+                WidthPercentage = 120,
+                HeightPercentage = 90,
+                Unk152 = (short)(renderClass > 1 ? -20 : 0),
+                Animations = new Dictionary<CombatAnimationId, int[]>
+                {
+                    [CombatAnimationId.Move] = [0, 1, 2],
+                    [CombatAnimationId.Melee] = [1, 2],
+                    [CombatAnimationId.Hit] = [2],
+                    [CombatAnimationId.Die] = [1, 2]
+                }
+            }
+        });
+    }
+
+    static IEnumerable<string> Fight(Scene scene, params object[] events)
+    {
+        var field = new Field();
+        field.Fighters.Add(Monster(MonsterTile, Base.MonsterGfx.Skrinn1, 1));
+        field.Fighters.Add(Monster(SecondTile, Base.MonsterGfx.Krondir1, 1));
+        field.Fighters.Add(Monster(FlyingTile, Base.MonsterGfx.Rinrii1, 2));
+        scene.Exchange.Attach(new BattleView(field));
+
+        foreach (var e in events.Prepend(null))
+        {
+            if (e is CombatWalkEvent walk)
+                ((Fighter)field.GetTile(walk.FromTile)).CombatPosition = walk.Waypoints[^1];
+            if (e != null)
+                scene.Exchange.Raise((IEvent)e, null);
+            if (e is CombatHitEvent { Killed: true } hit)
+                field.Fighters.Remove(field.GetTile(hit.TileIndex));
+
+            for (int frame = 0; frame < 45; frame++)
+            {
+                scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+                foreach (var line in scene.Frame())
+                    yield return line;
+            }
+        }
+    }
+
+    [Fact]
+    public void MonstersAndShadows() => Compare(
+        x => Fight(x, new CombatTurnHighlightEvent(MonsterTile), new CombatWalkEvent(SecondTile, [SecondTile + 6, SecondTile + 7])),
+        nameof(Base.MonsterGfx) + ".Skrinn1", nameof(Base.MonsterGfx) + ".Rinrii1");
+
+    [Fact]
+    public void HitsAndCorpses() => Compare(
+        x => Fight(x,
+            new CombatHitEvent(MonsterTile, 5, false, false),
+            new CombatHitEvent(PartyTile, 5, false, false),
+            new CombatHitEvent(MonsterTile, 25, true, false)),
+        nameof(Base.CombatGfx) + ".DamageSplat", nameof(Base.CombatGfx) + ".DamageScratch");
+
+    [Fact]
+    public void MissilesAndSpells() => Compare(
+        x => Fight(x,
+            new CombatSpellCastEvent(Base.Spell.Fireball, PartyTile, [MonsterTile, FlyingTile]),
+            new CombatSpellCastEvent(Base.Spell.FrostSplinter, PartyTile, [SecondTile]),
+            new CombatSpellCastEvent(Base.Spell.Thunderbolt, MonsterTile, [PartyTile])),
+        nameof(Base.CombatGfx) + ".Fireball", nameof(Base.CombatGfx) + ".Explosion", nameof(Base.CombatGfx) + ".TriifalaiSeed", nameof(Base.CombatGfx) + ".PlasmaBolt");
+
+    [Fact]
+    public void BanishedDemon() => Compare(
+        x => Fight(x, new CombatSoulRiseEvent(MonsterTile), new CombatHitEvent(MonsterTile, 25, true, false)),
+        nameof(Base.CombatGfx) + ".HGradientBlue");
+
+    [Fact]
+    public void FlyingItems() => Compare(scene =>
+    {
+        scene.Exchange.Attach(new ItemTransitionManager());
+        scene.Exchange.Raise(new LinearItemTransitionEvent(AssetId.Gold, 10, 10, 100, 100, 5), null);
+        scene.Exchange.Raise(new LinearItemTransitionEvent(AssetId.Rations, 30, 10, 100, 100, 5), null);
+        return scene.Frame();
+    }, "CoreGfx.UiGold", "CoreGfx.UiFood");
+
+    [Fact]
+    public void InterfacePictures() => Compare(scene =>
+    {
+        var element = new UiSpriteElement(Base.CoreGfx.UiGold);
+        scene.Exchange.Attach(element);
+        var size = element.GetSize();
+        element.Render(new Rectangle(5, 6, (int)size.X, (int)size.Y), 1000, null);
+        return scene.Frame().Append(size.ToString());
+    });
+
+    [Fact]
+    public void WindowBackground() => Compare(scene =>
+    {
+        var element = new RepeatedBackground(new Spacing(1, 1));
+        scene.Exchange.Attach(element);
+        element.Render(new Rectangle(5, 6, 50, 40), 1000, null);
+        return scene.Frame();
+    });
+
+    /// <summary>
+    /// Keeps the rule alive: game code that lays something out must not use the number of texels.
+    /// The files named here only show text or pictures that belong to the program and are never replaced.
+    /// </summary>
+    [Fact]
+    public void GameCodeDoesNotMeasureInTexels()
+    {
+        var folder = Path.GetFullPath(Path.Combine(ThisFolder(), "..", "..", "Game"));
+        if (!Directory.Exists(folder)) // Test run without the sources
+            return;
+
+        string[] exceptions = ["ModernSaveMenu.cs", "NativeMenuDialog.cs", "TextManager.cs"];
+        var texels = new Regex(@"Regions\??\[[^;]*?\]\??\.(Size|Width|Height)\b|\b(subImage|region|frame)\w*\.(Size|Width|Height)\b", RegexOptions.IgnoreCase);
+        var found =
+            from file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
+            where !exceptions.Contains(Path.GetFileName(file))
+            from line in File.ReadLines(file).Select((text, i) => (Text: text, Number: i + 1))
+            where texels.IsMatch(line.Text) && !line.Text.TrimStart().StartsWith("//", StringComparison.Ordinal)
+            select $"{Path.GetFileName(file)}:{line.Number}: {line.Text.Trim()} -> use ITexture.LogicalSize";
+
+        Assert.Empty(found);
+    }
+
+    static string ThisFolder([CallerFilePath] string path = "") => Path.GetDirectoryName(path);
+}

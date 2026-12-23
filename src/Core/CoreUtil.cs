@@ -42,7 +42,7 @@ public static class CoreUtil
             texture.PixelData,
             new Span<T>(rotatedPixels));
 
-        return new ArrayTexture<T>(
+        var result = new ArrayTexture<T>(
             texture.Id,
             texture.Name + "Rotated",
             texture.Height, texture.Width,
@@ -55,6 +55,9 @@ public static class CoreUtil
                 new Vector2(texture.Height, texture.Width),
                 0)
             ]);
+
+        TextureScale.Set(result, TextureScale.Get(texture));
+        return result;
     }
 
     public static uint UpdateFlag(uint flags, FlagOperation operation, uint flag)

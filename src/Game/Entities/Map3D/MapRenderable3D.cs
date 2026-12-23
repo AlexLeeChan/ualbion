@@ -157,23 +157,13 @@ public class MapRenderable3D : GameComponent
             bool isAlphaTested = (wallInfo.Properties & Wall.WallFlags.AlphaTested) != 0;
             _tilemap.DefineWall(i + 1, wall, 0, 0, wallInfo.TransparentColour, isAlphaTested);
 
-            // Overlay offsets are stored in original texels; when the wall
-            // texture was replaced by an upscaled one (e.g. 4x), scale the offsets by the same factor.
-            int scale = 1;
-            if (wallInfo.Width > 0 && wall.Regions.Count > 0)
-            {
-                int texW = (int)wall.Regions[0].Size.X;
-                if (texW > wallInfo.Width && texW % wallInfo.Width == 0)
-                    scale = texW / wallInfo.Width;
-            }
-
             foreach(var overlayInfo in wallInfo.Overlays)
             {
                 if (overlayInfo.SpriteId.IsNone)
                     continue;
 
                 var overlay = Assets.LoadTexture(overlayInfo.SpriteId);
-                _tilemap.DefineWall(i + 1, overlay, overlayInfo.XOffset * scale, overlayInfo.YOffset * scale, wallInfo.TransparentColour, isAlphaTested);
+                _tilemap.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, wallInfo.TransparentColour, isAlphaTested);
             }
         }
 

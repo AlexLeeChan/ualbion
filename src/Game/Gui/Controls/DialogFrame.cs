@@ -121,7 +121,8 @@ public class DialogFrame : UiElement
         DrawVerticalLine(width - FrameOffsetX); // Bottom
 
         var subImage = multi.Regions[multi.GetSubImageAtTime(1, 0, false)];
-        var normalisedSize = window.UiToNormRelative(subImage.Size);
+        var size = multi.LogicalSize(subImage);
+        var normalisedSize = window.UiToNormRelative(size);
 
         var key = new SpriteKey(multi, SpriteSampler.Point, order, SpriteKeyFlags.NoTransform);
         _sprite?.Dispose();
@@ -132,13 +133,13 @@ public class DialogFrame : UiElement
         var shadowSubImage = new Region(Vector2.Zero, Vector2.Zero, Vector2.One, 0);
 
         var bottomShadowPosition = new Vector3(window.UiToNormRelative(
-            ShadowX, subImage.Size.Y - ShadowY), 0);
+            ShadowX, size.Y - ShadowY), 0);
 
         var sideShadowPosition = new Vector3(window.UiToNormRelative(
-            subImage.Size.X - ShadowX, ShadowY), 0);
+            size.X - ShadowX, ShadowY), 0);
 
-        var bottomShadowSize = window.UiToNormRelative(subImage.Size.X - ShadowX, ShadowY);
-        var sideShadowSize = window.UiToNormRelative(ShadowX, subImage.Size.Y - ShadowY * 2);
+        var bottomShadowSize = window.UiToNormRelative(size.X - ShadowX, ShadowY);
+        var sideShadowSize = window.UiToNormRelative(ShadowX, size.Y - ShadowY * 2);
 
         bool lockWasTaken = false;
         var instances = lease.Lock(ref lockWasTaken);

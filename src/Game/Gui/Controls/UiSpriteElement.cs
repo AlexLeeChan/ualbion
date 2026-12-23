@@ -117,7 +117,7 @@ public class UiSpriteElement : UiElement
         else
         {
             var texture = Assets.LoadTexture(_id);
-            _size = texture == null ? Vector2.One : texture.Regions[0].Size / TextureScale.Get(texture); // Logical size
+            _size = texture == null ? Vector2.One : texture.LogicalSize();
         }
     }
 
@@ -142,7 +142,7 @@ public class UiSpriteElement : UiElement
                 return;
             var key = new SpriteKey(texture, SpriteSampler.Point, order, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform);
             _sprite = sm.Borrow(key, 1, this);
-            _size = texture.Regions[0].Size / TextureScale.Get(texture); // Logical size
+            _size = texture.LogicalSize();
         }
     }
 }

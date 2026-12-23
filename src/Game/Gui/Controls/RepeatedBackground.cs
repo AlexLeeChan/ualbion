@@ -42,7 +42,8 @@ public class RepeatedBackground : UiElement
         multi.AddTexture(1, background, 0, 0, 0, true, width, height);
 
         var subImage = multi.Regions[multi.GetSubImageAtTime(1, 0, false)];
-        var normalisedSize = window.UiToNormRelative(subImage.Size);
+        var size = multi.LogicalSize(subImage);
+        var normalisedSize = window.UiToNormRelative(size);
 
         var key = new SpriteKey(multi, SpriteSampler.Point, order, SpriteKeyFlags.NoTransform);
         _sprite?.Dispose();
@@ -51,7 +52,7 @@ public class RepeatedBackground : UiElement
         var flags = SpriteFlags.None.SetOpacity(0.5f);
 
         var shadowPosition = new Vector3(window.UiToNormRelative(10, 10), 0);
-        var shadowSize = window.UiToNormRelative(subImage.Size - new Vector2(10, 10));
+        var shadowSize = window.UiToNormRelative(size - new Vector2(10, 10));
 
         bool lockWasTaken = false;
         var instances = lease.Lock(ref lockWasTaken);

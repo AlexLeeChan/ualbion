@@ -111,6 +111,23 @@ public static class BlitUtil
         } while (remainingHeight > 0);
     }
 
+    /// <summary>Repeats every pixel factor x factor times</summary>
+    public static ReadOnlyImageBuffer<T> Enlarge<T>(in ReadOnlyImageBuffer<T> from, int factor) where T : unmanaged
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(factor);
+        if (factor == 1)
+            return from;
+
+        int width = from.Width * factor;
+        int height = from.Height * factor;
+        var pixels = new T[width * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                pixels[y * width + x] = from.Buffer[y / factor * from.Stride + x / factor];
+
+        return new ReadOnlyImageBuffer<T>(width, height, width, pixels);
+    }
+
     static byte Quantize(uint value, uint[] palette)
     {
         ArgumentNullException.ThrowIfNull(palette);
