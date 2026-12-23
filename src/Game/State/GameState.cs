@@ -141,7 +141,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<ModifyDaysEvent>(OnModifyDays);
         On<ModifyHoursEvent>(OnModifyHours);
         On<ModifyMTicksEvent>(OnModifyMTicks);
-        On<TrapEvent>(OnTrap);
+        OnAsync<TrapEvent>(OnTrap);
         // pause (map opcode 0x1A, RE docs/re/RE_MISC7.md §C): block the chain for Length/60 seconds
         // (the byte is 1/60 s system-timer ticks; 0 = wait for input, approximated as a beat).
         OnAsync<PauseEvent>(e => RaiseA(new WallClockTimerEvent(e.Length == 0 ? 0.5f : e.Length / 60.0f)));
@@ -234,59 +234,70 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         _game.Tickers[e.TickerId] = (byte)e.Operation.Apply(curValue, e.Amount, 0, 255);
     }
 
-    // World trap tile (RE docs/re/RE_OPCODES_WORLD.md, handler 0x3aa35). Per affected member: a gender
-    // filter (Unk2 bitmask), a Luck save that avoids the trap entirely, then on failure inflict
-    // condition Unk1 (bit index, >=12 = none) and RandomVary(Unk6) LP damage. Unconscious skipped.
-    void OnExecute(ExecuteEvent e)
-    {
-        if (Context is not EventContext c || c.Source == null || _game?.Npcs == null)
-            return;
-        var npcId = c.Source.AssetId;
-        int index = -1;
-        for (int i = 0; i < _game.Npcs.Length; i++)
-            if (_game.Npcs[i] != null && _game.Npcs[i].Id == npcId) { index = i; break; }
-        if (index < 0)
-            return; // not NPC-sourced (e.g. tile-triggered) — can't resolve the active NPC
-        _game.SetNpcDisabled(MapId.None, (byte)index, e.Unk1 == 0); // Unk1==0 → disable, else enable
-    }
-
-    void OnTrap(TrapEvent e)
-    {
-        var party = TryResolve<IParty>();
-        var rng = TryResolve<IRandom>();
-        if (party == null || rng == null)
-            return;
-
-        IEnumerable<IPlayer> targets = e.Unk3 switch
+    /// <summary>
+    /// The members of the party that a trap is aimed at, before looking at their gender and state.
+    /// </summary>
+    internal static IEnumerable<PartyMemberId> GetTrapTargets(TrapEvent e, IEnumerable<PartyMemberId> party, PartyMemberId leader) =>
+        e.Target switch
         {
-            1 => party.StatusBarOrder,                                       // whole party
-            2 => party.StatusBarOrder.Where((_, i) => i == e.Unk5),          // specific slot
-            _ => party.Leader == null ? [] : new[] { party.Leader }          // leader / active
+            TrapTarget.Leader => leader.IsNone ? [] : [leader],
+            TrapTarget.Party => party,
+            TrapTarget.Member => party.Where(x => x.Id == e.MemberNumber), // Not the place in the status bar
+            _ => []
         };
 
-        foreach (var member in targets)
+    // Everyone the trap is meant for tries his luck, those who fail get the condition and the damage.
+    // The result for the following events is whether the trap found a victim at all, lucky or not.
+    async AlbionTask OnTrap(TrapEvent e)
+    {
+        var context = Context as EventContext;
+        if (context != null)
+            context.LastEventResult = false;
+
+        if (_party == null)
+            return;
+
+        var rng = Resolve<IRandom>();
+        var ids = _party.StatusBarOrder.Select(x => x.Id).ToList();
+        foreach (var id in GetTrapTargets(e, ids, _party.Leader.Id).ToList())
         {
-            var combat = member?.Effective?.Combat;
-            if (combat == null)
+            var member = _party[id];
+            var sheet = GetSheet(id.ToSheet());
+            if (member == null || sheet == null)
                 continue;
-            if ((e.Unk2 & (1 << (int)member.Effective.Gender)) == 0)         // gender filter
+
+            if ((e.GenderMask & (1 << (int)sheet.Gender)) == 0)
                 continue;
-            if ((combat.Conditions & PlayerConditions.Unconscious) != 0)     // already down
+
+            if ((sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0)
                 continue;
+
+            if (context != null)
+                context.LastEventResult = true;
 
             int luck = member.Effective.Attributes?.Luck?.Current ?? 0;
             if (UAlbion.Game.Combat.DamageCalculator.PercentRoll(luck, rng.Generate(100)))
-                continue; // lucky escape
-
-            var target = new TargetId(AssetType.PartyMember, member.Id.Id);
-            if (e.Unk1 < 12)
-                Raise(new ChangeStatusEvent(target, (PlayerCondition)e.Unk1, NumericOperation.SetToMaximum));
-            if (e.Unk6 > 0)
             {
-                int dmg = UAlbion.Game.Combat.DamageCalculator.VaryDamage(e.Unk6, rng.Generate(51));
-                if (dmg > 0)
-                    Raise(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)Math.Min(ushort.MaxValue, dmg)));
+                OnSetContext(new SetContextEvent(ContextType.Subject, id));
+                await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_XWasLuckyAndEscapedTheTrap));
+                continue;
             }
+
+            // Note: Raise doesn't reach our own handlers, so these have to be called directly
+            var target = (TargetId)id;
+            if (e.Condition <= (byte)PlayerCondition.Irritated)
+                OnDataChange(new ChangeStatusEvent(target, (PlayerCondition)e.Condition, NumericOperation.SetToMaximum));
+
+            if (e.Damage > 0)
+            {
+                int damage = UAlbion.Game.Combat.DamageCalculator.VaryDamage(e.Damage, rng.Generate(51));
+                if (damage > 0)
+                    OnDataChange(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)Math.Min(ushort.MaxValue, damage)));
+            }
+
+            // Changing the data clears the result
+            if (context != null)
+                context.LastEventResult = true;
         }
     }
 

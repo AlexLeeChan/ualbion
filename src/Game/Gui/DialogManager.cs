@@ -36,6 +36,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         On<ShowCombatPositionsDialogEvent>(_ => AttachChild(new CombatPositionDialog(MaxLayer + 1)));
         On<CombatDialogEvent>(e => AttachChild(new CombatDialog(MaxLayer + 1, e.Battle)));
         OnAsync<ShowBattleLootEvent>(OnShowBattleLoot);
+        OnAsync<ShowMessageEvent>(e => AttachChild(new TextDialog(Resolve<ITextFormatter>().Format(e.TextId), default, MaxLayer + 1)).Task);
     }
 
     // The post-combat booty window. Must be awaited (the battle's combat-end flow blocks on

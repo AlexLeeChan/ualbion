@@ -9,35 +9,35 @@ public class TrapEvent : MapEvent
 {
     TrapEvent() { }
 
-    public TrapEvent(byte unk1, byte unk2, byte unk3, byte unk5, ushort unk6)
+    public TrapEvent(byte condition, byte genderMask, TrapTarget target, byte memberNumber, ushort damage)
     {
-        Unk1 = unk1;
-        Unk2 = unk2;
-        Unk3 = unk3;
-        Unk5 = unk5;
-        Unk6 = unk6;
+        Condition = condition;
+        GenderMask = genderMask;
+        Target = target;
+        MemberNumber = memberNumber;
+        Damage = damage;
     }
 
     public static TrapEvent Serdes(TrapEvent e, ISerdes s)
     {
         ArgumentNullException.ThrowIfNull(s);
         e ??= new TrapEvent();
-        e.Unk1 = s.UInt8(nameof(Unk1), e.Unk1);
-        e.Unk2 = s.UInt8(nameof(Unk2), e.Unk2);
-        e.Unk3 = s.UInt8(nameof(Unk3), e.Unk3);
+        e.Condition = s.UInt8(nameof(Condition), e.Condition);
+        e.GenderMask = s.UInt8(nameof(GenderMask), e.GenderMask);
+        e.Target = s.EnumU8(nameof(Target), e.Target);
         int zeroed = s.UInt8(null, 0);
-        e.Unk5 = s.UInt8(nameof(Unk5), e.Unk5);
-        e.Unk6 = s.UInt16(nameof(Unk6), e.Unk6);
+        e.MemberNumber = s.UInt8(nameof(MemberNumber), e.MemberNumber);
+        e.Damage = s.UInt16(nameof(Damage), e.Damage);
         zeroed += s.UInt16(null, 0);
         s.Assert(zeroed == 0, "TrapEvent: Expected fields 4, 8 to be 0");
         return e;
     }
 
-    [EventPart("unk1")] public byte Unk1 { get; private set; } // Observed values: 1,6,7,11,255
-    [EventPart("unk2")] public byte Unk2 { get; private set; } // 2,3 (2 only seen once)
-    [EventPart("unk3")] public byte Unk3 { get; private set; } // 0,1,2
-    [EventPart("unk5")] public byte Unk5 { get; private set; } // [0..12]
-    [EventPart("unk6")] public ushort Unk6 { get; private set; } // [0..10000], mostly 6, 0 or multiples of 5. Damage?
+    [EventPart("condition")] public byte Condition { get; private set; } // See PlayerCondition, 255 = none
+    [EventPart("genders")] public byte GenderMask { get; private set; } // 1 = male, 2 = female, 4 = neuter
+    [EventPart("target")] public TrapTarget Target { get; private set; }
+    [EventPart("member")] public byte MemberNumber { get; private set; } // Number of the character, when aimed at a member
+    [EventPart("damage")] public ushort Damage { get; private set; } // The victim takes between 50% and 100% of it
 
     public override MapEventType EventType => MapEventType.Trap;
 }

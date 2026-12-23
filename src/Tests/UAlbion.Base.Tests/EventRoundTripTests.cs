@@ -630,11 +630,11 @@ text 1 QuickInfo");
     [Fact]
     public void Trap()
     {
-        Test(@"trap 1 1 0 0 0
-trap 1 1 0 0 1
-trap 1 1 1 0 1
-trap 1 1 1 1 0
-trap 1 1 1 1 1");
+        Test(@"trap 1 1 Leader 0 0
+trap 1 1 Leader 0 1
+trap 1 1 Party 0 1
+trap 1 1 Party 1 0
+trap 1 1 Member 1 1");
     }
 
     [Fact]
