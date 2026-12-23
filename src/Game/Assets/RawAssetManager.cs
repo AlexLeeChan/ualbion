@@ -4,6 +4,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
@@ -36,6 +37,7 @@ public class RawAssetManager : Component, IRawAssetManager
 
     public IEnumerable<AssetId> EnumerateAssets(AssetType type) => AssetMapping.Global.EnumerateAssetsOfType(type);
     public AssetNode GetAssetInfo(AssetId id, string language = null) => _modApplier.GetAssetInfo(id, language);
+    public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty) => _modApplier.GetAssetProperty(id, assetProperty);
     public IMapData LoadMap(MapId id) => (IMapData)_modApplier.LoadAsset(id); // No caching for map data
     public ItemData LoadItem(ItemId id) => (ItemData)_modApplier.LoadAsset(id);
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Save;
 
@@ -15,6 +16,7 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
 
     public void LoadMods(AssetMapping mapping, IPathResolver pathResolver, IReadOnlyList<string> mods) { }
     public AssetNode GetAssetInfo(AssetId id, string language) => _infos[id];
+    public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty) => _infos[id].GetProperty(assetProperty);
     public object LoadAsset(AssetId id, string language) => _assets[id];
     public object LoadAssetCached(AssetId id, string language) => _assets[id];
     public string LoadAssetAnnotated(AssetId id, string language) => throw new NotImplementedException();

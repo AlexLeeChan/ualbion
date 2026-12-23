@@ -1,5 +1,6 @@
 ﻿using System;
 using UAlbion.Api.Eventing;
+using UAlbion.Config.Properties;
 using UAlbion.Core;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
@@ -114,9 +115,9 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         Raise(new AmbientEvent(SongId.None)); // stop the ambient bed
         Raise(new SongEvent((SongId)Base.Song.CombatMusic2));
 
-        var info = Assets.GetAssetInfo(backgroundId);
-        if (info != null)
-            Raise(new LoadPaletteEvent(info.PaletteId));
+        PaletteId paletteId = Assets.GetAssetProperty(backgroundId, AssetProps.Palette);
+        if (!paletteId.IsNone)
+            Raise(new LoadPaletteEvent(paletteId));
 
         var scene = Resolve<ISceneManager>().ActiveScene;
         var battle = new Battle(groupId, backgroundId);

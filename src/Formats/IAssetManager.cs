@@ -4,6 +4,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
 using UAlbion.Formats.Assets.Inv;
@@ -19,6 +20,11 @@ namespace UAlbion.Formats;
 public interface IAssetManager : ITextureLoader
 {
     AssetNode GetAssetInfo(AssetId id, string language = null);
+    /// <summary>
+    /// A property of an asset, taken from the highest mod that sets it. A mod that only replaces
+    /// a picture does not have to repeat what the original asset says about it (e.g. its palette).
+    /// </summary>
+    T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty);
     ITexture LoadTexture(SpriteId id);
     ITileGraphics LoadTileGraphics(TilesetGfxId id);
     object LoadMapObject(MapObjectId id); // Might be an ITexture or a Mesh

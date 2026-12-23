@@ -76,6 +76,17 @@ public class ModApplier : GameComponent, IModApplier
         return null;
     }
 
+    public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty)
+    {
+        ArgumentNullException.ThrowIfNull(assetProperty);
+        foreach (var mod in _mods.ModsInReverseDependencyOrder)
+            foreach (var node in mod.AssetConfig.GetAssetInfo(id))
+                if (node.TryGetProperty(assetProperty, out var value))
+                    return value;
+
+        return assetProperty.DefaultValue;
+    }
+
     public object LoadAsset(AssetId id, string language = null)
     {
         try
@@ -191,7 +202,10 @@ public class ModApplier : GameComponent, IModApplier
                 if (assetLang != null && !string.Equals(assetLang, language, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                var context = new AssetLoadContext(id, node, mod.ModContext, language);
+                // A node of its own for every load: containers note there what they learn from the file names (e.g. the
+                // palette). In the shared node that would be taken for a property of all the other assets of the range.
+                var loadNode = new AssetNode(node);
+                var context = new AssetLoadContext(id, loadNode, mod.ModContext, language);
 
 #if DEBUG
                 var modAsset = _assetLocator.LoadAsset(context, annotationWriter, filesSearched);
@@ -220,7 +234,7 @@ public class ModApplier : GameComponent, IModApplier
                     }
 
                     asset = modAsset;
-                    loadedNode = node;
+                    loadedNode = loadNode;
                     goto assetFound;
                 }
 
