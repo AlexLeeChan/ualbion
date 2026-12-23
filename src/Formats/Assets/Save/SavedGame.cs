@@ -221,8 +221,25 @@ public class SavedGame
     public ushort Unk0 { get; set; }
     public uint MagicNumber { get; set; } = 0x25051971; // Expected by the loader's sanity assert
     public uint Unk9 { get; set; }
-    public ushort[] ActiveSpells { get; set; } = new ushort[0x50];
-    public byte[] UnkB1 { get; set; } = new byte[0xE5];
+    const int ActiveSpellCount = 2 + 12 * ActiveSpellTypes * 2; // Has room for twelve people
+    public ushort[] ActiveSpells { get; set; } = new ushort[ActiveSpellCount];
+    public byte[] WalkingOrder { get; set; } = new byte[MaxPartySize]; // Places in the status bar (1-6), 0 = nobody
+    public View3DState View3D { get; set; } = new();
+    public ushort MonsterMoveDelay { get; set; }
+    public ushort UnkC2 { get; set; }
+
+    /// <summary>The light of the current map. Events can make it differ from what the map itself says.</summary>
+    public MapLightingMode Light { get; set; }
+    public SongId SongId { get; set; } // The music of the current map
+    public ushort TickOfDay { get; set; } // 48 per hour
+    public ushort SubTick { get; set; }
+    public byte[] UnkCC { get; set; } = new byte[200];
+
+    /// <summary>
+    /// Place of the leader in the status bar (1-6). The original always has one, so when this is zero the save was
+    /// written by a version of this program that didn't know about the fields between WalkingOrder and ActiveMember.
+    /// </summary>
+    public ushort ActiveMember { get; set; }
     public int Unk1A2 { get; set; }
     public ActiveItems ActiveItems { get; set; }
     public ushort HoursSinceResting { get; set; }
@@ -237,6 +254,41 @@ public class SavedGame
     List<VisitedEvent> _visitedEvents = [];
     public IReadOnlyList<VisitedEvent> VisitedEvents => _visitedEvents;
     public IList<PartyMemberId> ActiveMembers { get; private set; } = new PartyMemberId[MaxPartySize];
+
+    /// <summary>
+    /// The original leaves the places of people who left the party empty, whereas we close up. Everything that is
+    /// stored by place has to move along.
+    /// </summary>
+    public void CloseGapsInParty()
+    {
+        int target = 0;
+        ushort leader = 0;
+        for (int i = 0; i < MaxPartySize; i++)
+        {
+            if (ActiveMembers[i].IsNone)
+                continue;
+
+            if (ActiveMember == i + 1)
+                leader = (ushort)(target + 1);
+
+            if (target != i)
+            {
+                ActiveMembers[target] = ActiveMembers[i];
+                ActiveMembers[i] = PartyMemberId.None;
+                CombatPositions[target] = CombatPositions[i];
+                CombatPositions[i] = 0;
+
+                int from = ActiveSpellIndex(i, 0);
+                int to = ActiveSpellIndex(target, 0);
+                Array.Copy(ActiveSpells, from, ActiveSpells, to, ActiveSpellTypes * 2);
+                Array.Clear(ActiveSpells, from, ActiveSpellTypes * 2);
+            }
+
+            target++;
+        }
+
+        ActiveMember = leader;
+    }
 
     public static string GetName(ISerdes s)
     {
@@ -283,15 +335,25 @@ public class SavedGame
         save.PartyX = s.UInt16(nameof(PartyX), save.PartyX);   // C
         save.PartyY = s.UInt16(nameof(PartyY), save.PartyY);   // E
         save.PartyDirection = s.EnumU8(nameof(PartyDirection), save.PartyDirection); // 10
+        s.Pad(1); // High byte of the direction
 
-        save.ActiveSpells = (ushort[])s.List( // [0] = Light spell % remaining?, [1] = Max Light%?
+        save.ActiveSpells = (ushort[])s.List( // [0] = Light spell hours, [1] = Light spell %
             nameof(ActiveSpells),
             save.ActiveSpells,
-            0x50,
+            ActiveSpellCount,
             (_, x, s2) => s2.UInt16(null, x),
-            n => new ushort[n]); // 11
+            n => new ushort[n]); // 12
 
-        save.UnkB1 = s.Bytes(nameof(UnkB1), save.UnkB1, 0xE5); // B1
+        save.WalkingOrder = s.Bytes(nameof(WalkingOrder), save.WalkingOrder, MaxPartySize); // A6
+        save.View3D = s.Object(nameof(View3D), save.View3D, View3DState.Serdes); // AC
+        save.MonsterMoveDelay = s.UInt16(nameof(MonsterMoveDelay), save.MonsterMoveDelay); // C0
+        save.UnkC2 = s.UInt16(nameof(UnkC2), save.UnkC2); // C2
+        save.Light = s.EnumU16(nameof(Light), save.Light); // C4
+        save.SongId = SongId.SerdesU16(nameof(SongId), save.SongId, mapping, s); // C6
+        save.TickOfDay = s.UInt16(nameof(TickOfDay), save.TickOfDay); // C8
+        save.SubTick = s.UInt16(nameof(SubTick), save.SubTick); // CA
+        save.UnkCC = s.Bytes(nameof(UnkCC), save.UnkCC, 200); // CC
+        save.ActiveMember = s.UInt16(nameof(ActiveMember), save.ActiveMember); // 194
 
         save.ActiveMembers = s.List( // 196
             nameof(ActiveMembers),

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using UAlbion.Config;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
@@ -21,6 +22,7 @@ public interface IGameState
     DateTime Time { get; }
     IParty Party { get; }
     MapId MapId { get; }
+    MapLightingMode MapLight { get; } // Normally given by the map, but events can change it
     MapId MapIdForNpcs { get; set; } // Set by NpcManagers
     ICharacterSheet GetSheet(SheetId id);
     IPlayer GetPlayerForCombatPosition(int position);

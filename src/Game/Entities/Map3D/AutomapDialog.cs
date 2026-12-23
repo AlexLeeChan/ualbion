@@ -67,8 +67,7 @@ public class AutomapDialog : GameComponent
         var automapId = new AutomapId(_mapData.Id.Id);
         if (state != null && state.Automaps.TryGetValue(automapId, out var bytes) && bytes != null)
         {
-            _discovered.AsBytes = bytes;
-            Info($"[Automap] restored {bytes.Length} bytes for {_mapData.Id} (map {_map.Width}x{_map.Height} = {_map.Width * _map.Height} tiles, bits {_discovered.Length})");
+            _discovered.Import(bytes);
         }
 
         RefreshMinimap(); // #43: show the corner minimap on map entry if Game.Graphics.Minimap is on
@@ -84,7 +83,7 @@ public class AutomapDialog : GameComponent
     {
         var state = TryResolve<IGameState>();
         if (state != null)
-            state.Automaps[new AutomapId(_mapData.Id.Id)] = _discovered.AsBytes;
+            state.Automaps[new AutomapId(_mapData.Id.Id)] = _discovered.Export();
     }
 
     /// <summary>

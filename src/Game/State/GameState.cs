@@ -7,6 +7,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
@@ -102,6 +103,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     public bool IsEventUsed(VisitedEvent visited) => _game.IsEventUsed(visited);
 
     public MapId MapId => _game.MapId;
+    public MapLightingMode MapLight => _game?.Light ?? MapLightingMode.AlwaysLight;
     public MapId MapIdForNpcs
     {
         get => _game.MapIdForNpcs;
@@ -215,7 +217,20 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     void OnLoadMap(LoadMapEvent e)
     {
         if (_game != null)
-            _game.MapId = e.MapId;
+            SetMap(e.MapId);
+    }
+
+    void SetMap(MapId mapId)
+    {
+        _game.MapId = mapId;
+        _game.Light = Assets.LoadMap(mapId)?.LightingMode ?? MapLightingMode.AlwaysLight;
+    }
+
+    // Stays in force until the party leaves the map
+    void OnMapLighting(MapLightingEvent e)
+    {
+        _game.Light = (MapLightingMode)e.LightLevel;
+        Raise(new DungeonLightChangedEvent());
     }
 
     void OnSwitch(SwitchEvent e)
@@ -585,6 +600,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             ActiveMembers = { [0] = Base.PartyMember.Tom },
             CombatPositions = { [0] = 1 } // Tom starts off in the second position
         };
+        SetMap(mapId);
 
         LoadAllSheetsAndInventories(_game);
         return InitialiseGame();
@@ -634,6 +650,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             PartyX = spec.X ?? 1,
             PartyY = spec.Y ?? 1,
         };
+        SetMap(spec.Map);
 
         if (spec.Party == null || spec.Party.Count == 0)
         {
@@ -720,6 +737,14 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return AlbionTask.CompletedTask;
 
         _game = loaded;
+        bool isComplete = _game.ActiveMember != 0;
+        _game.CloseGapsInParty();
+        if (!isComplete) // See SavedGame.ActiveMember
+        {
+            SetMap(_game.MapId);
+            Array.Clear(_game.ActiveSpells);
+        }
+
         LoadDiscoveredWords(IdToPath(id));
         return InitialiseGame();
     }
@@ -939,6 +964,51 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         Info($"The party waits for {hours} hours.");
     }
 
+    // Things we work out again after loading, but which the original expects to find in the file
+    void FillInOriginalFields()
+    {
+        var members = _party.StatusBarOrder.Select(x => x.Id).ToList();
+        for (int i = 0; i < SavedGame.MaxPartySize; i++)
+            _game.WalkingOrder[i] = (byte)(i < _party.WalkOrder.Count ? members.IndexOf(_party.WalkOrder[i].Id) + 1 : 0);
+
+        _game.ActiveMember = (ushort)(_party.Leader == null ? 0 : members.IndexOf(_party.Leader.Id) + 1);
+        _game.TickOfDay = (ushort)(Time.TimeOfDay.TotalHours * 48);
+
+        var map = TryResolve<IMapManager>()?.Current?.MapData;
+        if (map == null)
+            return;
+
+        _game.SongId = map.SongId;
+        if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
+        {
+            _game.View3D = View3DState.Build(
+                _game.PartyX, _game.PartyY,
+                map3d.Height - 1, // The first row is made up, see BaseMapData.OffsetY
+                labyrinth.EffectiveWallWidth,
+                _game.PartyDirection,
+                labyrinth.CameraHeight);
+        }
+
+        // The original insists that the files inside of a saved game are as long as those it started with. When one is
+        // missing, it reads everything behind it from the wrong place. That goes for the unused ones as well.
+        for (int id = 1; id < 300; id++)
+        {
+            var sheetId = new SheetId(AssetType.PartySheet, id);
+            if (!_game.Sheets.ContainsKey(sheetId) && Assets.LoadSheet(sheetId) is { } sheet)
+                _game.Sheets[sheetId] = sheet;
+        }
+
+        for (int id = 100; id < 400; id++)
+        {
+            var automapId = new AutomapId(id);
+            if (_game.Automaps.TryGetValue(automapId, out var bytes) && bytes.Length > 0)
+                continue;
+
+            if (Assets.LoadAutomap(automapId) is { } automap)
+                _game.Automaps[automapId] = automap.AsBytes;
+        }
+    }
+
     void SaveGame(ushort id, string name)
     {
         if (_game == null)
@@ -967,6 +1037,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             if (map != null)
                 _game.PartyDirection = map.PartyDirection;
         }
+
+        FillInOriginalFields();
 
         // var key = new AssetId(AssetType.SavedGame, id);
         // Serialize NPC sprites with the LIVE map's gfx type — 3D NPCs are ObjectGroup and must NOT
@@ -1016,7 +1088,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         await RaiseA(new LoadMapEvent(_game.MapId));
 
         Raise(new StartClockEvent());
-        Raise(new SetPartyLeaderEvent(_party.Leader.Id, 0, 0));
+        var members = _party.StatusBarOrder;
+        var leader = _game.ActiveMember >= 1 && _game.ActiveMember <= members.Count ? members[_game.ActiveMember - 1] : _party.Leader;
+        Raise(new SetPartyLeaderEvent(leader.Id, 0, 0));
         Raise(new PartyChangedEvent());
         Raise(new PartyJumpEvent(_game.PartyX, _game.PartyY));
         Raise(new CameraJumpEvent(_game.PartyX, _game.PartyY));
