@@ -368,6 +368,19 @@ public abstract class RenderableBatch<TKey, TInstance> : Component, IRenderable,
             Monitor.Exit(_syncRoot);
     }
 
+    /// <summary>A copy of all instances in use, for diagnostics</summary>
+    public TInstance[] Snapshot()
+    {
+        lock (_syncRoot)
+        {
+            var result = new List<TInstance>();
+            foreach (var lease in LeasesInner())
+                if (!lease.Disposed)
+                    result.AddRange(ReadOnlyInstances.Slice(lease.From, lease.Length));
+            return [.. result];
+        }
+    }
+
     internal IEnumerable<BatchLease<TKey, TInstance>> Leases => LeasesInner();
     internal IEnumerable<BatchLease<TKey, TInstance>> DeadLeases => DeadLeasesInner();
 

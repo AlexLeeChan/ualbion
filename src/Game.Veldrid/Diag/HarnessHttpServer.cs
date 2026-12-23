@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Numerics;
 using System.Text;
@@ -10,9 +11,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Veldrid.Events;
+using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
@@ -257,6 +260,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             case "GET /inventory":       WriteJson(ctx, BuildInventoryDump(ctx)); break;
             case "GET /sheet":           WriteJson(ctx, BuildSheetDump(ctx)); break;
             case "GET /sprites":         WriteJson(ctx, BuildSpritesDump(ctx)); break;
+            case "GET /spritebatches":   WriteJson(ctx, BuildSpriteBatchDump()); break;
             case "GET /pick":            WriteJson(ctx, BuildPickDump(ctx)); break;
             case "POST /key":            HandleKey(ctx); break;
             case "GET /lasterror":       WriteJson(ctx, $"{{\"detail\":{JsonString(_lastErrorDetail)}}}"); break;
@@ -964,6 +968,37 @@ public sealed class HarnessHttpServer : Component, IDisposable
         }
         sb.Append("]}");
         return sb.ToString();
+    }
+
+    // Everything the sprite renderer is about to draw, incl. the UI, the cursor and the battle view, as it goes to
+    // the graphics card. The same scene must give the same numbers with the original pictures and with larger ones.
+    string BuildSpriteBatchDump()
+    {
+        var renderables = new List<IRenderable>();
+        TryResolve<IBatchManager<SpriteKey, SpriteInfo>>()?.Collect(renderables);
+
+        var sb = new StringBuilder("{\"batches\":[");
+        bool firstBatch = true;
+        foreach (var batch in renderables.OfType<RenderableBatch<SpriteKey, SpriteInfo>>())
+        {
+            if (!firstBatch) sb.Append(',');
+            firstBatch = false;
+
+            var texture = batch.Key.Texture;
+            sb.Append($"{{\"texture\":{JsonString(texture.Name)},\"pixels\":[{texture.Width},{texture.Height}],");
+            sb.Append($"\"scale\":{F(TextureScale.Get(texture))},\"order\":{(int)batch.RenderOrder},\"flags\":{JsonString(batch.Key.Flags.ToString())},\"sprites\":[");
+            bool first = true;
+            foreach (var x in batch.Snapshot())
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append($"{{\"x\":{F(x.Position.X)},\"y\":{F(x.Position.Y)},\"z\":{F(x.Position.Z)},\"w\":{F(x.Size.X)},\"h\":{F(x.Size.Y)},");
+                sb.Append($"\"u\":{F(x.TexPosition.X)},\"v\":{F(x.TexPosition.Y)},\"uw\":{F(x.TexSize.X)},\"vh\":{F(x.TexSize.Y)}}}");
+            }
+            sb.Append("]}");
+        }
+
+        return sb.Append("]}").ToString();
     }
 
     // 3D collision verifier: classify every tile of the current dungeon (wall / water-hazard floor
