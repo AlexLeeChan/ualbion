@@ -247,7 +247,8 @@ public class SavedGame
     public MiscState Misc { get; private set; } = new();
     public byte[] Unknown5B8C { get; set; } = new byte[0x2C];
     public NpcState[] Npcs { get; } = new NpcState[NpcCountPerMap];
-    public byte[] Unknown8Bb8 { get; set; } = new byte[0x8C0];
+    public const int MaxSounds = 64;
+    public SavedSound[] Sounds { get; private set; } = new SavedSound[MaxSounds];
     public MapChangeCollection PermanentMapChanges { get; private set; } = [];
     public MapChangeCollection TemporaryMapChanges { get; private set; } = [];
     HashSet<VisitedEvent> _visitedSet = [];
@@ -401,7 +402,7 @@ public class SavedGame
         var mapType = npcMapType;
         s.ListWithContext(nameof(save.Npcs), save.Npcs, (mapType, mapping), NpcCountPerMap, NpcState.Serdes); // 5bb8
 
-        save.Unknown8Bb8 = s.Bytes(nameof(Unknown8Bb8), save.Unknown8Bb8, 0x8c0); // 8bb8
+        save.Sounds = (SavedSound[])s.List(nameof(Sounds), save.Sounds, MaxSounds, SavedSound.Serdes, n => new SavedSound[n]); // 8bb8
 
         // Temp + permanent map changes plus visited event details
         SerdesPermanentMapChanges(save, mapping, s);

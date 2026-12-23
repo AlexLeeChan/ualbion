@@ -44,7 +44,7 @@ public class FlatMap : GameComponent, IMap
         On<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
         On<NpcEnteredTileEvent>(OnNpcEnteredTile);
         On<ChangeIconEvent>(ChangeIcon);
-        OnAsync<MapInitEvent>(_ => FireEventChains(TriggerType.MapInit, true));
+        OnAsync<MapInitEvent>(e => e.IsSavedGame ? AlbionTask.CompletedTask : FireEventChains(TriggerType.MapInit, true));
         OnAsync<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
         OnAsync<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, true));
         OnAsync<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, true));

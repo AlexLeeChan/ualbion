@@ -110,6 +110,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         set => _game.MapIdForNpcs = value;
     }
 
+    readonly MapSounds _sounds;
+
     public GameState()
     {
         OnAsync<NewGameEvent>(e => NewGame(e.MapId, e.X, e.Y));
@@ -200,6 +202,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         _sheetApplier = AttachChild(new SheetApplier());
         AttachChild(new StatusConditionTicker());
         AttachChild(new LeaderSelector());
+        _sounds = AttachChild(new MapSounds());
         AttachChild(new UAlbion.Game.Audio.AmbientSoundManager());
 
         // Populate the spell-effect registry. Currently only Dji-Kas heal-status spells (16..19)
@@ -747,7 +750,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
 
         LoadDiscoveredWords(IdToPath(id));
-        return InitialiseGame();
+        return InitialiseGame(true);
     }
 
     // Discovered conversation words are runtime-only in the original (the savegame has no field for
@@ -980,6 +983,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return;
 
         _game.SongId = map.SongId;
+        _sounds.Save(_game, map);
         if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
         {
             _game.View3D = View3DState.Build(
@@ -1067,7 +1071,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         SaveDiscoveredWords(disk, IdToPath(id));
     }
 
-    async AlbionTask InitialiseGame()
+    async AlbionTask InitialiseGame(bool isSavedGame = false)
     {
         // Defensive: never dereference a null _game (a failed/abandoned load). LoadGame already
         // guards the null return, but other entry points (synthetic scenarios) call us too.
@@ -1087,7 +1091,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             if (!member.IsNone)
                 _party.AddMember(member);
 
-        await RaiseA(new LoadMapEvent(_game.MapId));
+        await RaiseA(new LoadMapEvent(_game.MapId) { IsSavedGame = isSavedGame });
 
         Raise(new StartClockEvent());
         var members = _party.StatusBarOrder;
@@ -1097,7 +1101,13 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         Raise(new PartyJumpEvent(_game.PartyX, _game.PartyY));
         Raise(new CameraJumpEvent(_game.PartyX, _game.PartyY));
         Raise(new PartyTurnEvent(_game.PartyDirection));
-        Raise(new PlayerEnteredTileEvent(_game.PartyX, _game.PartyY));
+
+        if (isSavedGame) // The party has been standing there all along
+        {
+            if (TryResolve<IMapManager>()?.Current?.MapData is { } map)
+                _sounds.Restore(_game, map);
+        }
+        else Raise(new PlayerEnteredTileEvent(_game.PartyX, _game.PartyY));
     }
 
     void ActivateItem(SetSpecialItemActiveEvent e)

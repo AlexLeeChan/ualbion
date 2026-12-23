@@ -33,7 +33,7 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
                 return;
             }
 
-            await LoadMap(e.MapId);
+            await LoadMap(e.MapId, e.IsSavedGame);
             Raise(new CameraJumpEvent(0, 0));
         });
     }
@@ -58,7 +58,7 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         }
     }
 
-    async AlbionTask LoadMap(MapId mapId)
+    async AlbionTask LoadMap(MapId mapId, bool isSavedGame)
     {
         await RaiseA(new UnloadMapEvent());
         if (mapId == MapId.None) // 0 = Build a blank scene for testing / debugging
@@ -82,7 +82,7 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         AttachChild(map);
 
         Info($"Loaded map {mapId.Id}: {mapId}");
-        await RaiseA(new MapInitEvent());
+        await RaiseA(new MapInitEvent { IsSavedGame = isSavedGame });
 
         if (!map.MapData.SongId.IsNone)
             Enqueue(new SongEvent(map.MapData.SongId));

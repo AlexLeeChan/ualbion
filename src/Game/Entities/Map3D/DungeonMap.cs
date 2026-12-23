@@ -41,7 +41,7 @@ public class DungeonMap : GameComponent, IMap
         _sceneObjects = new($"MapObjects_{mapId}");
 
         On<TriggerMapTileEvent>(TileTriggered);
-        On<MapInitEvent>(_ => FireEventChains(TriggerType.MapInit, true));
+        On<MapInitEvent>(e => { if (!e.IsSavedGame) FireEventChains(TriggerType.MapInit, true); });
         On<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
         On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));

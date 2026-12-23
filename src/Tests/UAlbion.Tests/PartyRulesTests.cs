@@ -339,13 +339,16 @@ public class PartyRulesTests
     // ------------------------------------------------------------------ saved games
 
     const int SaveSlot = 987;
-    static byte[] Save(HeadlessGame game)
+    static byte[] Save(HeadlessGame game, bool loadAgain = false)
     {
         var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot}");
         try
         {
             game.Do($"save_game {SaveSlot} test");
-            return File.ReadAllBytes(path);
+            var bytes = File.ReadAllBytes(path);
+            if (loadAgain)
+                game.Do(new LoadGameEvent(SaveSlot));
+            return bytes;
         }
         finally
         {
@@ -419,6 +422,81 @@ public class PartyRulesTests
         game.Do(new LoadMapEvent(Base.Map.DeviceMakerDungeon2D));
         game.Do("map_lighting NeedTorch 1");
         Assert.Equal(MapLightingMode.AlwaysDark, Load(game, Save(game)).Light);
+    }
+
+    [GameDataFact]
+    public void LoadingDoesNotStartTheMapAgainTest()
+    {
+        var game = NewGame();
+        Assert.True(game.State.IsNpcDisabled(MapId.None, 23)); // Done by the map
+        Assert.NotEmpty(((TestMap)game.Maps.Current).EnteredTiles);
+        game.Do("modify_npc_off Clear 23");
+
+        Save(game, true);
+        Assert.False(game.State.IsNpcDisabled(MapId.None, 23));
+        Assert.Empty(((TestMap)game.Maps.Current).EnteredTiles);
+    }
+
+    // While the chains are running the clock stands still
+    [GameDataFact]
+    public void AutosaveWaitsForTheStartOfTheMapTest()
+    {
+        var game = NewGame();
+        var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot}");
+        game.Exchange.Attach(new Autosaver { Slot = SaveSlot });
+        try
+        {
+            game.Do(new LoadMapEvent(Base.Map.TorontoPart1));
+            game.Exchange.FlushQueuedEvents();
+            Assert.False(File.Exists(path));
+
+            game.Do(new FastClockEvent(1));
+            game.Exchange.FlushQueuedEvents();
+            Assert.True(File.Exists(path));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".words");
+        }
+    }
+
+    // What the chains at the start of a map do has to be in the save, as they don't run again. The headless game has no
+    // tiles and no people, so changes of those can't be seen here.
+    [GameDataFact]
+    public void NothingIsLostByLoadingTest()
+    {
+        var game = new HeadlessGame();
+        int count = 0, sounds = 0;
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).ToList())
+        {
+            if (game.Assets.LoadMap(id) is not BaseMapData map)
+                continue;
+
+            var zones = new System.Collections.Generic.List<MapEventZone>();
+            map.GetZonesOfType(zones, TriggerTypes.MapInit);
+            if (zones.Count == 0)
+                continue;
+
+            game.Do(new NewGameEvent(id, 20, 20));
+            var before = Describe(game);
+            sounds += game.Observer.Sounds.Count;
+            Save(game, true);
+            Assert.Equal(before, Describe(game));
+            count++;
+        }
+
+        Assert.True(count > 80, $"Only {count} maps");
+        Assert.True(sounds > 200, $"Only {sounds} sounds");
+    }
+
+    static string Describe(HeadlessGame game)
+    {
+        var map = game.Maps.Current;
+        var hidden = Enumerable.Range(0, 96).Where(i => game.State.IsNpcDisabled(MapId.None, (byte)i));
+        var off = Enumerable.Range(0, 250).Where(i => game.State.IsChainDisabled(map.MapId, (ushort)i));
+        return $"{map.MapId} light {game.State.MapLight} party {string.Join(",", game.Members)} hidden {string.Join(",", hidden)}"
+            + $" off {string.Join(",", off)} sounds {string.Join("; ", game.Observer.Sounds)}";
     }
 
     [GameDataFact]

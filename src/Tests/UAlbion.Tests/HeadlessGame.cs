@@ -113,6 +113,10 @@ sealed class HeadlessGame
             Exchange.Raise(new LayoutEvent(), null);
             Exchange.Raise(new RespondEvent(1), null);
         }
+
+        // An event chain skips an event that fails, and goes on
+        if (Observer.Errors.Count > 0)
+            throw new InvalidOperationException($"\"{what}\" caused errors: {string.Join(" | ", Observer.Errors)}");
     }
 
     /// <summary>Is the window that asks for the new leader open?</summary>
@@ -140,6 +144,8 @@ class TestObserver : Component
 {
     public List<string> Texts { get; } = [];
     public List<IEvent> Seen { get; } = [];
+    public List<string> Errors { get; } = [];
+    public List<string> Sounds { get; } = []; // Those that last until the party leaves the map
     public bool IsGameOver { get; private set; }
 
     public TestObserver()
@@ -147,6 +153,17 @@ class TestObserver : Component
         On<TextEvent>(e => Texts.Add(e.ToString()));
         On<DescriptionTextEvent>(e => Texts.Add(e.Source.ToString()));
         On<GameOverEvent>(_ => IsGameOver = true);
+        On<LogEvent>(e =>
+        {
+            if (e.Severity >= LogLevel.Error)
+                Errors.Add(e.Message);
+        });
+        On<UnloadMapEvent>(_ => Sounds.Clear());
+        On<SoundEvent>(e =>
+        {
+            if (e.Mode == SoundMode.LocalLoop && Context is EventContext { Source: { } source })
+                Sounds.Add($"{e.SoundId} at {source.X}, {source.Y}");
+        });
         On<NewGameEvent>(_ => IsGameOver = false);
         On<EncounterEvent>(e => Seen.Add(e));
         On<TeleportEvent>(e => Seen.Add(e));
@@ -193,11 +210,12 @@ class TestMapManager : ServiceComponent<IMapManager>, IMapManager
     {
         OnAsync<LoadMapEvent>(async e =>
         {
+            Raise(new UnloadMapEvent());
             RemoveAllChildren();
             Current = AttachChild(new TestMap(e.MapId, Resolve<IAssetManager>().LoadMap(e.MapId)));
             foreach (var member in Resolve<IParty>()?.StatusBarOrder ?? [])
                 member.SetPositionFunc(() => Vector3.One);
-            await RaiseA(new MapInitEvent());
+            await RaiseA(new MapInitEvent { IsSavedGame = e.IsSavedGame });
         });
         OnAsync<TeleportEvent>(async e =>
         {
@@ -220,13 +238,15 @@ class TestMap : Component, IMap
     public float BaseCameraHeight => 0;
     public Direction PartyDirection => Direction.East;
     public IMapData MapData { get; }
+    public List<(int X, int Y)> EnteredTiles { get; } = [];
 
     public TestMap(MapId id, IMapData data)
     {
         MapId = id;
         MapData = data;
         AttachChild(new ScriptManager());
-        OnAsync<MapInitEvent>(_ => Fire(TriggerType.MapInit));
+        OnAsync<MapInitEvent>(e => e.IsSavedGame ? AlbionTask.CompletedTask : Fire(TriggerType.MapInit));
+        On<PlayerEnteredTileEvent>(e => EnteredTiles.Add((e.X, e.Y)));
         OnAsync<HourElapsedEvent>(_ => Fire(TriggerType.EveryHour));
     }
 

@@ -180,13 +180,20 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         if (e.Mode == SoundMode.Silent)
             return;
 
-        var buffer = GetBuffer(e.SoundId);
-        if (buffer == null)
-            return;
-
         var context = (EventContext)Context;
         var map = Resolve<IMapManager>()?.Current;
         var tileSize = map?.TileSize ?? Vector3.One;
+
+        if (e.SoundId.IsNone)
+        {
+            if (e.Mode == SoundMode.LocalLoop) // Makes the place silent
+                StopSoundsAt(tileSize * new Vector3(context.Source.X, context.Source.Y, 0.0f));
+            return;
+        }
+
+        var buffer = GetBuffer(e.SoundId);
+        if (buffer == null)
+            return;
 
         var source = _device.CreateSource(buffer);
         float baseVolume = e.Volume == 0 ? 1.0f : e.Volume / 255.0f;
@@ -208,6 +215,19 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         active.Source.Play();
         lock (_syncRoot)
             _activeSounds.Add(active);
+    }
+
+    void StopSoundsAt(Vector3 position)
+    {
+        lock (_syncRoot)
+        {
+            foreach (var sound in _activeSounds.Where(x => x.Source.Looping && x.Source.Position == position).ToList())
+            {
+                sound.Source.Stop();
+                sound.Source.Dispose();
+                _activeSounds.Remove(sound);
+            }
+        }
     }
 
     // --- Keyed ambient NPC voices (RE 6 fcn.0004356a/fcn.00062f60) ---
