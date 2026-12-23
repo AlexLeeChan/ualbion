@@ -45,7 +45,8 @@ public class SheetApplier : Component
             default: throw new ArgumentOutOfRangeException(nameof(e));
         }
 
-        Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
+        if (sheet.Id.Type == AssetType.PartySheet) // NPCs don't have one
+            Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
         Raise(new SheetChangedEvent(sheet.Id));
     }
 

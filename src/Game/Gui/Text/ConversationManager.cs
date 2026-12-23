@@ -168,10 +168,13 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         });
     }
 
+    // Events can give people something new to talk about, so don't use the sheet they had at the start of the game.
+    CharacterSheet GetCurrentSheet(SheetId id) => TryResolve<IGameState>()?.GetSheet(id) as CharacterSheet ?? Assets.LoadSheet(id);
+
     async AlbionTask StartDialogue(StartDialogueEvent e)
     {
         var party = Resolve<IParty>();
-        var npc = Assets.LoadSheet(e.NpcId);
+        var npc = GetCurrentSheet(e.NpcId);
         if (npc == null)
         {
             ApiUtil.Assert($"Could not load NPC {e.NpcId}");
@@ -189,7 +192,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         if (sceneId is not (UAlbion.Game.Scenes.SceneId.World2D or UAlbion.Game.Scenes.SceneId.World3D))
             return;
 
-        var sheet = Assets.LoadSheet(e.MemberId.ToSheet());
+        var sheet = GetCurrentSheet(e.MemberId.ToSheet());
         if (sheet == null)
         {
             Error($"Could not load party member info for \"{e.MemberId}\"");
