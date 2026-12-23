@@ -113,6 +113,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<NewGameEvent>(e => NewGame(e.MapId, e.X, e.Y));
         OnAsync<SyntheticScenarioEvent>(e => BuildSyntheticScenario(e.Name));
         OnAsync<LoadGameEvent>(e => LoadGame(e.Id));
+        On<GameOverEvent>(_ => _isOver = true);
         On<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
         On<FastClockEvent>(e => TickCount += e.Frames);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
@@ -195,7 +196,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         AttachChild(new InventoryManager(GetWriteableInventory, GetItem));
         _sheetApplier = AttachChild(new SheetApplier());
         AttachChild(new StatusConditionTicker());
-        AttachChild(new LeaderIncapacityWatcher());
+        AttachChild(new LeaderSelector());
         AttachChild(new UAlbion.Game.Audio.AmbientSoundManager());
 
         // Populate the spell-effect registry. Currently only Dji-Kas heal-status spells (16..19)
@@ -568,7 +569,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     ItemData GetItem(ItemId id) => Assets.LoadItemStrict(id);
 
     public int TickCount { get; private set; }
-    public bool Loaded => _game != null;
+    public bool Loaded => _game != null && !_isOver;
+    bool _isOver; // The party was defeated
 
     AlbionTask NewGame(MapId mapId, ushort x, ushort y)
     {
@@ -1001,6 +1003,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             Error("InitialiseGame called with no loaded game state - aborting");
             return;
         }
+
+        _isOver = false;
 
         _party?.Remove();
         _party = AttachChild(new Party(_game.Sheets, GetWriteableInventory, _game.CombatPositions));

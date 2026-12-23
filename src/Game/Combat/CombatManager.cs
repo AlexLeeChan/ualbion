@@ -28,6 +28,7 @@ public class CombatManager : GameComponent
         OnAsync<EncounterEvent>(Fight);
         OnAsync<EndCombatEvent>(OnCombatEnded);
         OnAsync<GameCompleteEvent>(_ => PlayEndgameAsync());
+        OnAsync<GameOverEvent>(_ => PartyWipedAsync());
         // A load / new game / scenario warp mid-combat must tear the battle down — the old
         // battle otherwise survives with stale sheet references and eats every combat event.
         On<LoadGameEvent>(_ => AbortActiveBattle());
@@ -135,7 +136,11 @@ public class CombatManager : GameComponent
     {
         _lastResult = e.Result;
         if (e.Result == CombatResult.PartyKilled)
+        {
+            Raise(new GameOverEvent()); // Doesn't come back to us
             return PartyWipedAsync();
+        }
+
         // The final boss "asks for surrender" once the party is mostly downed (combat outcome 4,
         // docs/re/RE_ASK_SURRENDER.md) — that IS the win. Drive the canonical endgame terminal. The boss
         // map's continuation chain still runs (it pops back to the map), but the surrender outcome
@@ -148,10 +153,13 @@ public class CombatManager : GameComponent
     async AlbionTask PartyWipedAsync()
     {
         // Game-over music (fcn.00035541 plays Song 43 with ambient + samples stopped).
+        Raise(new StopClockEvent());
         Raise(new AmbientEvent(SongId.None));
+        Raise(new SoundFxOffEvent());
         Raise(new SongEvent((SongId)Base.Song.HalfBrokenMidi)); // = the game-over track (Song 43)
         // Animation x/y/unk are unused for full-screen videos like GameOver — pass 0s.
         await RaiseA(new PlayAnimationEvent(Base.Video.GameOver, 0, 0, 0, 0, 0, 0));
+        await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_DeathEndsTheJourneyEveryoneInThePartyIsFatallyWoundedTheyDieSoonAfterwards));
         Raise(new PushSceneEvent(SceneId.MainMenu));
     }
 

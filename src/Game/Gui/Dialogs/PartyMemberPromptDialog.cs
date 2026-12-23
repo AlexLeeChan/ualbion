@@ -15,12 +15,25 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// </summary>
 class PartyMemberPromptDialog : ModalDialog
 {
-    public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members) 
+    public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members, bool isMandatory = false)
         : base(DialogPositioning.Center, depth)
     {
-        On<DismissMessageEvent>(_ => Close());
-        On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
-        On<CloseWindowEvent>(_ => Close());
+        void Cancel()
+        {
+            if (isMandatory)
+                Raise(new HoverTextEvent(textFormatter.Format(Base.SystemText.PartySelect_SomebodyMUSTLeadTheParty)));
+            else
+                Close();
+        }
+
+        On<DismissMessageEvent>(_ => Cancel());
+        On<UiRightClickEvent>(e => { Cancel(); e.Propagating = false; });
+        On<CloseWindowEvent>(_ => Cancel());
+        On<RespondEvent>(e =>
+        {
+            if (e.Option >= 1 && e.Option <= members.Count)
+                OnButton(members[e.Option - 1].Id);
+        });
 
         var text = textFormatter.Format(promptId);
         var prompt = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };

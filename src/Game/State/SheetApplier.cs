@@ -346,6 +346,7 @@ public class SheetApplier : Component
             {
                 sheet.Combat.Conditions &= ~PlayerConditions.Unconscious;
                 Info($"{sheet.Id} regains consciousness ({lp.Current}/{lp.Max} LP)");
+                Raise(new PartyChangedEvent());
             }
             return;
         }
@@ -354,27 +355,13 @@ public class SheetApplier : Component
         // state distinct from PermanentlyDead. UnconsciousMask in PlayerConditions is what
         // the rest of the game (e.g. Querier line 42, party-effective checks) reads to decide
         // whether a member can act, so flipping that bit is the load-bearing change.
-        if ((sheet.Combat.Conditions & PlayerConditions.Unconscious) == 0)
-            sheet.Combat.Conditions |= PlayerConditions.Unconscious;
+        bool wasUnconscious = (sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0;
+        sheet.Combat.Conditions |= PlayerConditions.Unconscious;
 
-        Raise(new DeathEvent(sheet.Id));
-
-        // If the dead member was the party leader, hand the torch to the first conscious
-        // walk-order member so the camera/status bar don't end up tied to an unconscious body.
-        // PartyMemberId → SheetId must go through ToSheet() (PartyMember.N → PartySheet.N);
-        // the raw AssetId cast throws ArgumentOutOfRange (SheetId rejects PartyMember ids).
-        var party = TryResolve<IParty>();
-        if (party?.Leader != null && party.Leader.Id.ToSheet() == sheet.Id)
+        if (!wasUnconscious)
         {
-            foreach (var candidate in party.WalkOrder)
-            {
-                if (candidate.Id.ToSheet() == sheet.Id)
-                    continue;
-                if ((candidate.Apparent?.Combat?.Conditions & PlayerConditions.UnconsciousMask) != 0)
-                    continue;
-                Raise(new SetPartyLeaderEvent(candidate.Id, 0, 0));
-                return;
-            }
+            Raise(new DeathEvent(sheet.Id));
+            Raise(new PartyChangedEvent()); // The unconscious aren't shown on the map
         }
     }
 

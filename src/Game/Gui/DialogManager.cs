@@ -89,7 +89,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         var tf = Resolve<ITextFormatter>();
         var party = Resolve<IParty>();
         var members = party.StatusBarOrder.Where(x => e.Members == null || e.Members.Contains(x.Id)).ToArray();
-        var dialog = AttachChild(new PartyMemberPromptDialog(tf, MaxLayer + 1, e.Prompt, members));
+        var dialog = AttachChild(new PartyMemberPromptDialog(tf, MaxLayer + 1, e.Prompt, members, e.IsMandatory));
         dialog.Closed += (_, _) => source.SetResult(dialog.Result);
         return source.Task;
     }

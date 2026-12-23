@@ -25,7 +25,7 @@ namespace UAlbion.Game;
 /// the GUI, with per-frame animated opacity (top byte of <see cref="SpriteFlags"/>). The
 /// overlay is removed once a fade-out completes and on map unload.
 /// </summary>
-public class ScreenFadeManager : Component
+public class ScreenFadeManager : ServiceComponent<IScreenFade>, IScreenFade
 {
     const float FadeDurationSeconds = 0.5f; // original fades are quick
 
@@ -35,6 +35,8 @@ public class ScreenFadeManager : Component
     float _targetOpacity;
     bool _animating;
     AlbionTaskCore _pending;
+
+    public bool IsDark => _opacity > 0.5f;
 
     public ScreenFadeManager()
     {

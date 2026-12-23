@@ -34,6 +34,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         On<LoadGameEvent>(_ => AbortAllForLoad());
         On<NewGameEvent>(_ => AbortAllForLoad());
         On<SyntheticScenarioEvent>(_ => AbortAllForLoad());
+        On<GameOverEvent>(_ => AbortAllForLoad());
         Context = new EventContext(new EventSource(AssetId.None, 0), null);
     }
 
@@ -47,6 +48,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
             // Null the node so a suspended Resume loop exits immediately (running no further
             // events) if its awaited task is ever completed by a stale component.
             context.Node = null;
+            context.IsAborted = true;
             context.Status = EventContextStatus.Complete;
         }
         _contexts.Clear();
@@ -169,6 +171,9 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         }
 
         context.Status = EventContextStatus.Completing;
+
+        if (context.IsAborted) // Whatever aborted the chain also takes care of the clock
+            return;
 
         if (context.ClockWasRunning)
             Raise(StartClockEvent.Instance);

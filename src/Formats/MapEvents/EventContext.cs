@@ -25,6 +25,7 @@ public class EventContext
     public EventSource Source { get; }
     public EventContextStatus Status { get; set; } = EventContextStatus.Ready;
     public bool BreakOnReturn { get; set; }
+    public bool IsAborted { get; set; } // The game that the chain belongs to has ended
     public IEventNode LastNode { get; set; }
     public bool LastEventResult { get; set; }
     public ActionEvent LastAction { get; set; }
