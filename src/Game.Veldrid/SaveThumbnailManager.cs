@@ -76,6 +76,9 @@ public class SaveThumbnailManager : Component
 
     void OnSave(SaveGameEvent e)
     {
+        if (TryResolve<IGameState>()?.CanSave == false)
+            return;
+
         Image<Bgra32> snapshot;
         lock (_lock)
             snapshot = _latest?.Clone();

@@ -46,7 +46,7 @@ public class MainMenu : Dialog
             new Button(Base.SystemText.MainMenu_LoadGame).OnClick(LoadGame)
         ]);
 
-        if (state.Loaded)
+        if (state.CanSave)
             elements.Add(new Button(Base.SystemText.MainMenu_SaveGame).OnClick(SaveGame));
 
         elements.AddRange([

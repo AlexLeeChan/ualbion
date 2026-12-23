@@ -25,8 +25,11 @@ public class Autosaver : Component
             if (!_isDue)
                 return;
 
-            _isDue = false;
             var state = TryResolve<IGameState>();
+            if (state is { Loaded: true, CanSave: false }) // Later
+                return;
+
+            _isDue = false;
             if (state == null || !state.Loaded)
                 return;
             Enqueue(new SaveGameEvent(Slot, "Autosave"));

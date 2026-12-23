@@ -341,6 +341,41 @@ public class PartyRulesTests
         }
     }
 
+    // The start of the game with the flight to the planet. In the original nothing can be saved in the middle of it.
+    [GameDataFact]
+    public void NothingIsSavedInTheMiddleOfAnEventChainTest()
+    {
+        var game = new HeadlessGame();
+        var path = SavePath(game);
+        try
+        {
+            var start = game.Exchange.RaiseA(new NewGameEvent(Base.Map.FlightToAlbion, 20, 20), null);
+            Assert.False(start.IsCompleted);
+            Assert.NotEmpty(game.Exchange.Resolve<IEventManager>().Contexts); // The film is running
+            Assert.False(game.State.CanSave);
+            game.Observer.Texts.Clear();
+            game.Exchange.Raise(new SaveGameEvent(SaveSlot, "test"), null);
+            Assert.False(File.Exists(path));
+            Assert.Single(game.Observer.Texts); // The player is told
+
+            game.Finish(() => start.IsCompleted, "flight");
+            Assert.True(game.State.CanSave);
+
+            // Not in a fight either. This one isn't started by a chain, but by monsters on the map
+            var fight = game.Exchange.RaiseA(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon), null);
+            Assert.Empty(game.Exchange.Resolve<IEventManager>().Contexts);
+            Assert.False(game.State.CanSave);
+            EndFight(game, CombatResult.Victory);
+            game.Finish(() => fight.IsCompleted, "fight");
+            Assert.True(game.State.CanSave);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".words");
+        }
+    }
+
     // The script goes on in the middle of the update of the video that it was waiting for
     [GameDataFact]
     public void ScriptCanStopTheVideoItWaitsForTest()

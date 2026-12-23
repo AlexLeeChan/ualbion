@@ -23,7 +23,7 @@ public class ModernMainMenu : NativeMenuDialog
         if (loaded) AddButton("Continue", () => Raise(new PopSceneEvent()), primary: true);
         AddButton("New Game", () => _ = NewGame(), primary: !loaded);
         AddButton("Load Game", LoadGame);
-        if (loaded) AddButton("Save Game", SaveGame);
+        if (TryResolve<IGameState>()?.CanSave == true) AddButton("Save Game", SaveGame);
         AddButton("Options", OpenOptions);
         AddButton("Extras", OpenExtras);
         AddButton("View Intro", () => _ = PlayVideo(Base.Video.ApproachToAlbion));

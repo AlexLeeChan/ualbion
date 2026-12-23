@@ -599,6 +599,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         Raise(new SessionEndingEvent());
     }
 
+    public bool CanSave =>
+        Loaded
+        && TryResolve<ICombatManager>()?.IsFighting != true
+        && TryResolve<IEventManager>() is not { Contexts.Count: > 0 };
+
     AlbionTask NewGame(MapId mapId, ushort x, ushort y)
     {
         EndSession();
@@ -1029,6 +1034,12 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     {
         if (_game == null)
             return;
+
+        if (!CanSave)
+        {
+            Raise(new DescriptionTextEvent(new LiteralText("The game can't be saved right now.")));
+            return;
+        }
 
         var disk = Resolve<IFileSystem>();
         var spellManager = Resolve<ISpellManager>();
