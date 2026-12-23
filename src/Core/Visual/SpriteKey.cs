@@ -11,9 +11,10 @@ public readonly struct SpriteKey : IEquatable<SpriteKey>, IComparable<SpriteKey>
         Sampler = sampler;
         RenderOrder = renderOrder;
         Flags = 
-            (flags & ~(SpriteKeyFlags.UseArrayTexture | SpriteKeyFlags.UsePalette)) | 
+            (flags & ~(SpriteKeyFlags.UseArrayTexture | SpriteKeyFlags.UsePalette | SpriteKeyFlags.ShadePalette)) | 
             (texture.ArrayLayers > 1 ? SpriteKeyFlags.UseArrayTexture : 0) |
-            (texture is IReadOnlyTexture<byte> ? SpriteKeyFlags.UsePalette : 0);
+            (texture is IReadOnlyTexture<byte> ? SpriteKeyFlags.UsePalette : 0) |
+            (texture is PaletteShadedTexture ? SpriteKeyFlags.ShadePalette : 0);
 
         ScissorRegion = scissorRegion;
     }

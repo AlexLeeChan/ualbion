@@ -1,4 +1,5 @@
 ﻿#include "SkyBoxSF.h.frag"
+#include "CommonResources.glsl"
 
 vec4 Pal(float color)
 {
@@ -16,7 +17,13 @@ void main()
 	vec2 uv = iTexPosition;
 	vec4 color = texture(sampler2D(uTexture, uSampler), uv); //! vec4 color;
 
-	oColor = Pal(color[0]);
+	if (uColourMode == SKY_PALETTE)
+		oColor = Pal(color[0]);
+	else if (uColourMode == SKY_SHADE_PALETTE)
+		oColor = ShadePaletteEntry(Pal(color.a), color);
+	else
+		oColor = color;
+
 	gl_FragDepth = 1.0f;
 }
 

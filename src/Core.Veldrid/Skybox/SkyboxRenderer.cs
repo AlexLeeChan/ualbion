@@ -87,7 +87,7 @@ sealed partial class SkyboxResourceSet : ResourceSetHolder
 {
     [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler;
     [Texture("uTexture", ShaderStages.Fragment)] ITextureHolder _texture;
-    [UniformBuffer("_Uniform", ShaderStages.Vertex)] IBufferHolder<SkyboxUniformInfo> _uniform;
+    [UniformBuffer("_Uniform", ShaderStages.Vertex | ShaderStages.Fragment)] IBufferHolder<SkyboxUniformInfo> _uniform;
 }
 
 [Name("SkyBoxSV.vert")]
@@ -114,6 +114,10 @@ struct SkyboxUniformInfo // Length must be multiple of 16
     [Uniform("uPitch")] public float uPitch;  // 8
     [Uniform("uVisibleProportion")] public float uVisibleProportion;  // 12
     [Uniform("uYawScale")] public float uYawScale;   // 16 (#54: texture-units of horizontal pan per radian of yaw)
+    [Uniform("uColourMode", EnumPrefix = "SKY")] public SkyboxColourMode uColourMode; // 20
+    [Uniform("_pad1")] public uint Padding1; // 24
+    [Uniform("_pad2")] public uint Padding2; // 28
+    [Uniform("_pad3")] public uint Padding3; // 32
 }
 
 [SuppressMessage("Microsoft.Naming", "CA1812:AvoidUninstantiatedInternalClasses", Justification = "Used for code generation")]

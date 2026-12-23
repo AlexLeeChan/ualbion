@@ -95,7 +95,7 @@ public class PngSheetLoader : GameComponent, IAssetLoader<IReadOnlyTexture<byte>
             using var stream = new MemoryStream(bytes);
             using var image = PngDecoder.Instance.Decode<Rgba32>(pngOptions, stream);
             var texture = Read(context.AssetId, palette, image, context.Width, context.Height);
-            int logicalScale = context.GetProperty(AssetProps.LogicalScale); // Upscaled replacement
+            int logicalScale = context.GetProperty(AssetProps.LogicalScale);
             if (logicalScale > 1)
                 TextureScale.Set(texture, logicalScale);
             return texture;

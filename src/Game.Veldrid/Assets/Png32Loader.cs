@@ -89,7 +89,7 @@ public class Png32Loader : Component, IAssetLoader<IReadOnlyTexture<uint>>
             }
 
             var texture = Read(context.AssetId, images);
-            int logicalScale = context.GetProperty(AssetProps.LogicalScale); // Upscaled replacement
+            int logicalScale = context.GetProperty(AssetProps.LogicalScale);
             if (logicalScale > 1)
                 TextureScale.Set(texture, logicalScale);
             return texture;
@@ -98,5 +98,18 @@ public class Png32Loader : Component, IAssetLoader<IReadOnlyTexture<uint>>
     }
 
     public object Serdes(object existing, ISerdes s, AssetLoadContext context)
-        => Serdes((IReadOnlyTexture<uint>)existing, s, context);
+    {
+        var texture = Serdes((IReadOnlyTexture<uint>)existing, s, context);
+        if (s.IsWriting() || !context.GetProperty(AssetProps.FollowPalette))
+            return texture;
+
+        var palette = context.PaletteId.IsNone ? null : Resolve<IAssetManager>().LoadPalette(context.PaletteId);
+        if (palette == null)
+        {
+            Warn($"{context.AssetId} should follow the palette, but it is not known which palette it was painted with (\"{context.PaletteId}\")");
+            return texture;
+        }
+
+        return new PaletteShadedPatch(texture, palette);
+    }
 }

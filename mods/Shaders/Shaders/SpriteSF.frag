@@ -27,6 +27,8 @@ void main()
 
     if ((uFlags & SKF_USE_PALETTE) != 0)
         color = Pal(color[0]);
+    else if ((uFlags & SKF_SHADE_PALETTE) != 0)
+        color = ShadePaletteEntry(Pal(color.a), color);
 
     if ((iFlags & SF_GRADIENT_PIXELS) != 0)
     {

@@ -6,7 +6,8 @@ public static class AssetProps
     public static readonly StringAssetProperty Filename = new("Filename"); // Not specified explicitly - this is loaded from the dictionary key of the file
     public static readonly StringAssetProperty Sha256Hash = new("Sha256Hash"); // Not specified explicitly - this is loaded from the dictionary key of the file
     public static readonly PathPatternProperty Pattern = new("Pattern"); // Mostly for DirectoryContainer - used to specify complex file names based on the asset's id and metadata
-    public static readonly IntAssetProperty LogicalScale = new("LogicalScale"); // Texel-to-logical-pixel ratio of upscaled replacement textures (0/1 = native)
+    public static readonly IntAssetProperty LogicalScale = new("LogicalScale"); // texel-to-logical-pixel ratio of upscaled replacement textures (0/1 = native)
+    public static readonly BoolAssetProperty FollowPalette = new("FollowPalette"); // For true-colour replacements of 8-bit pictures that are shown with changing palettes (other maps, night, colour cycles)
 
     // How to load the asset. Container is used to pull one asset out of a file containing many, loader
     // is used to actually load the asset and the post-processor can perform any extra steps required after

@@ -13,11 +13,12 @@ public sealed class SkyboxRenderable : Component, ISkybox
     readonly SkyboxManager _manager;
     readonly SingleBuffer<SkyboxUniformInfo> _uniformBuffer;
 
-    internal SkyboxRenderable(ITextureHolder texture, ISamplerHolder sampler, SkyboxManager manager, ICamera camera)
+    internal SkyboxRenderable(ITextureHolder texture, SkyboxColourMode colourMode, ISamplerHolder sampler, SkyboxManager manager, ICamera camera)
     {
         ArgumentNullException.ThrowIfNull(texture);
         ArgumentNullException.ThrowIfNull(sampler);
         _manager = manager;
+        ColourMode = colourMode;
 
         _uniformBuffer = new SingleBuffer<SkyboxUniformInfo>(new SkyboxUniformInfo(), BufferUsage.UniformBuffer, "SpriteUniformBuffer");
         ResourceSet = new SkyboxResourceSet
@@ -49,7 +50,8 @@ public sealed class SkyboxRenderable : Component, ISkybox
                 uYaw = camera.Yaw,
                 uPitch = camera.Pitch,
                 uVisibleProportion = ReadVar(V.Core.Gfx.Skybox.VisibleProportion),
-                uYawScale = yawScale
+                uYawScale = yawScale,
+                uColourMode = ColourMode
             };
         });
 
@@ -57,6 +59,7 @@ public sealed class SkyboxRenderable : Component, ISkybox
 
     public string Name => ResourceSet.Texture.Name;
     public DrawLayer RenderOrder => DrawLayer.Background;
+    public SkyboxColourMode ColourMode { get; }
     internal SkyboxResourceSet ResourceSet { get; }
 
     public void Dispose()

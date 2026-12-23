@@ -39,6 +39,13 @@ vec2 PaletteUv(float color, uint paletteFrame, float paletteHeight)
     return vec2(u, v);
 }
 
+// See PaletteShadedTexture: rgb of the texel is relative to the palette entry: (entry + 16) * value / 128 - 16
+vec4 ShadePaletteEntry(vec4 entry, vec4 texel)
+{
+	const float bias = 16.0f / 255.0f;
+	return vec4(clamp((entry.rgb + bias) * texel.rgb * (255.0f / 128.0f) - bias, 0.0f, 1.0f), entry.a);
+}
+
 float FilledRect(vec2 pos, float left, float top, float right, float bottom)
 {
 	vec4 dims = vec4(left, top, right, bottom);

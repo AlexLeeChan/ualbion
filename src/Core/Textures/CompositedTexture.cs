@@ -233,6 +233,9 @@ public class CompositedTexture : IReadOnlyTexture<uint>
 
     static ISet<byte> PaletteIndices(ITexture texture)
     {
+        if (texture is PaletteShadedTexture shaded)
+            return shaded.UsedIndices;
+
         return texture is IReadOnlyTexture<byte> eightBit ? BlitUtil.DistinctColors(eightBit.PixelData) : null;
     }
 
@@ -264,6 +267,14 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                     break;
                 }
 
+                case PaletteShadedTexture shadedTexture:
+                {
+                    var from = BlitUtil.Enlarge(shadedTexture.GetRegionBuffer(frame), factor);
+                    if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
+                        BlitUtil.BlitTiled32(ApplyPalette(from, paletteRow, lsi.TransparentColor), to);
+                    break;
+                }
+
                 case IReadOnlyTexture<uint> trueColorTexture:
                 {
                     var from = BlitUtil.Enlarge(trueColorTexture.GetRegionBuffer(frame), factor);
@@ -273,6 +284,20 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 }
             }
         }
+    }
+
+    static ReadOnlyImageBuffer<uint> ApplyPalette(ReadOnlyImageBuffer<uint> from, ReadOnlySpan<uint> palette, byte? transparentColor)
+    {
+        var pixels = new uint[from.Width * from.Height];
+        for (int y = 0; y < from.Height; y++)
+        {
+            var row = from.Buffer.Slice(y * from.Stride, from.Width);
+            for (int x = 0; x < row.Length; x++)
+                if (PaletteShadedTexture.PaletteIndex(row[x]) != transparentColor)
+                    pixels[y * from.Width + x] = PaletteShadedTexture.Shade(row[x], palette);
+        }
+
+        return new ReadOnlyImageBuffer<uint>(from.Width, from.Height, from.Width, pixels);
     }
 
     bool TryGetDestination(LogicalSubImage lsi, SubImageComponent component, int frame, int sourceWidth, int sourceHeight, Span<uint> toBuffer, out ImageBuffer<uint> to)

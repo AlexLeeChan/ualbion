@@ -39,7 +39,7 @@ public sealed class SkyboxManager : ServiceComponent<ISkyboxManager>, ISkyboxMan
     {
         var ts = Resolve<ITextureSource>();
         var textureHolder = ts.GetSimpleTexture(texture);
-        var renderable = new SkyboxRenderable(textureHolder, _skyboxSampler, this, camera);
+        var renderable = new SkyboxRenderable(textureHolder, SkyboxColourModes.For(texture), _skyboxSampler, this, camera);
         AttachChild(renderable);
         return renderable;
     }

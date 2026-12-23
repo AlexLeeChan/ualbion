@@ -49,6 +49,7 @@
 #define SKF_NO_TRANSFORM 0x8U
 #define SKF_ZERO_OPAQUE 0x10U
 #define SKF_CLAMP_EDGES 0x20U
+#define SKF_SHADE_PALETTE 0x40U
 
 layout(set = 0, binding = 0) uniform _Shared {
     float uTime;

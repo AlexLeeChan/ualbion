@@ -1,0 +1,121 @@
+using System.Linq;
+using UAlbion.Api.Visual;
+using UAlbion.Core.Textures;
+using UAlbion.Core.Visual;
+using Xunit;
+using static UAlbion.Core.Tests.TestPictures;
+
+namespace UAlbion.Core.Tests;
+
+/// <summary>True-colour replacements react to the palette in the same way as the originals.</summary>
+public class PaletteShadedTextureTests
+{
+    [Fact]
+    public void ReplacementKeepsItsColoursWithItsOwnPalette()
+    {
+        var original = Indexed(2, 2, 1, 2, 2, 1);
+        var replacement = Enlarged(original, Day, (x, y, c) => c + (uint)((x + y) % 5) * 0x030201); // small shading
+        var shaded = PaletteShadedTexture.Build(replacement, original, Day);
+
+        Assert.Equal(Scale, TextureScale.Get(shaded));
+        for (int i = 0; i < shaded.PixelData.Length; i++)
+        {
+            uint expected = replacement.PixelData[i], actual = PaletteShadedTexture.Shade(shaded.PixelData[i], Day);
+            for (int shift = 0; shift < 24; shift += 8)
+                Assert.InRange((int)(actual >> shift & 0xff) - (int)(expected >> shift & 0xff), -1, 1);
+        }
+    }
+
+    [Fact]
+    public void ReplacementFollowsAnotherPaletteLikeTheOriginal()
+    {
+        // Entries 2 and 3 look alike by day and very different at night: only the place tells which one is meant.
+        var original = Indexed(8, 1, 1, 1, 1, 2, 2, 3, 3, 3);
+        var shaded = PaletteShadedTexture.Build(Enlarged(original, Day), original, Day);
+        for (int x = 0; x < shaded.Width; x++)
+            Assert.Equal(Night[original.PixelData[x / Scale]], PaletteShadedTexture.Shade(shaded.PixelData[x], Night));
+
+        Assert.Equal([1, 2, 3], shaded.UsedIndices.Order().Select(x => (int)x));
+    }
+
+    [Fact]
+    public void DetailInVeryDarkPlacesSurvives()
+    {
+        // Upscaled dungeons are full of colours like (14, 9, 5) where the original has (8, 4, 0) or black
+        uint[] palette = Colours((1, Rgb(8, 4, 0)), (2, Rgb(0, 0, 0)));
+        var original = Indexed(2, 1, 1, 2);
+        var replacement = Enlarged(original, palette, (_, _, _) => Rgb(14, 9, 5));
+        var shaded = PaletteShadedTexture.Build(replacement, original, palette);
+        foreach (uint texel in shaded.PixelData)
+            Assert.Equal(Rgb(14, 9, 5), PaletteShadedTexture.Shade(texel, palette));
+    }
+
+    [Fact]
+    public void DarkDetailBelongsToItsSurroundings()
+    {
+        // A dark spot in a field of entry 1. Entry 4, used far away, is more like the spot but turns bright red elsewhere.
+        uint spot = Rgb(20, 10, 4);
+        uint[] here = [.. Day], elsewhere = [.. Day];
+        here[4] = spot;
+        elsewhere[4] = Rgb(255, 0, 0);
+        var original = Indexed(5, 1, 1, 1, 1, 1, 4);
+        var shaded = PaletteShadedTexture.Build(Enlarged(original, here, (x, _, c) => x == 4 ? spot : c), original, here);
+
+        Assert.Equal(spot, PaletteShadedTexture.Shade(shaded.PixelData[4], here));
+        Assert.Equal(spot, PaletteShadedTexture.Shade(shaded.PixelData[4], elsewhere));
+    }
+
+    [Fact]
+    public void TransparentPlacesKeepTheTransparentIndex()
+    {
+        var original = Indexed(2, 1, 0, 1);
+        var shaded = PaletteShadedTexture.Build(Enlarged(original, Day), original, Day);
+        Assert.Equal(0, PaletteShadedTexture.PaletteIndex(shaded.PixelData[0]));
+        Assert.Equal(1, PaletteShadedTexture.PaletteIndex(shaded.PixelData[Scale]));
+    }
+
+    [Fact]
+    public void DifferentFrameCountIsRefused()
+    {
+        var original = Indexed(1, 1, 1);
+        var replacement = Enlarged(original, Day);
+        replacement.AddRegion(0, 0, 1, 1);
+        Assert.Null(PaletteShadedTexture.Build(replacement, original, Day));
+    }
+
+    [Fact]
+    public void SpritesTellTheShaderWhatTheTexelsMean()
+    {
+        static SpriteKeyFlags Flags(ITexture t) => new SpriteKey(t, SpriteSampler.Point, DrawLayer.Interface, 0).Flags;
+        var original = Indexed(1, 1, 1);
+        var replacement = Enlarged(original, Day);
+        Assert.Equal(SpriteKeyFlags.UsePalette, Flags(original));
+        Assert.Equal((SpriteKeyFlags)0, Flags(replacement));
+        Assert.Equal(SpriteKeyFlags.ShadePalette, Flags(PaletteShadedTexture.Build(replacement, original, Day)));
+    }
+
+    [Fact]
+    public void WallsFollowColourCyclesLikeTheOriginal()
+    {
+        uint a = Rgb(0, 0, 100), b = Rgb(0, 0, 200);
+        var palette = new TestPalette(0, [Colours((1, a), (2, b)), Colours((1, b), (2, a))], (1, 2), (2, 2));
+        var first = palette.Texture.GetRegionBuffer(0).Buffer.ToArray();
+        var original = Indexed(4, 2, 1, 1, 1, 1, 2, 2, 2, 2);
+
+        var expected = new CompositedTexture(null, "expected", palette);
+        expected.AddTexture(1, original, 0, 0, null, false);
+        var actual = new CompositedTexture(null, "actual", palette);
+        actual.AddTexture(1, PaletteShadedTexture.Build(Enlarged(original, first), original, first), 0, 0, null, false);
+
+        Assert.Equal(2, expected.GetFrameCountForLogicalId(1));
+        Assert.Equal(2, actual.GetFrameCountForLogicalId(1));
+        for (int frame = 0; frame < 2; frame++)
+        {
+            var e = expected.GetRegionBuffer(expected.GetSubImageAtTime(1, frame, false));
+            var h = actual.GetRegionBuffer(actual.GetSubImageAtTime(1, frame, false));
+            for (int y = 0; y < h.Height; y++)
+                for (int x = 0; x < h.Width; x++)
+                    Assert.Equal(e.Buffer[y / Scale * e.Stride + x / Scale], h.Buffer[y * h.Stride + x]);
+        }
+    }
+}

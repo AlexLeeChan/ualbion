@@ -55,7 +55,7 @@ public class Png8Loader : GameComponent, IAssetLoader<IReadOnlyTexture<byte>>
             }
 
             var texture = Read(context.AssetId, unambiguousPalette, images);
-            int logicalScale = context.GetProperty(AssetProps.LogicalScale); // Upscaled replacement
+            int logicalScale = context.GetProperty(AssetProps.LogicalScale);
             if (logicalScale > 1)
                 TextureScale.Set(texture, logicalScale);
             return texture;

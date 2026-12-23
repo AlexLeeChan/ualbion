@@ -459,20 +459,26 @@ public class AutomapDialog : GameComponent
         if (_floorMinis.TryGetValue(floorIndex, out var cached))
             return cached;
 
-        byte[] mini = null;
-        if (Assets.LoadTexture(fc.SpriteId) is IReadOnlyTexture<byte> floorTex && floorTex.Regions.Count > 0)
+        var mini = Assets.LoadTexture(fc.SpriteId) switch
         {
-            var src = floorTex.GetRegionBuffer(0);
-            if (src.Width > 0 && src.Height > 0)
-            {
-                mini = new byte[TilePx * TilePx];
-                for (int j = 0; j < TilePx; j++)
-                    for (int i = 0; i < TilePx; i++)
-                        mini[j * TilePx + i] = src.Buffer[(j * src.Height / TilePx) * src.Stride + i * src.Width / TilePx];
-            }
-        }
+            IReadOnlyTexture<byte> { Regions.Count: > 0 } indexed => Shrink(indexed.GetRegionBuffer(0), static x => x),
+            PaletteShadedTexture { Regions.Count: > 0 } shaded => Shrink(shaded.GetRegionBuffer(0), PaletteShadedTexture.PaletteIndex),
+            _ => null
+        };
 
         _floorMinis[floorIndex] = mini; // cache nulls too — don't retry failures per tile
+        return mini;
+    }
+
+    static byte[] Shrink<T>(ReadOnlyImageBuffer<T> src, Func<T, byte> toPaletteIndex) where T : unmanaged
+    {
+        if (src.Width <= 0 || src.Height <= 0)
+            return null;
+
+        var mini = new byte[TilePx * TilePx];
+        for (int j = 0; j < TilePx; j++)
+            for (int i = 0; i < TilePx; i++)
+                mini[j * TilePx + i] = toPaletteIndex(src.Buffer[(j * src.Height / TilePx) * src.Stride + i * src.Width / TilePx]);
         return mini;
     }
 

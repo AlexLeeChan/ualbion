@@ -38,7 +38,7 @@ public class ReplacementModTests(ITestOutputHelper output)
             """
             {
               "combg.1-*": { "Files": { "Bg": {} }, "Loader": "png32", "Container": "dir", "Pattern": "{id}_p{pal}_{name}.png", "LogicalScale": 4 },
-              "3dbg.1-*": { "Files": { "Sky": {} }, "Loader": "png32", "Container": "dir", "Pattern": "{id}_p{pal}_{name}.png", "LogicalScale": 4 }
+              "3dbg.1-*": { "Files": { "Sky": {} }, "Loader": "png32", "Container": "dir", "Pattern": "{id}_p{pal}_{name}.png", "LogicalScale": 4, "FollowPalette": true }
             }
             """);
 
@@ -80,5 +80,17 @@ public class ReplacementModTests(ITestOutputHelper output)
 
         // The palette in the file name of one background says nothing about the next fight.
         Assert.Equal((AssetId)(PaletteId)Palette.DesertCombat, assets.GetAssetProperty((SpriteId)CombatBackground.Desert, AssetProps.Palette));
+    }
+
+    [Fact]
+    public void FollowPaletteCombinesTheReplacementWithTheOriginal()
+    {
+        if (Load() is not { } assets) return;
+
+        var sky = Assert.IsType<PaletteShadedTexture>(assets.LoadTexture((SpriteId)DungeonBackground.EarlyGameS));
+        Assert.Equal(Scale, TextureScale.Get(sky));
+        Assert.True(sky.UsedIndices.Count > 10);
+        Assert.IsAssignableFrom<IReadOnlyTexture<uint>>(assets.LoadTexture((SpriteId)CombatBackground.Dungeon));
+        Assert.IsNotType<PaletteShadedTexture>(assets.LoadTexture((SpriteId)CombatBackground.Dungeon));
     }
 }
