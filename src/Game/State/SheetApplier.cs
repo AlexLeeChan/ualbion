@@ -24,13 +24,18 @@ public class SheetApplier : Component
 
     // Failed changes (e.g. paying gold you don't have) fail the event chain's branch
     // result, mirroring fcn.00031699 clearing the event's success bit.
-    static void SetLastResult(bool result) => ((EventContext)Context).LastEventResult = result;
+    static void SetLastResult(bool result)
+    {
+        if (Context is EventContext context)
+            context.LastEventResult = result;
+    }
 
     public void Apply(IDataChangeEvent e, CharacterSheet sheet)
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(sheet);
 
+        SetLastResult(true); // Unless something below can't be done
         switch (e)
         {
             case ChangeEventSetEvent esetEvent: sheet.EventSetId = esetEvent.EventSet; break;
@@ -154,31 +159,35 @@ public class SheetApplier : Component
         if (invManager == null)
             return;
 
-        var amount = RollAmount(itemEvent.IsRandom, itemEvent.Amount);
-        if (amount == 0) amount = 1;
-
         var inventoryId = new InventoryId(sheet.Id);
-        switch (itemEvent.Operation)
+        int current = invManager.GetItemCount(inventoryId, itemEvent.ItemId);
+        var amount = RollAmount(itemEvent.IsRandom, itemEvent.Amount);
+
+        // It's all or nothing: whoever doesn't have enough keeps what he has.
+        if (itemEvent.Operation is NumericOperation.SubtractAmount && amount > current)
         {
-            case NumericOperation.AddAmount:
-            case NumericOperation.AddPercentage:
-            {
-                // Seed the template charge count (same fix as PartyInventory.GiveToParty):
-                // a bare ItemSlot arrives with 0 charges, so event-granted wands/rings
-                // could never cast until manually recharged.
-                byte charges = 0;
-                if (itemEvent.ItemId.Type == AssetType.Item)
-                    charges = TryResolve<IAssetManager>()?.LoadItem(itemEvent.ItemId)?.Charges ?? 0;
-                invManager.TryGiveItems(inventoryId, new ItemSlot(default) { Item = itemEvent.ItemId, Amount = amount, Charges = charges }, amount);
-                break;
-            }
-            case NumericOperation.SubtractAmount:
-            case NumericOperation.SubtractPercentage:
-                invManager.TryTakeItems(inventoryId, null, itemEvent.ItemId, amount);
-                break;
-            default:
-                Info($"ChangeItemEvent {itemEvent.Operation} on {itemEvent.ItemId} not yet handled");
-                break;
+            SetLastResult(false);
+            return;
+        }
+
+        int wanted = itemEvent.Operation.Apply(current, amount, 0, int.MaxValue);
+        if (wanted > current)
+        {
+            // Seed the template charge count (same fix as PartyInventory.GiveToParty):
+            // a bare ItemSlot arrives with 0 charges, so event-granted wands/rings
+            // could never cast until manually recharged.
+            byte charges = 0;
+            if (itemEvent.ItemId.Type == AssetType.Item)
+                charges = TryResolve<IAssetManager>()?.LoadItem(itemEvent.ItemId)?.Charges ?? 0;
+
+            var extra = (ushort)Math.Min(wanted - current, ushort.MaxValue);
+            var given = invManager.TryGiveItems(inventoryId, new ItemSlot(default) { Item = itemEvent.ItemId, Amount = extra, Charges = charges }, extra);
+            SetLastResult(given == extra);
+        }
+        else if (wanted < current)
+        {
+            var taken = invManager.TryTakeItems(inventoryId, null, itemEvent.ItemId, (ushort)Math.Min(current - wanted, ushort.MaxValue));
+            SetLastResult(taken == current - wanted);
         }
     }
 

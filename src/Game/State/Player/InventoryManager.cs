@@ -746,6 +746,24 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         if (item == AssetId.Rations)
             return acceptor.TransferFrom(inventory.Rations, remaining, _getItem);
 
+        // Things that disappear can also be taken off the body
+        if (destroy && inventory != null)
+        {
+            foreach (var slot in inventory.EnumerateBodyParts())
+            {
+                if (remaining == 0)
+                    break;
+
+                if (slot == null || slot.Item != item)
+                    continue;
+
+                acceptor.Clear();
+                ushort transferred = acceptor.TransferFrom(slot, remaining, _getItem);
+                totalTransferred += transferred;
+                remaining -= transferred;
+            }
+        }
+
         for (int i = 0; i < (int)ItemSlotId.NormalSlotCount && remaining != 0; i++)
         {
             if (inventory.Slots[i].Item != item)

@@ -519,6 +519,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (target == null)
         {
             Warn($"Could not resolve target {e.Target} when executing \"{e}\"");
+            if (Context is EventContext context)
+                context.LastEventResult = false;
             return;
         }
 
