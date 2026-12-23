@@ -48,8 +48,8 @@ public class PartyMagicMenu : GameComponent
     {
         On<ShowMagicMenuEvent>(e => ShowSpells(e.MemberId));
         On<ShowMagicTargetMenuEvent>(ShowTargetMenu);
-        On<CastPartySpellEvent>(e => CastInner(e.MemberId, e.SpellId, e.TargetId, null));
-        On<CastPartyItemSpellEvent>(e => CastInner(e.MemberId, e.SpellId, e.TargetId, e.ItemSlot));
+        OnAsync<CastPartySpellEvent>(e => Cast(e.MemberId, e.SpellId, e.TargetId, null));
+        OnAsync<CastPartyItemSpellEvent>(e => Cast(e.MemberId, e.SpellId, e.TargetId, e.ItemSlot));
         On<UAlbion.Game.Events.ShowTeleporterMenuEvent>(_ => ShowTeleporterMenu());
     }
 
@@ -172,6 +172,20 @@ public class PartyMagicMenu : GameComponent
         var cursorManager = Resolve<Input.ICursorManager>();
         var uiPosition = window.PixelToUi(cursorManager.Position);
         Raise(new ContextMenuEvent(uiPosition, heading, options));
+    }
+
+    // The scripts are asked first: Sira needs a seed of the Triifalai for every Dji-Kas spell.
+    async AlbionTask Cast(PartyMemberId memberId, SpellId spellId, PartyMemberId targetId, UAlbion.Formats.Assets.Inv.InventorySlotId? itemSlot)
+    {
+        var spell = Assets.LoadSpell(spellId);
+        if (spell == null)
+            return;
+
+        await Resolve<IEventActionManager>().Perform(EventAction.ForSpell(ActionType.CastSpell, spell, memberId, () =>
+        {
+            CastInner(memberId, spellId, targetId, itemSlot);
+            return AlbionTask.FromResult(true);
+        }));
     }
 
     // Shared field-cast core. itemSlot == null → a spellbook cast (SP cost, mastery growth);

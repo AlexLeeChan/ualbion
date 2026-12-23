@@ -99,7 +99,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         => _game?.GetActiveSpellHours(PartySlotOf(member), type) ?? 0;
 
     public int AmbientLightSpellPct => _game?.GetAmbientLightPct() ?? 0;
-    public bool IsEventUsed(AssetId eventSetId, ActionEvent action) => _game.IsEventUsed(eventSetId, action);
+    public bool IsEventUsed(VisitedEvent visited) => _game.IsEventUsed(visited);
 
     public MapId MapId => _game.MapId;
     public MapId MapIdForNpcs
@@ -117,7 +117,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<FastClockEvent>(e => TickCount += e.Frames);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
         On<SetTimeEvent>(e => _game.ElapsedTime = e.Time - SavedGame.Epoch);
-        On<EventVisitedEvent>(e => _game?.UseEvent(e.Id, e.Action));
+        On<EventVisitedEvent>(e => _game?.UseEvent(e.Visited));
         On<LoadMapEvent>(OnLoadMap);
         On<SwitchEvent>(OnSwitch);
         On<TickerEvent>(OnTicker);
@@ -141,7 +141,6 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<ModifyHoursEvent>(OnModifyHours);
         On<ModifyMTicksEvent>(OnModifyMTicks);
         On<TrapEvent>(OnTrap);
-        On<RestEvent>(OnRest);
         // pause (map opcode 0x1A, RE docs/re/RE_MISC7.md §C): block the chain for Length/60 seconds
         // (the byte is 1/60 s system-timer ticks; 0 = wait for input, approximated as a beat).
         OnAsync<PauseEvent>(e => RaiseA(new WallClockTimerEvent(e.Length == 0 ? 0.5f : e.Length / 60.0f)));
@@ -157,6 +156,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 Info($"[CloneAutomap] no discovery data for {e.From}, nothing to copy to {e.To}");
         });
         OnAsync<PartyWaitEvent>(OnWait);
+        OnAsync<RestEvent>(OnRest);
         On<HourElapsedEvent>(_ => ProcessHourElapsed());
         On<ResetFatigueEvent>(_ => { if (_game != null) _game.HoursSinceResting = 0; }); // Recuperation = magical full rest
         On<AddActiveSpellEvent>(e =>
@@ -175,10 +175,6 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<ModifyNpcOffEvent>(e => _game.SetNpcDisabled(e.Map, e.NpcNum, SetFlag(e.Operation, _game.IsNpcDisabled(e.Map, e.NpcNum))));
         On<NpcOffEvent>(e => _game.SetNpcDisabled(MapId.None, e.NpcNum, true));
         On<NpcOnEvent>(e => _game.SetNpcDisabled(MapId.None, e.NpcNum, false));
-        // execute (RE docs/re/RE_OPCODES_FLAGS.md, 0x3b78f): enable/disable the active NPC — Unk1!=0
-        // enables, ==0 disables. Best-effort: resolve the NPC index from the event source's
-        // AssetId (the chain's NPC). Direct call (not Raise) since Raise skips our own handler.
-        On<ExecuteEvent>(OnExecute);
         On<SetChestOpenEvent>(e => _game.SetChestOpen(e.Chest, SetFlag(e.Operation, _game.IsChestOpen(e.Chest))));
         On<SetDoorOpenEvent>(e => _game.SetDoorOpen(e.Door, SetFlag(e.Operation, _game.IsDoorOpen(e.Door))));
         // The data-change family is a set of sibling classes (one per ChangeProperty kind),
@@ -768,7 +764,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         return false;
     }
 
-    void OnRest(RestEvent e)
+    async AlbionTask OnRest(RestEvent e)
     {
         if (_game == null || _party == null)
             return;
@@ -805,6 +801,25 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 return;
             }
         }
+
+        // Some people have plans of their own for the night, e.g. Sira and Mellthas
+        await Resolve<IEventActionManager>().Perform(new EventAction(ActionType.PartySleeps)
+        {
+            Deed = () =>
+            {
+                MakeCamp(e, restMode);
+                return AlbionTask.FromResult(true);
+            }
+        });
+    }
+
+    void MakeCamp(RestEvent e, UAlbion.Formats.Assets.Maps.RestMode restMode)
+    {
+        if (_game == null || _party == null)
+            return;
+
+        var tf = Resolve<ITextFormatter>();
+        bool explicitHours = e.Hours > 0;
 
         // Duration (executor 0x68b05): dungeons — and daytime hours [4, 19) anywhere —
         // rest a flat 8 hours (msg 605); otherwise rest till dawn, landing on 07:00
@@ -882,32 +897,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             _game.ElapsedTime = new TimeSpan(t.Days, t.Hours, 0, 0);
         }
 
-        // PartySleeps (action 0x3D): the original fires each active party member's PartySleeps
-        // chain on every rest — e.g. Sira2 (NPC 984) heals Sira+Mellthas, runs do_script
-        // Script.60, and drives the Sira/Mellthas romance + Triifalai-seed beats (B1′). Only
-        // members whose event set actually has the chain react.
-        foreach (var member in _party.StatusBarOrder)
-        {
-            var setId = member == null ? default : GetSheet(member.Id.ToSheet())?.EventSetId ?? default;
-            if (setId.IsNone) continue;
-            var set = Assets.LoadEventSet(setId);
-            var chain = FindActionChainIndex(set, ActionType.PartySleeps);
-            if (chain != null)
-                Raise(new TriggerChainEvent(set, chain.Value, new EventSource(set.Id, UAlbion.Formats.Assets.Maps.TriggerType.Action)));
-        }
-
         Info($"The party rests for {hours} hours.");
-    }
-
-    // First chain in an event set headed by the given action type (block 0, no argument).
-    static ushort? FindActionChainIndex(UAlbion.Formats.Assets.EventSet set, ActionType type)
-    {
-        if (set?.Chains == null) return null;
-        foreach (var idx in set.Chains)
-            if (idx < set.Events.Count && set.Events[idx].Event is ActionEvent a
-                && a.ActionType == type && a.Block == 0 && a.Argument.IsNone)
-                return idx;
-        return null;
     }
 
     /// <summary>

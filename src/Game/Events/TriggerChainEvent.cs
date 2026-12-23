@@ -19,6 +19,8 @@ public class TriggerChainEvent : IEvent
     public IEventSet EventSet { get; }
     public ushort EntryPoint { get; }
     public EventSource Source { get; }
+    public EventAction Action { get; init; } // Only for chains that react to an action
+    public bool IgnoreDisabled { get; init; } // Scripts can run chains that have been switched off
 
     public override string ToString()
     {

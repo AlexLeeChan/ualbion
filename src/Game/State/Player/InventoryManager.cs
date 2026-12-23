@@ -47,7 +47,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<InventoryPickupEvent>(OnSlotEvent);
         On<InventoryGiveItemEvent>(OnGiveItem);
         On<InventorySellEvent>(OnBuyFromMerchant);
-        On<InventorySellToMerchantEvent>(OnSellToMerchant);
+        OnAsync<InventorySellToMerchantEvent>(OnSellToMerchant);
         // Capture the active shop's per-shop buy/sell percent (PlaceActionEvent.Unk6 → MerchantEvent)
         // so buy/sell and the price hover use it; reset to default when the screen closes.
         On<MerchantEvent>(e => _activeMerchantPercent = e.PricePercent <= 0 ? MerchantPricing.DefaultPercent : e.PricePercent);
@@ -122,6 +122,49 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     }
 
     void Update(InventoryId id) => Raise(new InventoryChangedEvent(id));
+
+    // Let the scripts know that an item is about to be moved, they may not allow it.
+    async AlbionTask<bool> IsMoveAllowed(ActionType type, InventoryId owner, ItemId itemId)
+    {
+        var actions = TryResolve<IEventActionManager>();
+        if (actions == null || itemId.Type != AssetType.Item)
+            return true;
+
+        // Chests don't act, whoever stands in front of them does
+        var leader = TryResolve<IParty>()?.Leader?.Id ?? PartyMemberId.None;
+        var actor = owner.Type == InventoryType.Player ? new PartyMemberId(AssetType.PartyMember, owner.Id) : leader;
+        return await actions.Perform(new EventAction(type, (byte)(_getItem(itemId)?.TypeId ?? 0), itemId)
+        {
+            Actor = actor.IsNone ? ActionActor.None : ActionActor.PartyMember,
+            ActorId = actor,
+            Deed = () => AlbionTask.FromResult(true)
+        });
+    }
+
+    async AlbionTask<bool> CanTakeFrom(ItemSlot slot)
+    {
+        if (slot.Id.Id.Type != InventoryType.Player || slot.Item.Type != AssetType.Item || !CanItemBeTaken(slot))
+            return true; // Cursed items are refused later on
+
+        var item = slot.Item;
+        var type = slot.Id.Slot.IsBodyPart() ? ActionType.UnequipItem : ActionType.DropItem;
+        return await IsMoveAllowed(type, slot.Id.Id, item)
+            && slot.Item == item; // A script could have changed the slot
+    }
+
+    async AlbionTask<bool> CanPutInto(ItemSlot slot)
+    {
+        ActionType? type = slot.Id.Id.Type switch
+        {
+            InventoryType.Player when slot.Id.Slot.IsBodyPart() => ActionType.EquipItem,
+            InventoryType.Chest => ActionType.PlacedItemInChest,
+            _ => null
+        };
+
+        var item = _hand.Item;
+        return type == null
+            || await IsMoveAllowed(type.Value, slot.Id.Id, item) && _hand.Item == item;
+    }
 
     void PickupItem(ItemSlot slot, ushort? quantity)
     {
@@ -309,7 +352,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     // option = player sells to merchant). Pays the per-shop price (same percent/formula as buy —
     // Albion has no buy/sell spread), deposits the ware into the merchant so it can be bought
     // back, and only removes/credits if the merchant had room. Mirror of OnBuyFromMerchant (B5).
-    void OnSellToMerchant(InventorySellToMerchantEvent e)
+    async AlbionTask OnSellToMerchant(InventorySellToMerchantEvent e)
     {
         if (e.Merchant.Type != InventoryType.Merchant)
             return;
@@ -320,6 +363,9 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
         var item = _getItem(slot.Item);
         if (item == null || (item.Flags & ItemFlags.PlotItem) != 0) // vital items can't be sold
+            return;
+
+        if (!await CanTakeFrom(slot))
             return;
 
         // Deposit one unit into the merchant first; abort (no payment) if there's no room.
@@ -458,10 +504,20 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         var window = Resolve<IGameWindow>();
         var cursorUiPosition = window.PixelToUi(cursorManager.Position);
 
-        switch (GetInventoryAction(slotId))
+        var inventoryAction = GetInventoryAction(slotId);
+        if (inventoryAction == InventoryAction.Swap && !await CanTakeFrom(slot))
+            return;
+
+        if (inventoryAction is InventoryAction.Swap or InventoryAction.PutDown or InventoryAction.Coalesce && !await CanPutInto(slot))
+            return;
+
+        switch (inventoryAction)
         {
             case InventoryAction.Pickup:
                 {
+                    if (!await CanTakeFrom(slot))
+                        return;
+
                     if (slot.Amount == 1)
                     {
                         PickupItem(slot, null);
@@ -630,7 +686,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
         var response = await RaiseQueryA(new YesNoPromptEvent(prompt));
 
-        if (!response)
+        if (!response || !await CanTakeFrom(slot))
             return;
 
         if (!slot.Item.IsNone)
@@ -889,7 +945,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return;
 
         await RaiseA(new SetContextEvent(ContextType.Subject, result));
-        await TriggerItemChain(slot.Item);
+        await TriggerItemChain(slot.Item, result);
 
         slot.Amount--;
         Update(e.SlotId.Id);
@@ -1108,19 +1164,10 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     /// gates the context menu's "Use" verb.</summary>
     public bool HasUseChain(ItemId itemId)
     {
-        var eventSet = Assets.LoadEventSet(Base.EventSet.InventoryItems);
-        if (eventSet == null)
-            return false;
-        foreach (var eventIndex in eventSet.Chains)
-        {
-            if (eventIndex >= eventSet.Events.Count) // 0xFFFF = unused chain slot
-                continue;
-            if (eventSet.Events[eventIndex].Event is ActionEvent action
-                && action.ActionType == ActionType.UseItem
-                && action.Argument == (AssetId)itemId)
-                return true;
-        }
-        return false;
+        var item = _getItem(itemId);
+        return item != null
+            && new EventAction(ActionType.UseItem, (byte)item.TypeId, itemId)
+                .FindChain(Assets.LoadEventSet(Base.EventSet.InventoryItems), null) != null;
     }
 
     void OnReadSpellScroll(ReadSpellScrollEvent e)
@@ -1170,30 +1217,11 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         Update(e.SlotId.Id);
     }
 
-    async AlbionTask TriggerItemChain(ItemId itemId)
-    {
-        var eventSet = Assets.LoadEventSet(Base.EventSet.InventoryItems);
-        foreach (var eventIndex in eventSet.Chains)
-        {
-            if (eventIndex >= eventSet.Events.Count) // 0xFFFF = unused chain slot
-                continue;
-
-            if (eventSet.Events[eventIndex].Event is not ActionEvent action)
-                continue;
-
-            if (action.ActionType != ActionType.UseItem || action.Argument != (AssetId)itemId)
-                continue;
-
-            // The source must carry the ITEM id (not the event-set id): change_used_item and
-            // query used_item read Source.AssetId as "the tool being applied" — with the set
-            // id there, the torch's Torch→TorchBurning transformation silently no-opped.
-            var triggerEvent = new TriggerChainEvent(
-                eventSet,
-                eventIndex,
-                new EventSource((AssetId)itemId, TriggerType.Action));
-
-            await RaiseA(triggerEvent);
-            return;
-        }
-    }
+    AlbionTask TriggerItemChain(ItemId itemId, PartyMemberId? user = null)
+        => Resolve<IEventActionManager>().Perform(
+            new EventAction(ActionType.UseItem, (byte)(_getItem(itemId)?.TypeId ?? 0), itemId)
+            {
+                Actor = ActionActor.PartyMember,
+                ActorId = user ?? Resolve<IParty>().Leader.Id
+            }).AsUntyped;
 }

@@ -541,19 +541,10 @@ public class SavedGame
             save.Inventories[key] = Inventory.SerdesMerchant(i, existing, mapping, serdes);
     }
 
-    public bool IsEventUsed(AssetId eventSetId, ActionEvent action)
+    public bool IsEventUsed(VisitedEvent visited) => _visitedSet.Contains(visited);
+    public void UseEvent(VisitedEvent visited)
     {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var visited = new VisitedEvent(eventSetId, action.ActionType, action.Argument);
-        return _visitedSet.Contains(visited);
-    }
-
-    public void UseEvent(AssetId eventSetId, ActionEvent action)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var visited = new VisitedEvent(eventSetId, action.ActionType, action.Argument);
+        ArgumentNullException.ThrowIfNull(visited);
         if (_visitedSet.Add(visited))
             _visitedEvents.Add(visited);
     }

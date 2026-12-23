@@ -52,7 +52,7 @@ public interface IGameState
     bool IsNpcDisabled(MapId mapId, byte npcNum);
     bool IsChestOpen(ChestId id);
     bool IsDoorOpen(DoorId id);
-    bool IsEventUsed(AssetId eventSetId, ActionEvent action);
+    bool IsEventUsed(VisitedEvent visited);
 
     /// <summary>Conversation keywords the party has discovered, shared across all NPCs so a
     /// word learnt from one carries to the next (the gossip/trade-topics loop). Runtime store

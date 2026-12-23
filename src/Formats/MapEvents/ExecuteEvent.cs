@@ -4,6 +4,10 @@ using UAlbion.Api.Eventing;
 
 namespace UAlbion.Formats.MapEvents;
 
+/// <summary>
+/// Used by chains that react to an action (see EventAction). 0 = do the deed now, and carry on with the
+/// failure event if it did not work out. Anything else = the deed must not be done.
+/// </summary>
 [Event("execute")]
 public class ExecuteEvent : MapEvent
 {

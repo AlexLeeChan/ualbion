@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UAlbion.Api.Eventing;
+using UAlbion.Config;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -12,6 +13,9 @@ namespace UAlbion.Game.Gui.Dialogs;
 
 public class ConversationTopicWindow : ModalDialog
 {
+    /// <summary>The player typed something that isn't in the dictionary.</summary>
+    public static readonly WordId UnknownWord = new(AssetType.Word, 0xfffe);
+
     readonly List<WordId> _currentWords = [];
     AlbionTaskCore<WordId> _source;
 
@@ -43,7 +47,7 @@ public class ConversationTopicWindow : ModalDialog
 
         var source = _source;
         _source = null;
-        source.SetResult(e);
+        source?.SetResult(e);
     }
 
     public AlbionTask<WordId> GetWord(IDictionary<WordId, WordStatus> words)
@@ -104,6 +108,10 @@ public class ConversationTopicWindow : ModalDialog
     {
         var wordString = await RaiseQueryA(new TextPromptEvent());
         var wordLookup = Resolve<IWordLookup>();
-        return wordLookup.Parse(wordString);
+        if (string.IsNullOrWhiteSpace(wordString)) // Cancelled
+            return WordId.None;
+
+        var word = wordLookup.Parse(wordString);
+        return word.IsNone ? UnknownWord : word;
     }
 }

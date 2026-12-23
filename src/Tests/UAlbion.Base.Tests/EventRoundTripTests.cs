@@ -171,8 +171,8 @@ public class EventRoundTripTests
             ("action StartDialogue 1 Unknown.0",  new ActionEvent(ActionType.StartDialogue,  1, unknown0, 1)),
             ("action StartDialogue 1 Unknown.1",  new ActionEvent(ActionType.StartDialogue,  1, unknown1, 1)),
             ("action UnequipItem 1 Item.Pistol",  new ActionEvent(ActionType.UnequipItem,    1, (ItemId)Item.Pistol, 1)),
-            ("action UnkE 1 Unknown.0",           new ActionEvent(ActionType.UnkE,           1, unknown0, 1)),
-            ("action Unk17 1 Unknown.1",          new ActionEvent(ActionType.Unk17,          1, unknown1, 1)),
+            ("action CombatantDies 1 Unknown.0",  new ActionEvent(ActionType.CombatantDies,  1, unknown0, 1)),
+            ("action CombatSpell 1 Unknown.1",    new ActionEvent(ActionType.CombatSpell,    1, unknown1, 1)),
             ("action UseItem 1 Item.Pistol",      new ActionEvent(ActionType.UseItem,        1, (ItemId)Item.Pistol, 1)),
             ("action Word 1",                     new ActionEvent(ActionType.Word,           1, AssetId.None, 1)),
             ("action Word 1 Word.Argim",          new ActionEvent(ActionType.Word,           1, (WordId)Word.Argim, 1)));

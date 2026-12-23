@@ -1,41 +1,45 @@
-﻿using System;
+using System;
 using SerdesNet;
-using UAlbion.Api;
 using UAlbion.Config;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 
 namespace UAlbion.Formats.Assets.Save;
 
-public class VisitedEvent
+/// <summary>
+/// One entry of the conversation memory: the player asked someone about something and got an answer.
+/// It is what the event_used query looks for, so that people don't introduce themselves twice.
+/// </summary>
+/// <param name="SpeakerType">0 = party member, 1 = NPC, 2 = monster</param>
+/// <param name="Speaker">Number of the character sheet</param>
+/// <param name="Type">What the player did</param>
+/// <param name="Value">Depends on the type: position of the word in the merged dictionary (see
+/// IWordLookup.GetMergedIndex), item number, or text number * 256 + number of the answer. Zero for the rest.</param>
+public record VisitedEvent(byte SpeakerType, ushort Speaker, ActionType Type, ushort Value)
 {
     public const int SizeOnDisk = 6;
-    public byte Unk0 { get; private set; }
-    public EventSetId EventSetId { get; private set; }
-    public ActionType Type { get; private set; }
-    public AssetId Argument { get; private set; }
 
-    VisitedEvent() { }
-    public VisitedEvent(EventSetId eventSetId, ActionType type, AssetId argument)
+    public VisitedEvent(SheetId speaker, ActionType type, ushort value)
+        : this(GetSpeakerType(speaker), (ushort)speaker.Id, type, value) { }
+
+    static byte GetSpeakerType(SheetId id) => id.Type switch
     {
-        if (argument.Type != type.GetAssetType())
-            ApiUtil.Assert($"Expected argument to have asset type {type.GetAssetType()} to correspond with action type ({type}, but it was {argument}");
-
-        EventSetId = eventSetId;
-        Type = type;
-        Argument = argument;
-    }
+        AssetType.PartySheet => 0,
+        AssetType.NpcSheet => 1,
+        AssetType.MonsterSheet => 2,
+        _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Expected a character sheet")
+    };
 
     public static VisitedEvent Serdes(SerdesName n, VisitedEvent u, AssetMapping mapping, ISerdes s)
     {
         ArgumentNullException.ThrowIfNull(s);
 
-        u ??= new VisitedEvent();
         s.Begin();
-        u.Unk0 = s.UInt8(nameof(Unk0), u.Unk0);
-        u.EventSetId = EventSetId.SerdesU16(nameof(EventSetId), u.EventSetId, mapping, s);
-        u.Type = s.EnumU8(nameof(Type), u.Type);
-        u.Argument = AssetId.SerdesU16(nameof(Argument), u.Argument, u.Type.GetAssetType(), mapping, s);
+        u = new VisitedEvent(
+            s.UInt8(nameof(SpeakerType), u?.SpeakerType ?? 0),
+            s.UInt16(nameof(Speaker), u?.Speaker ?? 0),
+            s.EnumU8(nameof(Type), u?.Type ?? 0),
+            s.UInt16(nameof(Value), u?.Value ?? 0));
 
         if (s.IsCommenting())
             s.Comment(u.ToString());
@@ -43,33 +47,4 @@ public class VisitedEvent
         s.End();
         return u;
     }
-
-    public override string ToString() => $"{Unk0} {EventSetId} {Type} {Argument}";
-
-    // ReSharper disable NonReadonlyMemberInGetHashCode
-    public override int GetHashCode() =>
-        (int)HashUtil.Fnv1A()
-            .Combine(Unk0)
-            .Combine(EventSetId.ToUInt32())
-            .Combine((int)Type)
-            .Combine(Argument.ToUInt32())
-            .Hash;
-    // ReSharper restore NonReadonlyMemberInGetHashCode
-
-    /*
-     Logical to textual word id mapping clues:
-
-        180 =>           (DDT)
-        182 => 684 (502) (AI)
-        183 => 685 (502) (Ned)
-        189 => 691 (502) (over-c)
-        190 => 692 (502) (complex)
-        191 => 693 (502) (Snoopy)
-        192 => 694 (502) (environmentalist)
-        193 => 695 (502) (captain)
-        194 => 697 (503) (Brandt)
-        200 => 703 (503) (navigation officer)
-        201 => 704 (503) (mathematician)
-        202 => 705 (503) (flight)
-     */
 }

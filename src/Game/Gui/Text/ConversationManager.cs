@@ -76,12 +76,9 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
 
     async AlbionTask OnBaseTextEvent(TextEvent mapTextEvent)
     {
-        AlbionTask? conversationResult = Conversation?.OnText(mapTextEvent); // Check for custom handling in the current conversation context, if any
-        if (conversationResult.HasValue)
-        {
-            await conversationResult.Value;
+        // Check for custom handling in the current conversation context, if any
+        if (Conversation != null && await Conversation.OnText(mapTextEvent))
             return;
-        }
 
         // Default handling
 

@@ -306,7 +306,11 @@ public class Battle : GameComponent, IReadOnlyBattle
             Raise(new CombatTurnHighlightEvent(TileOf(attacker)));
             await RaiseA(new WallClockTimerEvent(TurnDelaySeconds));
             if (Exchange == null || _combatEnded) return;
-            TakeTurn(attacker, forParty: isParty);
+
+            var awake = AwakePartyMembers();
+            await TakeTurnWithScripts(attacker, isParty);
+            if (Exchange == null || _combatEnded) return;
+            await AnnounceFallenMembers(awake);
             // The turn itself may end the battle (kill, retreat, boss surrender -> endgame):
             // HandleCombatEnd detaches this component, and RaiseA on a detached component
             // throws NRE — re-check before the post-turn pause.
@@ -336,6 +340,60 @@ public class Battle : GameComponent, IReadOnlyBattle
         CheckBattleOver(
             LiveParticipants(forParty: true).Count(),
             LiveParticipants(forParty: false).Count());
+    }
+
+    // Scripts can prevent party members from casting, see EventAction
+    async AlbionTask TakeTurnWithScripts(ICombatParticipant attacker, bool isParty)
+    {
+        var spell = isParty
+            && _pendingActions.TryGetValue(attacker.SheetId, out var pending)
+            && pending.Action is CombatAction.CastSpell or CombatAction.CastSchool5 or CombatAction.CastSchool6
+                ? Assets.LoadSpell(_pendingActions[attacker.SheetId].Spell)
+                : null;
+
+        if (spell == null)
+        {
+            TakeTurn(attacker, forParty: isParty);
+            return;
+        }
+
+        var caster = new PartyMemberId(AssetType.PartyMember, attacker.SheetId.Id);
+        var cast = await Resolve<IEventActionManager>().Perform(EventAction.ForSpell(ActionType.CombatSpell, spell, caster, () =>
+        {
+            TakeTurn(attacker, forParty: true);
+            return AlbionTask.FromResult(true);
+        }));
+
+        if (!cast)
+            _pendingActions.Remove(attacker.SheetId); // The turn is lost
+    }
+
+    List<PartyMemberId> AwakePartyMembers()
+    {
+        var state = Resolve<IGameState>();
+        return Resolve<IParty>().StatusBarOrder
+            .Select(x => x.Id)
+            .Where(x => (state.GetSheet(x.ToSheet())?.Combat.LifePoints.Current ?? 0) > 0)
+            .ToList();
+    }
+
+    async AlbionTask AnnounceFallenMembers(List<PartyMemberId> before)
+    {
+        var after = AwakePartyMembers();
+        foreach (var id in before)
+        {
+            if (after.Contains(id))
+                continue;
+
+            await Resolve<IEventActionManager>().Perform(new EventAction(ActionType.CombatantDies)
+            {
+                Actor = ActionActor.PartyMember,
+                ActorId = id,
+                InCombat = true
+            });
+
+            if (Exchange == null || _combatEnded) return;
+        }
     }
 
     bool CheckBattleOver(int partyAlive, int mobsAlive)

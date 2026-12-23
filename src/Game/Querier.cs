@@ -8,7 +8,10 @@ using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Dialogs;
+using UAlbion.Game.Gui.Text;
 using UAlbion.Game.State;
+using UAlbion.Game.Text;
 
 namespace UAlbion.Game;
 
@@ -87,11 +90,12 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         OnQuery<QueryEventUsedEvent, bool>(_ =>
         {
             var context = (EventContext)Context;
-            if (context.EventSet.Id.Type != AssetType.EventSet)
+            var partner = TryResolve<IConversationManager>()?.Conversation?.Partner;
+            if (context.EventSet?.Id.Type != AssetType.EventSet || context.CurrentAction == null || partner == null)
                 return false;
 
-            var game = Resolve<IGameState>();
-            return game.IsEventUsed(context.EventSet.Id, context.LastAction);
+            var entry = ConversationMemory.GetEntry(partner.Id, context.CurrentAction, Resolve<IWordLookup>());
+            return Resolve<IGameState>().IsEventUsed(entry);
         });
 
         // UAlbion always plays the full game data — never the demo. (The demo build of

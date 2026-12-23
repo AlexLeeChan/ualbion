@@ -138,6 +138,7 @@ static class Albion
             .Add(new CombatScene()
                 .Add(new StatusBar())
                 .Add(new DialogManager())
+                .Add(new ConversationManager()) // For texts of event chains that react to the fight
                 .Add(new PaletteManager())
                 .Add(new MonsterFactory())
             )
@@ -185,6 +186,7 @@ static class Albion
             new VideoManager(),
             new ScreenFadeManager(),
             new EventChainManager(),
+            new EventActionManager(),
             new Querier(),
             new MapManager(),
             new CollisionManager(),
