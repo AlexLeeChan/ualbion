@@ -8,6 +8,7 @@ using UAlbion.Game.Gui.Combat;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Inventory;
+using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
 using UAlbion.Game.Text;
 
@@ -36,8 +37,32 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         On<ShowCombatPositionsDialogEvent>(_ => AttachChild(new CombatPositionDialog(MaxLayer + 1)));
         On<CombatDialogEvent>(e => AttachChild(new CombatDialog(MaxLayer + 1, e.Battle)));
         OnAsync<ShowBattleLootEvent>(OnShowBattleLoot);
+        On<SessionStartingEvent>(_ => RemovePrompts());
+        On<SetSceneEvent>(e => ShowPrompts(e.SceneId != SceneId.MainMenu));
         OnAsync<ShowMessageEvent>(e => AttachChild(new TextDialog(Resolve<ITextFormatter>().Format(e.TextId), default, MaxLayer + 1)).Task);
     }
+
+    // Questions about the previous game. Whoever asked them doesn't exist any more, so nobody gets an answer.
+    void RemovePrompts()
+    {
+        foreach (var prompt in Children.Where(IsPrompt).ToList())
+            prompt.Remove();
+    }
+
+    // The question for the leader has to be answered before the game can go on, but not before the player can load
+    // another one. It comes back when he leaves the menu again.
+    void ShowPrompts(bool show)
+    {
+        foreach (var prompt in Children.OfType<PartyMemberPromptDialog>())
+            prompt.IsActive = show;
+    }
+
+    static bool IsPrompt(IComponent x) => x
+        is PartyMemberPromptDialog
+        or YesNoMessageBox
+        or ItemQuantityDialog
+        or NumericPromptDialog
+        or TextPromptDialog;
 
     // The post-combat booty window. Must be awaited (the battle's combat-end flow blocks on
     // it before popping the combat scene — otherwise the scene teardown tears the window down

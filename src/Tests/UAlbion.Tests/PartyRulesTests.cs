@@ -239,6 +239,28 @@ public class PartyRulesTests
     }
 
     [GameDataFact]
+    public void TheQuestionBelongsToTheGameTest()
+    {
+        var game = NewGame("Drirr");
+        game.Exchange.Raise(Event.Parse("change PartyMember.Tom Health SetToMinimum", out _), null);
+        Assert.True(game.IsAskingForLeader);
+
+        game.Exchange.Raise(new PushSceneEvent(SceneId.MainMenu), null);
+        Assert.False(game.IsAskingForLeader);
+        game.Exchange.Raise(new PopSceneEvent(), null);
+        Assert.True(game.IsAskingForLeader); // Nothing was decided
+
+        game.Exchange.Raise(new NewGameEvent(Base.Map.TorontoBegin, 31, 76), null);
+        Assert.False(game.IsAskingForLeader);
+        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+
+        // The next question is asked again
+        game.Do("add_party_member PartyMember.Sira");
+        game.Do("change PartyMember.Tom Health SetToMinimum");
+        Assert.Equal((PartyMemberId)Base.PartyMember.Sira, game.Party.Leader.Id);
+    }
+
+    [GameDataFact]
     public void LookingIntoTheBackpackDoesNotChangeTheLeaderTest()
     {
         var game = NewGame("Drirr");

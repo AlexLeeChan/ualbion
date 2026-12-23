@@ -1078,6 +1078,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
 
         _isOver = false;
+        Raise(new SessionStartingEvent());
 
         _party?.Remove();
         _party = AttachChild(new Party(_game.Sheets, GetWriteableInventory, _game.CombatPositions));
