@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Sheets;
@@ -11,6 +13,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
+using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Magic;
@@ -81,13 +84,164 @@ public class EventCoverageTests
         foreach (var (type, count, example) in used)
         {
             var found = handlers[type].ToList();
-            var working = found.Where(HandlerScanner.DoesSomething).ToList();
+            var working = found.Where(x => HandlerScanner.DoesSomething(x, typeof(IQueryEvent<bool>).IsAssignableFrom(type))).ToList();
             _output.WriteLine($"{count,6} {type.Name,-32} {string.Join(", ", working.Select(x => $"{x.DeclaringType?.Name}.{x.Name}").Distinct())}");
             if (working.Count == 0 && !Exceptions.ContainsKey(type))
                 problems.Add($"{type.Name}: {(found.Count == 0 ? "no handler" : "the handler does nothing")}, used {count} times, e.g. \"{example.Event}\" in {example.Source}");
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    // These are handled by parts that the headless game doesn't have: tiles, people, camera, sound, pictures and the
+    // screens for chests, doors and services. For them only the first test applies.
+    const string NotRun = """
+        Ambient CameraJump CameraLock CameraMove CameraUnlock ChangeIcon ChangeNpcMovement Chest Door EndDialogue
+        FadeFromBlack FadeFromWhite FadeToBlack FadeToWhite FillScreen FillScreen0 GameUpdate LoadPalette NpcJump
+        NpcLock NpcMove NpcTurn NpcUnlock PartyJump PartyMove PartyOff PartyOn PartyTurn PlaceAction Play
+        PlayAnimation ShowMap ShowPic ShowPicture Song SoundEffect SoundFxOff Spinner StartAnim StopAnim Teleport Wipe
+        """;
+
+    /// <summary>Runs examples of every event in the data. An event that fails is only logged and skipped in the game.</summary>
+    [GameDataFact]
+    public void EveryUsedEventRunsTest()
+    {
+        const int examplesPerType = 4;
+        var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+        var used = EnumerateEvents(assets).GroupBy(x => x.Event.GetType()).OrderBy(x => x.Key.Name).ToList();
+        var problems = new List<string>();
+        var notRun = new List<string>();
+
+        foreach (var group in used)
+        {
+            if (Exceptions.ContainsKey(group.Key))
+                continue;
+
+            var examples = group.DistinctBy(x => x.Event.ToString()).ToList();
+            for (int i = 0; i < Math.Min(examples.Count, examplesPerType); i++)
+            {
+                var (source, e) = examples[i * examples.Count / Math.Min(examples.Count, examplesPerType)];
+                var game = new HeadlessGame();
+                var map = source.Type == AssetType.Map ? (MapId)source : Base.Map.TorontoBegin;
+                game.Do(new NewGameEvent(map, 20, 20));
+                game.Do("add_party_member PartyMember.Drirr");
+                game.Do("add_party_member PartyMember.Sira");
+                bool isHandled = game.Exchange.EnumerateRecipients(group.Key).Any(x => x.GetType().Assembly != GetType().Assembly);
+                if (!isHandled)
+                {
+                    notRun.Add(group.Key.Name);
+                    break;
+                }
+
+                try { RunSingle(game, source, e); }
+                catch (Exception ex) { problems.Add($"{e} in {source}: {ex.GetBaseException().Message}"); }
+            }
+        }
+
+        _output.WriteLine("Not run: " + string.Join(", ", notRun));
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+        Assert.Equal(
+            NotRun.Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Select(x => x + "Event").Order(StringComparer.Ordinal),
+            notRun.Order(StringComparer.Ordinal));
+    }
+
+    static void RunSingle(HeadlessGame game, AssetId source, IEvent e)
+    {
+        var texts = source.Type == AssetType.EventSet ? ((EventSetId)source).ToEventText() : game.Maps.Current.MapId.ToMapText();
+        var node = e is IBranchingEvent branching ? new BranchNode(0, branching) : new EventNode(0, e);
+        var chain = new TriggerChainEvent(new TestEventSet(texts, node), 0, new EventSource(game.Maps.Current.MapId, TriggerType.Normal, 20, 20));
+        var task = game.Exchange.RaiseA(chain, null);
+        switch (e) // These wait for something that isn't a click
+        {
+            case EncounterEvent: game.Exchange.Raise(new EndCombatEvent(CombatResult.Victory), null); break;
+            case StartDialogueEvent: game.Exchange.Raise(new EndDialogueEvent(), null); break;
+            case PromptPlayerNumericEvent: game.Exchange.Raise(new CloseWindowEvent(), null); break;
+        }
+
+        game.Finish(() => task.IsCompleted, e.ToString());
+    }
+
+    /// <summary>
+    /// The sets are asked in the order of the original: in a conversation the partner, otherwise the map and whoever
+    /// acts, then the other members of the party, then the common sets, and the default set only when nobody else reacted.
+    /// </summary>
+    [GameDataFact]
+    public void ActionsAskInTheRightOrderTest()
+    {
+        var game = new HeadlessGame();
+        var (map, zone, signal) = FindSignal(game.Assets);
+        game.Do(new NewGameEvent(map, 20, 20));
+        game.Do("add_party_member PartyMember.Drirr");
+        game.Do("add_party_member PartyMember.Sira");
+        foreach (var member in game.Party.StatusBarOrder)
+            member.SetPositionFunc(() => new System.Numerics.Vector3(zone.X, zone.Y, 0));
+
+        SheetId[] sheets = [Base.PartySheet.Tom, Base.PartySheet.Drirr, Base.PartySheet.Sira, Base.NpcSheet.Riko];
+        var sets = sheets
+            .Select(x => game.State.GetSheet(x).EventSetId)
+            .Concat([Base.EventSet.InventoryItems, Base.EventSet.SpellsUnused, Base.EventSet.FestivalTime])
+            .ToArray();
+        Assert.DoesNotContain(EventSetId.None, sets);
+        foreach (var id in sets)
+            AddReaction(game, id, signal);
+
+        var watcher = new ActionWatcher();
+        game.Exchange.Attach(watcher);
+        List<AssetId> Signal(ActionActor actor, PartyMemberId id)
+        {
+            watcher.Sets.Clear();
+            var action = new EventAction(ActionType.SignalTarget, 0, new AssetId(AssetType.Unknown, signal)) { Actor = actor, ActorId = id };
+            var task = game.Exchange.Resolve<IEventActionManager>().Perform(action);
+            game.Finish(() => task.IsCompleted, "signal");
+            return watcher.Sets;
+        }
+
+        var (tom, drirr, sira, riko, items, spells, common) = (sets[0], sets[1], sets[2], sets[3], sets[4], sets[5], sets[6]);
+        Assert.Equal([map, tom, drirr, sira, items, spells], Signal(ActionActor.None, PartyMemberId.None));
+        Assert.Equal([map, sira, tom, drirr, items, spells], Signal(ActionActor.PartyMember, Base.PartyMember.Sira));
+
+        Speak(game, Tom, game.State.GetSheet(Base.NpcSheet.Riko).Languages);
+        var talk = game.Exchange.RaiseA(new StartDialogueEvent((AssetId)(SheetId)Base.NpcSheet.Riko), null);
+        Assert.False(talk.IsCompleted);
+        Assert.Equal([riko, drirr, sira, items, spells], Signal(ActionActor.PartyMember, Tom));
+        game.Exchange.Raise(new EndDialogueEvent(), null);
+        game.Finish(() => talk.IsCompleted, "talking");
+
+        Assert.DoesNotContain(common, watcher.Sets);
+        game = new HeadlessGame(); // Here nobody but the default set reacts
+        game.Do(new NewGameEvent(Base.Map.TorontoBegin, 20, 20));
+        AddReaction(game, common, signal);
+        watcher = new ActionWatcher();
+        game.Exchange.Attach(watcher);
+        Assert.Equal([common], Signal(ActionActor.None, PartyMemberId.None));
+    }
+
+    static (MapId Map, MapEventZone Zone, int Signal) FindSignal(IAssetManager assets)
+    {
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map))
+        {
+            if (assets.LoadMap(id) is not BaseMapData map)
+                continue;
+
+            var zones = new List<MapEventZone>();
+            map.GetZonesOfType(zones, TriggerTypes.Action);
+            foreach (var zone in zones)
+                if (zone.Node?.Event is ActionEvent { ActionType: ActionType.SignalTarget } e)
+                    return (id, zone, e.Argument.Id);
+        }
+
+        throw new InvalidOperationException("No map waits for a signal");
+    }
+
+    // The set is changed in the cache of the asset system, a new game loads it again
+    static void AddReaction(HeadlessGame game, EventSetId id, int signal)
+    {
+        var set = game.Assets.LoadEventSet(id);
+        Assert.Same(set, game.Assets.LoadEventSet(id));
+        var e = new ActionEvent(ActionType.SignalTarget, 0, new AssetId(AssetType.Unknown, signal), 255);
+        set.Chains.Add((ushort)set.Events.Count);
+        set.Events.Add(new EventNode((ushort)set.Events.Count, e));
+        typeof(EventSet).GetMethod("BuildChainMapping", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(set, null);
     }
 
     [GameDataFact]
@@ -113,20 +267,26 @@ public class EventCoverageTests
         var handlers = HandlerScanner.FindHandlers(typeof(StubComponent).Assembly);
         Assert.False(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(SignalEvent)])));
         Assert.False(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(SpinnerEvent)])));
-        Assert.False(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(QueryScriptDebugModeEvent)])));
+        Assert.False(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(QueryScriptDebugModeEvent)]), true));
         Assert.True(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(WipeEvent)])));
+        Assert.False(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(PauseEvent)])));
+        Assert.True(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(StopAnimEvent)])));
         Assert.Empty(handlers[typeof(TrapEvent)]);
     }
 
     class StubComponent : Component
     {
         int _count;
+        void Describe(object o) => Info($"{o}");
+        void Count() => _count++;
         public StubComponent()
         {
             On<SignalEvent>(e => Info($"Not implemented: {e} {_count}"));
             OnAsync<SpinnerEvent>(_ => AlbionTask.CompletedTask);
             OnQuery<QueryScriptDebugModeEvent, bool>(_ => false);
             On<WipeEvent>(e => _count += e.Value);
+            On<PauseEvent>(e => Describe(e)); // Calling something else doesn't make it better
+            On<StopAnimEvent>(_ => Count());
         }
     }
 
@@ -169,11 +329,13 @@ public class EventCoverageTests
     {
         public HashSet<ActionType> Types { get; } = [];
         public List<string> Chains { get; } = [];
+        public List<AssetId> Sets { get; } = [];
         public ActionWatcher() => On<TriggerChainEvent>(e =>
         {
             if (e.Action == null)
                 return;
             Types.Add(e.Action.Type);
+            Sets.Add(e.EventSet.Id);
             Chains.Add($"{e.EventSet.Id} {e.EventSet.Events[e.EntryPoint].Event}");
         });
     }

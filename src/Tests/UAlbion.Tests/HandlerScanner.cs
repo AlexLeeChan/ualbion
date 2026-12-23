@@ -16,6 +16,9 @@ static class HandlerScanner
 {
     static readonly HashSet<string> SubscribeMethods = ["On", "OnAsync", "OnQuery", "OnQueryAsync", "OnDirectCall", "After", "AfterAsync"];
     static readonly HashSet<string> LogMethods = ["Verbose", "Info", "Warn", "Error", "Critical"];
+    static readonly HashSet<string> ReadMethods = ["Resolve", "TryResolve", "ReadVar"];
+    static readonly HashSet<string> ChangeMethods = ["Add", "AddRange", "set_Item", "Insert", "Remove", "RemoveAt", "RemoveAll", "Clear"];
+    static readonly HashSet<string> RaiseMethods = ["Raise", "RaiseA", "RaiseQuery", "RaiseQueryA", "Enqueue"];
     const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
     static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)
@@ -58,34 +61,72 @@ static class HandlerScanner
         return handlers.ToLookup(x => x.Event, x => x.Handler);
     }
 
-    public static bool DoesSomething(MethodBase handler)
-    {
-        // The code of async methods is somewhere else
-        if (handler.GetCustomAttribute<AsyncStateMachineAttribute>() is { } stateMachine)
-            handler = stateMachine.StateMachineType.GetMethod("MoveNext", All);
+    /// <summary>
+    /// Follows the calls inside of our own code until something has an effect: a field is changed, an event is raised,
+    /// or somebody else's code is called. It can't tell whether that is the right effect, or whether it is ever reached.
+    /// </summary>
+    public static bool DoesSomething(MethodBase handler, bool isQuery = false) => DoesSomething(handler, isQuery, []);
 
-        foreach (var (code, operand) in Read(handler))
+    static bool DoesSomething(MethodBase method, bool isQuery, HashSet<MethodBase> visited)
+    {
+        if (!visited.Add(method))
+            return false;
+
+        // The code of async methods is somewhere else
+        if (method.GetCustomAttribute<AsyncStateMachineAttribute>() is { } stateMachine)
+            method = stateMachine.StateMachineType.GetMethod("MoveNext", All);
+
+        foreach (var (code, operand) in Read(method))
         {
+            // Numbers in arrays, e.g. switches. Arrays of objects are made for every log message.
+            if (code.Name!.StartsWith("stelem.", StringComparison.Ordinal) && code != OpCodes.Stelem_Ref)
+                return true;
+
             switch (operand)
             {
-                case FieldInfo field when code.Name.StartsWith("st", StringComparison.Ordinal) && !field.Name.StartsWith('<'):
+                case FieldInfo field when code.Name.StartsWith("st", StringComparison.Ordinal) && IsOurField(field):
                     return true;
 
-                case MethodBase called:
-                    if (LogMethods.Contains(called.Name) && typeof(Component).IsAssignableFrom(called.DeclaringType))
-                        continue;
-
-                    if (called.DeclaringType?.Namespace is { } ns && (ns.StartsWith("System", StringComparison.Ordinal) && called.DeclaringType != typeof(Action)))
-                        continue;
-
-                    if (called.DeclaringType is { } type && (type.Name.StartsWith("AlbionTask", StringComparison.Ordinal)))
-                        continue;
-
+                case MethodBase called when HasEffect(called, isQuery, visited):
                     return true;
             }
         }
 
         return false;
+    }
+
+    // Not the ones that the compiler uses for lambdas and async methods
+    static bool IsOurField(FieldInfo field) =>
+        !field.Name.StartsWith('<') || field.Name.EndsWith("k__BackingField", StringComparison.Ordinal);
+
+    static bool HasEffect(MethodBase called, bool isQuery, HashSet<MethodBase> visited)
+    {
+        var type = called.DeclaringType;
+        if (type == typeof(Action))
+            return true;
+
+        // Making a new object, or reading something, has no effect of its own. For a query looking at the game is enough.
+        if (called.IsConstructor)
+            return false;
+
+        if (called.Name.StartsWith("get_", StringComparison.Ordinal))
+            return isQuery && type?.Assembly.GetName().Name!.StartsWith("UAlbion", StringComparison.Ordinal) == true && !typeof(IEvent).IsAssignableFrom(type);
+
+        if (type?.Namespace?.StartsWith("System.Collections", StringComparison.Ordinal) == true && ChangeMethods.Contains(called.Name))
+            return true;
+
+        if (type?.Namespace?.StartsWith("System", StringComparison.Ordinal) == true || type?.Name.StartsWith("AlbionTask", StringComparison.Ordinal) == true)
+            return false;
+
+        if (typeof(Component).IsAssignableFrom(type))
+        {
+            if (LogMethods.Contains(called.Name) || ReadMethods.Contains(called.Name))
+                return false;
+            if (RaiseMethods.Contains(called.Name))
+                return true;
+        }
+
+        return called.GetMethodBody() == null || DoesSomething(called, isQuery, visited);
     }
 
     static IEnumerable<(OpCode Code, object Operand)> Read(MethodBase method)
