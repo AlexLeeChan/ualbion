@@ -10,6 +10,7 @@ using SixLabors.ImageSharp.PixelFormats;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Core.Veldrid.Textures;
 using UAlbion.Formats;
 using UAlbion.Formats.Parsers;
@@ -87,7 +88,11 @@ public class Png32Loader : Component, IAssetLoader<IReadOnlyTexture<uint>>
                 images.Add(decoder.Decode<Rgba32>(options, stream));
             }
 
-            return Read(context.AssetId, images);
+            var texture = Read(context.AssetId, images);
+            int logicalScale = context.GetProperty(AssetProps.LogicalScale); // Upscaled replacement
+            if (logicalScale > 1)
+                TextureScale.Set(texture, logicalScale);
+            return texture;
         }
         finally { foreach (var image in images) image.Dispose(); }
     }

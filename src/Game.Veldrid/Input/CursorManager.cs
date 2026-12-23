@@ -170,7 +170,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
             _cursorSprite = sm.Borrow(key, 1, this);
         }
 
-        var size = gameWindow.UiToNormRelative(new Vector2(cursorTexture.Width, cursorTexture.Height));
+        var size = gameWindow.UiToNormRelative(new Vector2(cursorTexture.Width, cursorTexture.Height) / TextureScale.Get(cursorTexture)); // Logical size
 
         bool lockWasTaken = false;
         var instances = _cursorSprite.Lock(ref lockWasTaken);
@@ -237,13 +237,13 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
             instances[0] = new SpriteInfo(
                 SpriteFlags.TopLeft,
                 normPosition + new Vector3(normOffset, 0),
-                gameWindow.UiToNormRelative(subImage.Size), 
+                gameWindow.UiToNormRelative(subImage.Size / TextureScale.Get(texture)), // Logical size
                 subImage);
         }
         finally { _itemSprite.Unlock(lockWasTaken); }
 
         if (_itemAmountSprite != null)
-            _itemAmountSprite.Position = normPosition + new Vector3(gameWindow.UiToNormRelative(subImage.Size), 0);
+            _itemAmountSprite.Position = normPosition + new Vector3(gameWindow.UiToNormRelative(subImage.Size / TextureScale.Get(texture)), 0);
     }
 
     string GetAmountText()

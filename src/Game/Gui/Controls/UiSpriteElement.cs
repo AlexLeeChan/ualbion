@@ -95,7 +95,10 @@ public class UiSpriteElement : UiElement
         var instances = _sprite.Lock(ref lockWasTaken);
         try
         {
-            instances[0] = new SpriteInfo(SpriteFlags.TopLeft | _flags, position, size, _sprite.Key.Texture.Regions[_subId]);
+            // The "gradient pixels" effect (big inventory portrait) shades every texel as a box to dress up
+            // low-res art; on an upscaled texture it only draws a fine grid, so it is dropped there.
+            var flags = TextureScale.Get(_sprite.Key.Texture) > 1 ? _flags & ~SpriteFlags.GradientPixels : _flags;
+            instances[0] = new SpriteInfo(SpriteFlags.TopLeft | flags, position, size, _sprite.Key.Texture.Regions[_subId]);
         }
         finally { _sprite.Unlock(lockWasTaken); }
 
@@ -114,7 +117,7 @@ public class UiSpriteElement : UiElement
         else
         {
             var texture = Assets.LoadTexture(_id);
-            _size = texture?.Regions[0].Size ?? Vector2.One;
+            _size = texture == null ? Vector2.One : texture.Regions[0].Size / TextureScale.Get(texture); // Logical size
         }
     }
 
@@ -139,7 +142,7 @@ public class UiSpriteElement : UiElement
                 return;
             var key = new SpriteKey(texture, SpriteSampler.Point, order, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform);
             _sprite = sm.Borrow(key, 1, this);
-            _size = texture.Regions[0].Size;
+            _size = texture.Regions[0].Size / TextureScale.Get(texture); // Logical size
         }
     }
 }
