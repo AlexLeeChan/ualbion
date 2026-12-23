@@ -1,0 +1,347 @@
+using System;
+using System.IO;
+using System.Linq;
+using UAlbion.Api;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets.Sheets;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Game.Events;
+using UAlbion.Game.Magic;
+using UAlbion.Game.Scenes;
+using UAlbion.Game.State;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>Traps, leaders, defeat, darkness, items changed by events, and what is written to a saved game.</summary>
+[Collection(GameDataCollection.Name)]
+public class PartyRulesTests
+{
+    static HeadlessGame NewGame(params string[] members)
+    {
+        var game = new HeadlessGame();
+        game.Do(new NewGameEvent(Base.Map.TorontoBegin, 31, 76));
+        foreach (var member in members)
+            game.Do("add_party_member PartyMember." + member);
+        return game;
+    }
+
+    static ICharacterSheet Sheet(HeadlessGame game, string name) => game.State.GetSheet(Enum.Parse<Base.PartySheet>(name));
+    static PlayerConditions Conditions(HeadlessGame game, string name) => Sheet(game, name).Combat.Conditions;
+
+    static void SetLuck(HeadlessGame game, int value)
+    {
+        foreach (var member in game.Party.StatusBarOrder)
+        {
+            game.Do($"change_attribute PartyMember.{((AssetId)member.Id).ToString().Split('.')[1]} Luck SetToMinimum");
+            if (value > 0)
+            {
+                var luck = game.State.GetSheet(member.Id.ToSheet()).Attributes.Luck;
+                ((CharacterAttribute)luck).Max = (ushort)value;
+                ((CharacterAttribute)luck).Current = (ushort)value;
+            }
+        }
+        game.Do("change_attribute Target.Everyone Luck AddAmount 0"); // Work it out again
+    }
+
+    // ------------------------------------------------------------------ traps
+
+    [GameDataFact]
+    public void TrapHitsTheCharacterWithTheNumberTest()
+    {
+        var game = NewGame("Drirr", "Sira"); // Numbers 1, 3 and 4 in the first three places
+        SetLuck(game, 0);
+
+        game.Do("trap 1 7 Member 3 0");
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Tom"));
+        Assert.Equal(PlayerConditions.Poisoned, Conditions(game, "Drirr"));
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Sira")); // In the third place
+
+        int before = Sheet(game, "Sira").Combat.LifePoints.Current;
+        game.Do("trap 255 7 Member 4 6");
+        Assert.InRange(before - Sheet(game, "Sira").Combat.LifePoints.Current, 3, 6);
+
+        game.Do("trap 1 7 Member 2 0"); // Rainer isn't there
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Rainer"));
+    }
+
+    [GameDataFact]
+    public void TrapLooksAtGenderAndTargetTest()
+    {
+        var game = NewGame("Drirr", "Sira");
+        SetLuck(game, 0);
+
+        game.Do("trap 1 2 Party 0 0"); // Women only
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Tom"));
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Drirr"));
+        Assert.Equal(PlayerConditions.Poisoned, Conditions(game, "Sira"));
+
+        game.Do("trap 2 7 Leader 0 0");
+        Assert.Equal(PlayerConditions.Ill, Conditions(game, "Tom"));
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Drirr"));
+    }
+
+    [GameDataFact]
+    public void LuckyOnesEscapeTheTrapTest()
+    {
+        var game = NewGame();
+        SetLuck(game, 100);
+        game.Do("trap 1 7 Leader 0 1000");
+        Assert.Equal(PlayerConditions.None, Conditions(game, "Tom"));
+        Assert.Contains(game.Observer.Seen, x => x is ShowMessageEvent e && e.TextId == Base.SystemText.Misc_XWasLuckyAndEscapedTheTrap);
+    }
+
+    // ------------------------------------------------------------------ leader and defeat
+
+    [GameDataFact]
+    public void PlayerChoosesNewLeaderTest()
+    {
+        var game = NewGame("Drirr", "Sira", "Mellthas");
+        game.Do("change_status PartyMember.Drirr Insane SetToMaximum"); // Not fit to lead
+        game.Do("change PartyMember.Tom Health SetToMinimum");
+
+        var prompt = Assert.Single(game.Observer.Seen.OfType<PartyMemberPromptEvent>());
+        Assert.True(prompt.IsMandatory);
+        Assert.Equal([Base.PartyMember.Sira, Base.PartyMember.Mellthas], prompt.Members);
+        Assert.Equal((PartyMemberId)Base.PartyMember.Sira, game.Party.Leader.Id); // The test picks the first one
+        Assert.Equal(Base.PartySheet.Sira, game.State.Leader.Id);
+        Assert.False(game.Observer.IsGameOver);
+    }
+
+    [GameDataFact]
+    public void NoQuestionWhenSomeoneElseFallsTest()
+    {
+        var game = NewGame("Drirr");
+        game.Do("change PartyMember.Drirr Health SetToMinimum");
+        Assert.Empty(game.Observer.Seen.OfType<PartyMemberPromptEvent>());
+        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+    }
+
+    [GameDataFact]
+    public void GameIsOverWhenEveryoneIsDownTest()
+    {
+        var game = NewGame("Drirr");
+        game.Do("change Target.Everyone Health SetToMinimum");
+        Assert.True(game.Observer.IsGameOver);
+        Assert.False(game.State.Loaded);
+        Assert.Equal(0, Sheet(game, "Tom").Combat.LifePoints.Current); // Nobody gets up again
+
+        game.Do(new NewGameEvent(Base.Map.TorontoBegin, 31, 76));
+        Assert.True(game.State.Loaded);
+    }
+
+    [GameDataFact]
+    public void GameIsOverWhenTheTrapParalysesEveryoneTest()
+    {
+        var game = NewGame("Drirr");
+        SetLuck(game, 0);
+        game.Do("change_status Target.Everyone Paralysed SetToMaximum"); // On its own this isn't the end
+        Assert.False(game.Observer.IsGameOver);
+        game.Do("trap 4 7 Party 0 0");
+        Assert.True(game.Observer.IsGameOver);
+    }
+
+    [GameDataFact]
+    public void UnfitLeaderIsReplacedAfterTheFightTest()
+    {
+        var game = NewGame("Drirr");
+        game.Do("change_status PartyMember.Tom Insane SetToMaximum");
+        game.Do(new SetSceneEvent(SceneId.Inventory)); // Looking into the backpack changes nothing
+        game.Do(new SetSceneEvent(SceneId.World2D));
+        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+
+        game.Do(new SetSceneEvent(SceneId.Combat));
+        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+        game.Do(new SetSceneEvent(SceneId.World2D));
+        Assert.Equal((PartyMemberId)Base.PartyMember.Drirr, game.Party.Leader.Id);
+    }
+
+    [GameDataFact]
+    public void LeaderWhoLeavesIsReplacedTest()
+    {
+        var game = NewGame("Drirr", "Sira");
+        game.Do("set_party_leader PartyMember.Sira 0 0");
+        Assert.Equal((PartyMemberId)Base.PartyMember.Sira, game.Party.Leader.Id);
+
+        game.Do("remove_party_member PartyMember.Sira");
+        Assert.Equal((PartyMemberId)Base.PartyMember.Tom, game.Party.Leader.Id);
+        Assert.Equal(Base.PartySheet.Tom, game.State.Leader.Id);
+    }
+
+    // ------------------------------------------------------------------ light
+
+    [GameDataFact]
+    public void EventsChangeTheLightOfTheMapTest()
+    {
+        var game = NewGame();
+        game.Do(new LoadMapEvent(Base.Map.DeviceMakerDungeon2D));
+        int Light() => DungeonLighting.EffectiveLight(game.State, game.Party, game.Maps.Current.MapData, game.Assets);
+
+        Assert.Equal(MapLightingMode.AlwaysLight, game.State.MapLight);
+        Assert.Equal(100, Light());
+
+        game.Do("map_lighting NeedTorch 1");
+        Assert.Equal(MapLightingMode.AlwaysDark, game.State.MapLight);
+        Assert.Equal(0, Light());
+
+        game.Do("map_lighting Normal");
+        Assert.Equal(100, Light());
+
+        game.Do("map_lighting NeedTorch 1");
+        game.Do(new LoadMapEvent(Base.Map.TorontoBegin)); // It's only for this map
+        Assert.Equal(MapLightingMode.AlwaysLight, game.State.MapLight);
+    }
+
+    // ------------------------------------------------------------------ switches and items
+
+    [GameDataFact]
+    public void ClearQuestBitTest()
+    {
+        var game = NewGame();
+        game.Do("switch Set Switch.Switch236");
+        Assert.True(game.State.GetSwitch(Base.Switch.Switch236));
+        game.Do("clear_quest_bit Switch.Switch236");
+        Assert.False(game.State.GetSwitch(Base.Switch.Switch236));
+    }
+
+    [GameDataFact]
+    public void ChangeItemIsAllOrNothingTest()
+    {
+        var game = NewGame();
+        int Count() => game.Party.GetItemCount(Base.Item.Canister);
+        game.Do("change_item PartyMember.Tom Item.Canister SetToMinimum");
+        Assert.Equal(0, Count());
+
+        game.Do("change_item PartyMember.Tom Item.Canister AddAmount 3");
+        Assert.Equal(3, Count());
+
+        game.Do("change_item PartyMember.Tom Item.Canister SubtractAmount 4");
+        Assert.Equal(3, Count());
+
+        game.Do("change_item PartyMember.Tom Item.Canister SubtractAmount 2");
+        Assert.Equal(1, Count());
+    }
+
+    // ------------------------------------------------------------------ saved games
+
+    const int SaveSlot = 987;
+    static byte[] Save(HeadlessGame game)
+    {
+        var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot}");
+        try
+        {
+            game.Do($"save_game {SaveSlot} test");
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".words");
+        }
+    }
+
+    static SavedGame Load(HeadlessGame game, byte[] bytes)
+    {
+        using var reader = AlbionSerdes.CreateReader(new MemoryStream(bytes));
+        return SavedGame.Serdes(null, AssetMapping.Global, reader, game.Exchange.Resolve<ISpellManager>());
+    }
+
+    [GameDataFact]
+    public void SaveContainsWhatTheOriginalNeedsTest()
+    {
+        var game = NewGame("Drirr", "Sira");
+        game.Do("set_party_leader PartyMember.Drirr 0 0");
+        var bytes = Save(game);
+
+        // Positions as in the original, relative to the header that follows the name and two numbers
+        int header = 4 + "test".Length + 8;
+        int Read(int offset) => BitConverter.ToUInt16(bytes, header + offset);
+        Assert.Equal(300, Read(0xA)); // Map
+        Assert.Equal([2, 1, 3, 0, 0, 0], bytes.Skip(header + 0xA6).Take(6)); // Walking order
+        Assert.Equal(0, Read(0xC4)); // Light
+        Assert.Equal(4, Read(0xC6)); // Music
+        Assert.Equal(8 * 48, Read(0xC8)); // Tick of the day
+        Assert.Equal(2, Read(0x194)); // Leader. Without him the original doesn't show his portrait
+        Assert.Equal([1, 3, 4, 0, 0, 0], Enumerable.Range(0, 6).Select(x => Read(0x196 + 2 * x)));
+
+        Assert.Equal(2, Load(game, bytes).ActiveMember);
+    }
+
+    // The original takes the lengths of the files inside of a saved game from those it was delivered with
+    [GameDataFact]
+    public void FilesInTheSaveAreAsLongAsTheOriginalOnesTest()
+    {
+        var bytes = Save(NewGame());
+        var initial = Path.Combine(GameDataFactAttribute.BasePath, "ALBION", "CD", "XLDLIBS", "INITIAL");
+        var expected = Directory.GetFiles(initial, "*.XLD").Select(x => GetLengths(File.ReadAllBytes(x), 0)).Where(x => x.Length > 0).ToList();
+        Assert.NotEmpty(expected);
+
+        // Every file starts with its own header
+        var magic = "XLD0I"u8.ToArray();
+        var actual = Enumerable.Range(0, bytes.Length - magic.Length)
+            .Where(i => bytes.AsSpan(i, magic.Length).SequenceEqual(magic))
+            .Select(i => GetLengths(bytes, i))
+            .Where(x => x.Length > 0)
+            .ToList();
+
+        Assert.Equal(expected.Count, actual.Count);
+        foreach (var lengths in expected)
+            Assert.Contains(actual, x => x.SequenceEqual(lengths));
+    }
+
+    static int[] GetLengths(byte[] bytes, int offset)
+    {
+        int count = BitConverter.ToUInt16(bytes, offset + 6);
+        var lengths = Enumerable.Range(0, count).Select(i => BitConverter.ToInt32(bytes, offset + 8 + 4 * i)).ToList();
+        while (lengths.Count > 0 && lengths[^1] == 0) // It doesn't matter how many empty ones follow
+            lengths.RemoveAt(lengths.Count - 1);
+        return [.. lengths];
+    }
+
+    [GameDataFact]
+    public void LightSurvivesSavingTest()
+    {
+        var game = NewGame();
+        game.Do(new LoadMapEvent(Base.Map.DeviceMakerDungeon2D));
+        game.Do("map_lighting NeedTorch 1");
+        Assert.Equal(MapLightingMode.AlwaysDark, Load(game, Save(game)).Light);
+    }
+
+    [GameDataFact]
+    public void PositionOn3DMapsIsSavedForTheOriginalTest()
+    {
+        var game = NewGame();
+        game.Do(new LoadMapEvent(Base.Map.Jirinaar));
+        var view = Load(game, Save(game)).View3D;
+
+        // The test party always stands on (1, 1), the map has 70 rows of 512 cm
+        Assert.Equal(256u, view.X);
+        Assert.Equal(69 * 512u + 256, view.Z);
+        Assert.Equal(165, view.CameraHeight);
+        Assert.Equal(0xC0000000u >> 2, view.CameraAngle);
+    }
+
+    [GameDataFact]
+    public void GapsInThePartyAreClosedTest()
+    {
+        HeadlessGame.LoadAssets(); // Registers the types of the ids
+        var save = new SavedGame { ActiveMember = 5 };
+        save.ActiveMembers[0] = Base.PartyMember.Tom;
+        save.ActiveMembers[2] = Base.PartyMember.Sira;
+        save.ActiveMembers[4] = Base.PartyMember.Joe;
+        new byte[] { 1, 0, 3, 0, 5, 0 }.CopyTo(save.CombatPositions, 0);
+        save.TryAddActiveSpell(4, 1, 7, 50);
+
+        save.CloseGapsInParty();
+        Assert.Equal([Base.PartyMember.Tom, Base.PartyMember.Sira, Base.PartyMember.Joe, PartyMemberId.None, PartyMemberId.None, PartyMemberId.None], save.ActiveMembers);
+        Assert.Equal([1, 3, 5, 0, 0, 0], save.CombatPositions);
+        Assert.Equal(3, save.ActiveMember);
+        Assert.Equal(50, save.GetActiveSpellPct(2, 1));
+        Assert.Equal(0, save.GetActiveSpellPct(4, 1));
+    }
+}

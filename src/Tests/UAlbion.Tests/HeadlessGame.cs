@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using UAlbion.Api;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Core;
+using UAlbion.Core.Events;
+using UAlbion.Core.Visual;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Game;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Events;
+using UAlbion.Game.Gui;
+using UAlbion.Game.Gui.Text;
+using UAlbion.Game.Scenes;
+using UAlbion.Game.State;
+using UAlbion.Game.Tests;
+using UAlbion.Game.Text;
+
+namespace UAlbion.Tests;
+
+/// <summary>
+/// The rules of the game running on the original data, without window, sound and drawing. Texts are written down and
+/// closed at once, questions are answered with yes.
+/// </summary>
+sealed class HeadlessGame
+{
+    static bool _isInitialised;
+    public EventExchange Exchange { get; }
+    public GameState State { get; }
+    public TestObserver Observer { get; }
+    public TestMapManager Maps { get; }
+    public IParty Party => State.Party;
+    public IEnumerable<string> Members => Party.StatusBarOrder.Select(x => ((AssetId)x.Id).ToString().Split('.')[1]);
+
+    public static EventExchange LoadAssets()
+    {
+        if (!_isInitialised)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            AssetSystem.LoadEvents();
+            _isInitialised = true;
+        }
+
+        AssetMapping.Global.Clear();
+        return AssetSystem.SetupSimple(new FileSystem(GameDataFactAttribute.BasePath), AssetMapping.Global, "Albion");
+    }
+
+    public HeadlessGame()
+    {
+        Exchange = LoadAssets();
+        State = new GameState();
+        Observer = new TestObserver();
+        Maps = new TestMapManager();
+        Exchange
+            .Register<ICommonColors>(new CommonColors())
+            .Register<IBatchManager<SpriteKey, SpriteInfo>>(new BatchManager<SpriteKey, SpriteInfo>(static (key, f) => f.CreateSpriteBatch(key)))
+            .Attach(new MockGameFactory())
+            .Attach(new MockCursorManager())
+            .Attach(new GameWindow(720, 480, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height))
+            .Attach(new TestSceneManager())
+            .Attach(new TestClock())
+            .Attach(new RandomNumberGenerator())
+            .Attach(new EventChainManager())
+            .Attach(new EventActionManager())
+            .Attach(new Querier())
+            .Attach(new TextFormatter())
+            .Attach(new TextManager())
+            .Attach(new LayoutManager())
+            .Attach(new DialogManager())
+            .Attach(new ConversationManager())
+            .Attach(new UAlbion.Game.Magic.PartyMagicMenu())
+            .Attach(State)
+            .Attach(Maps)
+            .Attach(Observer);
+    }
+
+    public void Do(string text)
+    {
+        var e = Event.Parse(text, out var error) ?? throw new FormatException(error);
+        Do(e);
+    }
+
+    /// <summary>Raise an event and play on until everything it caused is over.</summary>
+    public void Do(IEvent e)
+    {
+        var task = Exchange.RaiseA(e, null);
+        Finish(() => task.IsCompleted, e.ToString());
+    }
+
+    public void Finish(Func<bool> isDone, string what)
+    {
+        for (int i = 0; !isDone(); i++)
+        {
+            if (i > 2000)
+                throw new TimeoutException($"\"{what}\" never ends. Last texts: {string.Join(" | ", Observer.Texts.TakeLast(3))}");
+
+            Exchange.Raise(new DismissMessageEvent(), null);
+            Exchange.Raise(new EngineUpdateEvent(1.0f), null); // Long texts have to be scrolled
+            Exchange.Raise(new LayoutEvent(), null);
+            Exchange.Raise(new RespondEvent(1), null);
+        }
+    }
+
+    public T Query<T>(IQueryEvent<T> e) => Exchange.RaiseQuery(e, null);
+    public IAssetManager Assets => Exchange.Resolve<IAssetManager>();
+}
+
+class TestObserver : Component
+{
+    public List<string> Texts { get; } = [];
+    public List<IEvent> Seen { get; } = [];
+    public bool IsGameOver { get; private set; }
+
+    public TestObserver()
+    {
+        On<TextEvent>(e => Texts.Add(e.ToString()));
+        On<DescriptionTextEvent>(e => Texts.Add(e.Source.ToString()));
+        On<GameOverEvent>(_ => IsGameOver = true);
+        On<NewGameEvent>(_ => IsGameOver = false);
+        On<EncounterEvent>(e => Seen.Add(e));
+        On<TeleportEvent>(e => Seen.Add(e));
+        On<ShowMessageEvent>(e => Seen.Add(e));
+        On<PartyMemberPromptEvent>(e => Seen.Add(e));
+        OnAsync<WallClockTimerEvent>(_ => AlbionTask.CompletedTask);
+    }
+}
+
+class TestClock : ServiceComponent<IClock>, IClock
+{
+    public float ElapsedTime => 0;
+    public bool IsRunning { get; private set; }
+    public TestClock()
+    {
+        On<StartClockEvent>(_ => IsRunning = true);
+        On<StopClockEvent>(_ => IsRunning = false);
+    }
+}
+
+class TestSceneManager : ServiceComponent<ISceneManager>, ISceneManager
+{
+    public IScene ActiveScene => null;
+    public SceneId ActiveSceneId { get; private set; } = SceneId.World2D;
+    public IScene GetScene(SceneId sceneId) => null;
+    public ICamera Camera => null;
+    public TestSceneManager() => On<SetSceneEvent>(e => ActiveSceneId = e.SceneId);
+}
+
+/// <summary>Provides the data of the current map and fires its chains, but doesn't build anything that can be seen.</summary>
+class TestMapManager : ServiceComponent<IMapManager>, IMapManager
+{
+    public IMap Current { get; private set; }
+    public TestMapManager()
+    {
+        OnAsync<LoadMapEvent>(async e =>
+        {
+            RemoveAllChildren();
+            Current = AttachChild(new TestMap(e.MapId, Resolve<IAssetManager>().LoadMap(e.MapId)));
+            foreach (var member in Resolve<IParty>()?.StatusBarOrder ?? [])
+                member.SetPositionFunc(() => Vector3.One);
+            await RaiseA(new MapInitEvent());
+        });
+        OnAsync<TeleportEvent>(async e =>
+        {
+            if (e.MapId != Current?.MapId)
+                await Exchange.RaiseA(new LoadMapEvent(e.MapId), null);
+        });
+        On<PartyChangedEvent>(_ =>
+        {
+            foreach (var member in TryResolve<IParty>()?.StatusBarOrder ?? [])
+                member.SetPositionFunc(() => Vector3.One);
+        });
+    }
+}
+
+class TestMap : Component, IMap
+{
+    public MapId MapId { get; }
+    public MapType MapType => MapData.MapType;
+    public Vector3 TileSize => Vector3.One;
+    public float BaseCameraHeight => 0;
+    public Direction PartyDirection => Direction.East;
+    public IMapData MapData { get; }
+
+    public TestMap(MapId id, IMapData data)
+    {
+        MapId = id;
+        MapData = data;
+        AttachChild(new ScriptManager());
+        OnAsync<MapInitEvent>(_ => Fire(TriggerType.MapInit));
+        OnAsync<HourElapsedEvent>(_ => Fire(TriggerType.EveryHour));
+    }
+
+    async AlbionTask Fire(TriggerType type)
+    {
+        var zones = new List<MapEventZone>();
+        ((BaseMapData)MapData).GetZonesOfType(zones, type.ToBitField());
+        foreach (var zone in zones)
+            if (zone.Node != null)
+                await RaiseA(new TriggerChainEvent(MapData, zone.Node.Id, new EventSource(MapId, type, zone.X, zone.Y)));
+    }
+}
