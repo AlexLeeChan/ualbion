@@ -195,7 +195,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
 
         var task = RaiseA(asyncEvent);
 #if DEBUG
-        _ = task.Named($"ECM.HandleAsyncEvent for C{context.Id} {context.EventSet.Id}:{context.Node.Id}: {context.Node.Event}");
+        _ = task.Named($"ECM.HandleAsyncEvent for C{context.Id} {context.EventSet.Id}:{context.Node?.Id}: {asyncEvent}");
 #endif
         await task;
 
@@ -208,7 +208,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         context.Status = EventContextStatus.Waiting;
         var task = RaiseQueryA(boolEvent);
 #if DEBUG
-        _ = task.Named($"ECM.HandleBoolEvent for C{context.Id} {context.EventSet.Id}:{context.Node.Id}: {context.Node.Event}");
+        _ = task.Named($"ECM.HandleBoolEvent for C{context.Id} {context.EventSet.Id}:{context.Node?.Id}: {boolEvent}");
 #endif
 
         var result = await task;

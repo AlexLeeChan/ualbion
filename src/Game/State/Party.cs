@@ -109,9 +109,13 @@ public class Party : ServiceComponent<IParty>, IParty
         if (_statusBarOrder.Any(x => x.Id == id))
             return false;
 
-        var player = new Player.PartyMember(id, _characterSheets[id.ToSheet()]);
-        if (_statusBarOrder.Count >= SavedGame.MaxPartySize) 
+        if (_statusBarOrder.Count >= SavedGame.MaxPartySize)
             return false;
+
+        if (!_characterSheets.TryGetValue(id.ToSheet(), out var sheet)) // One event in the original data names nobody
+            return false;
+
+        var player = new Player.PartyMember(id, sheet);
 
         int index = _statusBarOrder.Count;
         _statusBarOrder.Add(player);
