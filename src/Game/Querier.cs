@@ -189,7 +189,7 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         // 1 dungeon-lighting, 2 day/night. (fcn @0x3cdbb)
         OnQuery<QueryUnkBEvent, bool>(q =>
         {
-            int env = (int)(TryResolve<IMapManager>()?.Current?.MapData?.Flags ?? 0) & 3;
+            int env = (int)Resolve<IGameState>().MapLight;
             return FormatUtil.Compare(q.Operation, env, q.Argument);
         });
 

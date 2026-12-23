@@ -59,7 +59,7 @@ public static class DungeonLighting
 
     public static int EffectiveLight(IGameState state, IParty party, IMapData map, IAssetManager assets)
         => EffectiveLight(
-            map != null ? (int)map.Flags & 3 : 0,
+            state != null ? (int)state.MapLight : map != null ? (int)map.Flags & 3 : 0,
             state?.AmbientLightSpellPct ?? 0,
             PartyLightItemTotal(party, assets),
             state?.Leader?.Race == PlayerRace.Iskai);

@@ -122,6 +122,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<SetTimeEvent>(e => _game.ElapsedTime = e.Time - SavedGame.Epoch);
         On<EventVisitedEvent>(e => _game?.UseEvent(e.Visited));
         On<LoadMapEvent>(OnLoadMap);
+        On<MapLightingEvent>(OnMapLighting);
         On<SwitchEvent>(OnSwitch);
         On<ClearQuestBitEvent>(e => _game.SetSwitch(e.QuestId, false));
         On<TickerEvent>(OnTicker);
