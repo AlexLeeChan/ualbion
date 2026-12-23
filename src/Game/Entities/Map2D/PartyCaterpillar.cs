@@ -22,6 +22,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
     Vector2 _direction;
     bool _overloadNotified;
     int _trailOffset;
+    public Direction FacingDirection => _state.FacingDirection;
     int TrailLength => SavedGame.MaxPartySize * _settings.MaxTrailDistance; // Number of past positions to store
 
     public PartyCaterpillar(Vector2 initialPosition, Direction initialDirection, MovementSettings settings, LogicalMap2D logicalMap)

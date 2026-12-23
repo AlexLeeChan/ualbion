@@ -251,10 +251,7 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         var camera = TryResolve<UAlbion.Core.Visual.ICameraProvider>()?.Camera;
         if (camera == null)
             return 0;
-        var look = camera.LookDirection;
-        double angle = System.Math.Atan2(look.X, -look.Z);
-        int quadrant = (int)System.Math.Round(angle / (System.Math.PI / 2), System.MidpointRounding.AwayFromZero);
-        return (quadrant % 4 + 4) % 4;
+        return (int)Entities.Map3D.Facing.FromLookDirection(camera.LookDirection);
     }
 #pragma warning restore CA1506 // '.ctor' is coupled with '66' different types from '15' different namespaces. Rewrite or refactor the code to decrease its class coupling below '41'.
 

@@ -951,18 +951,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             // 2D maps put the tile Y in pos.Y; 3D maps use pos.Z (Y is the camera height).
             _game.PartyY = (ushort)(map?.MapType == UAlbion.Formats.Assets.Maps.MapType.ThreeD ? pos.Z : pos.Y);
 
-            // 3D facing wasn't being persisted (always saved the default), so reloading a dungeon
-            // restored the wrong direction. Derive it from the camera's quantised yaw (the
-            // grid-step model keeps it on a quadrant): N=0 E=90 S=180 W=270 → Direction 0..3.
-            if (map?.MapType == UAlbion.Formats.Assets.Maps.MapType.ThreeD)
-            {
-                var cam = TryResolve<UAlbion.Core.Visual.ICamera>();
-                if (cam != null)
-                {
-                    int q = ((int)MathF.Round(cam.Yaw / (MathF.PI / 2f)) % 4 + 4) % 4;
-                    _game.PartyDirection = (UAlbion.Formats.Direction)q;
-                }
-            }
+            if (map != null)
+                _game.PartyDirection = map.PartyDirection;
         }
 
         // var key = new AssetId(AssetType.SavedGame, id);

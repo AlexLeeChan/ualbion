@@ -6,6 +6,7 @@ using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -61,10 +62,8 @@ public class DungeonMap : GameComponent, IMap
         int dir = e.Unk1;
         if (dir == 4)
         {
-            // yaw 0 = N; quadrant = round(yaw / 90°). Pick one of the other three quadrants so
-            // the party always ends up facing somewhere new.
-            int current = ((int)MathF.Round(_camera.Yaw / (MathF.PI / 2f)) % 4 + 4) % 4;
-            dir = (current + 1 + Resolve<UAlbion.Game.IRandom>().Generate(3)) % 4;
+            // Pick one of the other three quadrants so the party always ends up facing somewhere new.
+            dir = ((int)PartyDirection + 1 + Resolve<UAlbion.Game.IRandom>().Generate(3)) % 4;
         }
         Raise(new UAlbion.Formats.ScriptEvents.PartyTurnEvent((UAlbion.Formats.Direction)(dir & 3)));
     }
@@ -134,6 +133,7 @@ public class DungeonMap : GameComponent, IMap
     public MapId MapId { get; }
     public MapType MapType => MapType.ThreeD;
     public IMapData MapData => _mapData;
+    public Direction PartyDirection => Facing.FromLookDirection(_camera.LookDirection);
     public Vector3 TileSize => _labyrinthData?.TileSize ?? Vector3.One * 512;
     public float BaseCameraHeight => (_labyrinthData?.CameraHeight ?? 0) != 0 ? _labyrinthData.CameraHeight * 8 : TileSize.Y / 2;
 

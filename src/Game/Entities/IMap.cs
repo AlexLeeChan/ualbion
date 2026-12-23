@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
@@ -13,4 +14,5 @@ public interface IMap : IComponent
     Vector3 TileSize { get; }
     float BaseCameraHeight { get; }
     IMapData MapData { get; }
+    Direction PartyDirection { get; } // Where the leader is looking
 }

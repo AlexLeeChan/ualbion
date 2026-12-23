@@ -211,19 +211,11 @@ public class Movement3D : Component
     void OnTurn(PartyTurnEvent e)
     {
         // Absolute facing request (save-restore / map-entry establishes PartyDirection). Snap the
-        // camera instantly so loading a dungeon doesn't spin the view. Keeps the N=0/E=90/S=180/
-        // W=270 yaw convention so saved facings and the renderer's world orientation are preserved.
+        // camera instantly so loading a dungeon doesn't spin the view.
         if (e.Direction == Direction.Unchanged)
             return;
 
-        _camera.Yaw = e.Direction switch
-        {
-            Direction.North => 0f,
-            Direction.East => (float)(Math.PI / 2.0),
-            Direction.South => MathF.PI,
-            Direction.West => (float)(3.0 * Math.PI / 2.0),
-            _ => 0f
-        };
+        _camera.Yaw = Facing.ToYaw(e.Direction);
         _pendingSnapDegrees = 0f;
     }
 
