@@ -1,5 +1,6 @@
 ﻿using UAlbion.Api;
 using UAlbion.Api.Eventing;
+using UAlbion.Config;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
@@ -22,6 +23,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         OnAsync<TextEvent>(OnBaseTextEvent);
         OnAsync<NpcTextEvent>(OnNpcTextEvent);
         OnAsync<PartyMemberTextEvent>(OnPartyMemberTextEvent);
+        OnAsync<ActiveMemberTextEvent>(OnActiveMemberTextEvent);
         On<DumpEventSetEvent>(OnDumpEventSet);
     }
 
@@ -74,6 +76,20 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         return OnBaseTextEvent(textEvent);
     }
 
+    AlbionTask OnActiveMemberTextEvent(ActiveMemberTextEvent e)
+        => OnBaseTextEvent(new TextEvent((ushort)e.TextId, TextLocation.PortraitLeft3, SheetId.None));
+
+    // Party members only speak while they are in the party and awake.
+    IPlayer GetSpeaker(TextEvent e)
+    {
+        var party = Resolve<IParty>();
+        var speaker = e.Location == TextLocation.PortraitLeft3
+            ? party.Leader
+            : party[new PartyMemberId(AssetType.PartyMember, e.Speaker.Id)];
+
+        return speaker != null && PlayerConditionMasks.CanAct(Resolve<IGameState>().GetSheet(speaker.Id.ToSheet())) ? speaker : null;
+    }
+
     async AlbionTask OnBaseTextEvent(TextEvent mapTextEvent)
     {
         // Check for custom handling in the current conversation context, if any
@@ -95,7 +111,16 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
             case TextLocation.PortraitLeft2:
             case TextLocation.PortraitLeft3:
                 {
-                    var portraitId = GetPortrait(mapTextEvent.Speaker);
+                    var speakerId = mapTextEvent.Speaker;
+                    if (mapTextEvent.Location == TextLocation.PortraitLeft3 || speakerId.Type == AssetType.PartySheet)
+                    {
+                        var speaker = GetSpeaker(mapTextEvent);
+                        if (speaker == null)
+                            return;
+                        speakerId = speaker.Id.ToSheet();
+                    }
+
+                    var portraitId = GetPortrait(speakerId);
                     var text = tf.Ink(Base.Ink.Yellow).Format(mapTextEvent.ToId(ContextTextSource));
                     await AttachChild(new TextDialog(text, portraitId)).Task;
                     return;

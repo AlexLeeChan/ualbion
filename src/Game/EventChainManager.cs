@@ -74,7 +74,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
     {
         // If the event chain is from a map, check if it's already been disabled in the game state
         var game = Resolve<IGameState>();
-        if (e.EventSet.Id.Type == AssetType.Map && game.IsChainDisabled(e.EventSet.Id, e.EventSet.GetChainForEvent(e.EntryPoint)))
+        if (!e.IgnoreDisabled && e.EventSet.Id.Type == AssetType.Map && game.IsChainDisabled(e.EventSet.Id, e.EventSet.GetChainForEvent(e.EntryPoint)))
         {
             return AlbionTask.CompletedTask;
         }

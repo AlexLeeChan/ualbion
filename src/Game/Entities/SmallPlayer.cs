@@ -12,17 +12,15 @@ public class SmallPlayer : Component
 {
     readonly PartyMemberId _id;
 
-    public SmallPlayer(PartyMemberId charId, Func<(Vector3, int)> positionFunc, Vector3 tileSize, IContainer sceneObjects)
+    public SmallPlayer(PartyMemberId charId, Func<(Vector3, int)> positionFunc, Vector3 tileSize)
     {
         _id = charId;
-        var sprite = new MapSprite(
+        var sprite = AttachChild(new MapSprite(
             charId.ToSmallGfx(),
             tileSize,
             DrawLayer.Character,
             0,
-            SpriteFlags.LeftAligned);
-
-        sceneObjects.Add(sprite);
+            SpriteFlags.LeftAligned));
 
         On<FastClockEvent>(_ =>
         {

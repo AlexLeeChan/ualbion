@@ -55,6 +55,7 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         On<StopAmbientLoopEvent>(e => StopAmbientLoop(e.Key));
         On<MoveAmbientLoopEvent>(MoveAmbientLoop);
         On<MuteEvent>(_ => StopAll());
+        On<SoundFxOffEvent>(_ => StopEffects());
         On<QuitEvent>(_ => _doneEvent.Set());
         On<SetMusicVolumeEvent>(e => SetMusicGain(e.Value / 127.0f));
         On<SetFxVolumeEvent>(e => SetFxGain(e.Value / 127.0f));
@@ -322,12 +323,11 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         _musicGenerator = null;
     }
 
-    void StopAll()
+    // Everything but the music
+    void StopEffects()
     {
         lock (_syncRoot)
         {
-            StopAmbient();
-            StopMusic();
             foreach (var sound in _activeSounds)
             {
                 sound.Source.Stop();
@@ -341,6 +341,17 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
                 source.Dispose();
             }
             _ambientLoops.Clear();
+            _ambientLoopBaseVolumes.Clear();
+        }
+    }
+
+    void StopAll()
+    {
+        lock (_syncRoot)
+        {
+            StopAmbient();
+            StopMusic();
+            StopEffects();
 
             foreach (var sample in _sampleCache.Values)
                 sample?.Dispose();

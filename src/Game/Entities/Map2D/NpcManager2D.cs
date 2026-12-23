@@ -9,6 +9,7 @@ using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game.Events;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Entities.Map2D;
@@ -34,6 +35,12 @@ class NpcManager2D : Component
         On<NpcMoveEvent>(DispatchNpcEvent);
         On<NpcTurnEvent>(DispatchNpcEvent);
         On<NpcUnlockEvent>(DispatchNpcEvent);
+        On<ReleaseNpcsEvent>(_ =>
+        {
+            for (int i = 0; i < _npcs.Length; i++)
+                if (_npcs[i] != null)
+                    DispatchNpcEvent(new NpcUnlockEvent((byte)i));
+        });
         // NPC morph events apply live via the NPC component AND are recorded in the
         // map-change collection so they replay when the map is re-entered (previously
         // they were lost on map change — scripts that morph NPCs only worked until

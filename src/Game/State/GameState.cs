@@ -120,6 +120,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<EventVisitedEvent>(e => _game?.UseEvent(e.Visited));
         On<LoadMapEvent>(OnLoadMap);
         On<SwitchEvent>(OnSwitch);
+        On<ClearQuestBitEvent>(e => _game.SetSwitch(e.QuestId, false));
         On<TickerEvent>(OnTicker);
         // word_known map event: mark a keyword discovered so it carries to other NPCs.
         On<WordKnownEvent>(e =>

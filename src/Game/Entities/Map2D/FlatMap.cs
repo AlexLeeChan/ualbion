@@ -1,5 +1,5 @@
 ﻿using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Numerics;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
@@ -9,6 +9,7 @@ using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
@@ -23,6 +24,8 @@ public class FlatMap : GameComponent, IMap
     readonly Container _sceneObjects;
     LogicalMap2D _logicalMap;
     PartyCaterpillar _partyMovement;
+    readonly List<IComponent> _players = [];
+    bool _partyHidden; // By a script. Lasts until the party is shown again or enters another map
 
     public MapId MapId { get; }
     public MapType MapType => _logicalMap.UseSmallSprites ? MapType.TwoDOutdoors : MapType.TwoD;
@@ -45,6 +48,9 @@ public class FlatMap : GameComponent, IMap
         OnAsync<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, true));
         OnAsync<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, true));
         On<PartyChangedEvent>(_ => RebuildPartyMembers());
+        After<SetPartyLeaderEvent>(_ => RebuildPartyMembers());
+        On<PartyOffEvent>(_ => ShowParty(false));
+        On<PartyOnEvent>(_ => ShowParty(true));
         On<TriggerMapTileEvent>(TileTriggered);
         // On<UnloadMapEvent>(_ => Unload());
     }
@@ -123,11 +129,20 @@ public class FlatMap : GameComponent, IMap
         base.Unsubscribed();
     }
 
+    void ShowParty(bool show)
+    {
+        _partyHidden = !show;
+        RebuildPartyMembers();
+    }
+
     void RebuildPartyMembers()
     {
-        var existing = Children.Where(x => x is SmallPlayer or LargePlayer).ToList();
-        foreach (var player in existing)
+        if (_logicalMap == null)
+            return;
+
+        foreach (var player in _players)
             player.Remove();
+        _players.Clear();
 
         var state = Resolve<IGameState>();
 
@@ -135,18 +150,26 @@ public class FlatMap : GameComponent, IMap
             return;
 
         int i = 0;
-        foreach (var player in state.Party.StatusBarOrder)
+        foreach (var player in state.Party.WalkOrder) // The leader goes first
         {
             var iCopy = i; // Make a copy to ensure each closure captures its own number.
             player.SetPositionFunc(() => _partyMovement.GetPositionHistory(iCopy).Item1);
             (Vector3, int) PositionFunc() => _partyMovement.GetPositionHistory(iCopy);
 
-            if (_logicalMap.UseSmallSprites)
-                _sceneObjects.Add(new SmallPlayer(player.Id, PositionFunc, TileSize, _sceneObjects));
-            else
-                _sceneObjects.Add(new LargePlayer(player.Id, PositionFunc, TileSize, _sceneObjects));
+            // The unconscious are carried along unseen
+            if ((state.GetSheet(player.Id.ToSheet())?.Combat.Conditions & PlayerConditions.Unconscious) != 0)
+                continue;
 
             i++;
+            if (_partyHidden)
+                continue;
+
+            IComponent sprite = _logicalMap.UseSmallSprites
+                ? new SmallPlayer(player.Id, PositionFunc, TileSize)
+                : new LargePlayer(player.Id, PositionFunc, TileSize);
+
+            _players.Add(sprite);
+            _sceneObjects.Add(sprite);
         }
     }
 
