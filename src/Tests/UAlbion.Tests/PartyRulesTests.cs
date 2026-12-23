@@ -14,6 +14,9 @@ using UAlbion.Core;
 using UAlbion.Game;
 using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
+using UAlbion.Game.Gui;
+using UAlbion.Game.Gui.Combat;
+using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Magic;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
@@ -219,6 +222,11 @@ public class PartyRulesTests
         var round = game.Exchange.RaiseA(new BeginCombatRoundEvent(), null);
         Assert.True(game.IsAskingForLeader);
         Assert.False(round.IsCompleted);
+
+        // The question isn't behind the tactical map
+        var windows = ConversationPlayer.Descendants((Component)game.Exchange.Resolve<IDialogManager>()).OfType<Dialog>().ToList();
+        Assert.Equal(2, windows.Count);
+        Assert.True(windows.Single(x => x is not CombatDialog).Depth > windows.OfType<CombatDialog>().Single().Depth);
 
         game.Exchange.Raise(new RespondEvent(1), null);
         Assert.True(round.IsCompleted);

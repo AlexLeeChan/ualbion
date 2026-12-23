@@ -18,7 +18,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
 {
     public record CombatDialogEvent(IReadOnlyBattle Battle) : EventRecord, IVerboseEvent;
 
-    int MaxLayer => Children.OfType<ModalDialog>().Select(x => (int?)x.Depth).Max() ?? 0;
+    int MaxLayer => Children.OfType<Dialog>().Select(x => (int?)x.Depth).Max() ?? 0;
 
     public T AddDialog<T>(Func<int, T> constructor) where T : ModalDialog
     {
