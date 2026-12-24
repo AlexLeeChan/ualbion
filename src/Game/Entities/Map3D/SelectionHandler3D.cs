@@ -151,18 +151,12 @@ public sealed class SelectionHandler3D : GameComponent
         var target = Pick();
         var (distance, isBlocked) = Measure(target);
         var tf = Resolve<ITextFormatter>();
-        IText text(TextId textId) => tf.Center().Format(textId);
-
-        var options = new List<ContextMenuOption>();
+        var menu = new MapMenu(tf);
+        var leader = TryResolve<IParty>()?.Leader;
         void add(TriggerTypes deed, Base.SystemText name, IEvent e)
         {
-            if ((target.Triggers & deed) == 0 || e == null)
-                return;
-
-            var obstacle = Reach3D.GetObstacle(deed, distance, isBlocked);
-            options.Add(obstacle is { } reason
-                ? new ContextMenuOption(tf.Center().Ink(Base.Ink.Gray).Format(name), new HoverTextEvent(tf.Format(reason)), ContextMenuGroup.Actions, true)
-                : new ContextMenuOption(text(name), e, ContextMenuGroup.Actions));
+            if ((target.Triggers & deed) != 0 && e != null)
+                menu.Add(name, e, ContextMenuGroup.Actions, Reach3D.GetObstacle(deed, distance, isBlocked) ?? MapMenu.GetObstacle(deed, leader));
         }
 
         add(TriggerTypes.TalkTo, Base.SystemText.MapPopup_TalkTo, target.Person is { HasEvent: false } person ? new TalkTo3DEvent(person.Number) : Deed(target, TriggerType.TalkTo));
@@ -171,43 +165,20 @@ public sealed class SelectionHandler3D : GameComponent
         add(TriggerTypes.UseItem, Base.SystemText.MapPopup_UseItem, Deed(target, TriggerType.UseItem)); // The map asks what should be used
         add(TriggerTypes.Take, Base.SystemText.MapPopup_Take, Deed(target, TriggerType.Take));
 
-        options.Add(new ContextMenuOption(text(Base.SystemText.MapPopup_Map), new ShowAutomapEvent(), ContextMenuGroup.Actions2));
-        AddRest(options, tf, text);
-        options.Add(new ContextMenuOption(text(Base.SystemText.MapPopup_MainMenu), new PushSceneEvent(SceneId.MainMenu), ContextMenuGroup.System));
+        menu.Add(Base.SystemText.MapPopup_Map, new ShowAutomapEvent(), ContextMenuGroup.Actions2);
+        menu.AddRest(Resolve<IMapManager>().Current);
+        menu.Add(Base.SystemText.MapPopup_MainMenu, new PushSceneEvent(SceneId.MainMenu), ContextMenuGroup.System);
 
         var window = Resolve<IGameWindow>();
         var normPosition = Resolve<ICameraProvider>().Camera.ProjectWorldToNorm(_origin + _direction);
-        var heading = text(target.Person != null ? Base.SystemText.MapPopup_Person : Base.SystemText.MapPopup_Environment);
-        Raise(new ContextMenuEvent(window.NormToUi(normPosition.X, normPosition.Y), heading, options));
+        var heading = tf.Center().Format(target.Person != null ? Base.SystemText.MapPopup_Person : Base.SystemText.MapPopup_Environment);
+        Raise(new ContextMenuEvent(window.NormToUi(normPosition.X, normPosition.Y), heading, menu.Options));
     }
 
     static IEvent Deed(Target target, TriggerType type) =>
         target.Person is { HasEvent: true } person
-            ? person.BuildEvent(type)
+            ? new TriggerPersonEvent(type, person.Number)
             : new TriggerMapTileEvent(type, target.X, target.Y);
-
-    // Rest availability by map RestMode (mapFlags & 0xC): one can wait in towns and camp in dungeons, but not in houses or in the spaceship
-    void AddRest(List<ContextMenuOption> options, ITextFormatter tf, Func<TextId, IText> text)
-    {
-        var map = Resolve<IMapManager>().Current?.MapData;
-        bool isSpaceship = map != null && (map.Flags & MapFlags.TorontoAutomap) != 0;
-        bool isWatched = _bodies.All.Any(x => x.IsWatching);
-        void add(Base.SystemText name, IEvent e) => options.Add(isWatched
-            ? new ContextMenuOption(tf.Center().Ink(Base.Ink.Gray).Format(name), new HoverTextEvent(tf.Format(Base.SystemText.MapPopup_ItsTooDangerousHere)), ContextMenuGroup.Actions2, true)
-            : new ContextMenuOption(text(name), e, ContextMenuGroup.Actions2));
-
-        switch (map?.RestMode ?? RestMode.NoResting)
-        {
-            case RestMode.Wait:
-                add(Base.SystemText.MapPopup_Wait, new PartyWaitEvent());
-                break;
-            case RestMode.RestEightHours:
-            case RestMode.RestUntilDawn:
-                if (!isSpaceship)
-                    add(Base.SystemText.MapPopup_Rest, new RestEvent(0)); // 0 = auto duration
-                break;
-        }
-    }
 
     /// <summary>What happens when the party talks to somebody who has no event of his own</summary>
     public static IEvent BuildNpcInteraction(NpcState npc, IAssetManager assets = null)

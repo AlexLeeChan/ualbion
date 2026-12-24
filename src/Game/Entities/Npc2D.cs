@@ -1,11 +1,12 @@
 ﻿using System;
-using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
-using UAlbion.Core;
 using UAlbion.Core.Visual;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Ids;
@@ -13,41 +14,63 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Entities.Map2D;
 using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Controls;
-using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
-using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Entities;
 
-public class Npc2D : Component
+/// <summary>
+/// Somebody or something that moves on a 2D map: people, monsters, animals, things (the 2D half of NPCS.C).
+/// <list type="bullet">
+/// <item>Everybody takes one step for every 75 seconds of the game and needs all of them for it. A quarter turn takes as long.</item>
+/// <item>Those with a daily plan are where it says, and nothing stops them.</item>
+/// <item>Those who stroll go in one of eight directions for 1 to 7 steps, or until they are stuck, then in another one.</item>
+/// <item>Those who hunt come straight at the party as soon as it is near enough. Outdoors that means 10 squares, in houses and
+/// towns they always know where it is. When they are stuck they try the one side, then the other one, then they go back. Without
+/// seeing the party they stroll once they have been woken up.</item>
+/// </list>
+/// All of them but those with a plan walk around things like the party does, see <see cref="Walk2D"/>. <see cref="NpcManager2D"/>
+/// calls them one after the other. What scripts let people do comes on top of it.
+/// </summary>
+public class Npc2D : GameComponent
 {
     static readonly Vector2 LargeTileOffset = new(1, 1);
+    static readonly Vector2 LargeSize = new(2, 3);
+    static readonly Vector2 SmallSize = new(1, 2);
+    const float SecondsPerPicture = 1.0f / GameTime.PicturesPerSecond;
+    const int DetourLength = 16; // In steps
+    const int RetreatLength = 32;
+    const int SightOutdoors = 10; // In squares
+
+    enum ChaseState : byte { Waiting, Hunting, Strolling, AroundRight, AroundLeft, Backwards } // The numbers are in saved games
+
     readonly Func<(int, int), (int, int)> _getDesiredDirectionDelegate = x => x;
-    readonly Action<int, int> _onTileEnteredDelegate;
     readonly NpcState _state;
     readonly MapNpc _mapData;
     readonly MapSprite _sprite;
     readonly byte _npcNumber;
     readonly bool _isLarge;
+    readonly Func<int, int, SitMode> _getPosture;
     bool _isLocked;
     bool _scriptedMovePending; // #90: a scripted NpcMove is in flight; suppress movement-type AI until done
+    bool _isFighting;
 
     MovementSettings _moveSettings;
-    // int _frameCount;
+    IGround2D _ground;
     int _targetX;
     int _targetY;
 
     internal byte Number => _npcNumber;
+    internal NpcState State => _state;
     public override string ToString() => $"Npc {_npcNumber} @ ({_state.X},{_state.Y}) {_state.Id} {_sprite.Id}";
 
-    public Npc2D(Container sceneObjects, NpcState state, MapNpc definition, byte npcNumber, bool isLarge, Vector3 tileSize, Func<int, int, SitMode> getSitMode = null)
+    public Npc2D(Container sceneObjects, NpcState state, MapNpc definition, byte npcNumber, bool isLarge, Vector3 tileSize, Func<int, int, SitMode> getPosture = null)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _mapData = definition ?? throw new ArgumentNullException(nameof(definition));
         _npcNumber = npcNumber;
         _isLarge = isLarge;
-        _getSitMode = getSitMode ?? GetSitModeDelegate;
+        _getPosture = getPosture ?? ((_, _) => SitMode.None);
+        (_targetX, _targetY) = (_state.X, _state.Y);
 
         _sprite = new MapSprite(
             _state.SpriteOrGroup,
@@ -59,24 +82,18 @@ public class Npc2D : Component
             SelectionCallback = () => this
         };
 
+        ArgumentNullException.ThrowIfNull(sceneObjects);
         sceneObjects.Add(_sprite);
 
-        _onTileEnteredDelegate = (x, y) => Raise(new NpcEnteredTileEvent(_npcNumber, x, y));
-
-        On<FastClockEvent>(_ => Update());
-        OnDirectCall<ShowMapMenuEvent>(OnRightClick);
         OnDirectCall<NpcJumpEvent>(OnJump);
         OnDirectCall<NpcMoveEvent>(OnMove);
         OnDirectCall<NpcTurnEvent>(OnTurn);
-        OnDirectCall<ChangeNpcMovementEvent>(OnChangeMovement);
+        OnDirectCall<ChangeNpcMovementEvent>(e => _state.MovementType = e.Mode);
         OnDirectCall<ChangeNpcSpriteEvent>(OnChangeIcon);
         OnDirectCall<NpcLockEvent>(_ => _isLocked = true);
         OnDirectCall<NpcUnlockEvent>(_ => _isLocked = false);
-    }
-
-    void OnChangeMovement(ChangeNpcMovementEvent e)
-    {
-        _state.MovementType = e.Mode;
+        OnAsync<TalkTo2DEvent>(e => e.NpcNum == _npcNumber ? Talk() : AlbionTask.CompletedTask);
+        OnAsync<TriggerPersonEvent>(e => e.NpcNum == _npcNumber ? e.Run(Exchange, BuildEvent(e.Type)) : AlbionTask.CompletedTask);
     }
 
     void OnChangeIcon(ChangeNpcSpriteEvent e)
@@ -85,88 +102,24 @@ public class Npc2D : Component
         _sprite.Id = e.SpriteOrGroup;
     }
 
-    void Update()
+    bool HasPath => _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2;
+    bool IsLedByScript => _isLocked || _scriptedMovePending;
+    bool IsHidden => _state is { X: 0, Y: 0 }; // On its plan somebody can be somewhere else
+    internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId;
+    /// <summary>Can anything be done with him by hand, or is he like a picture?</summary>
+    internal bool IsMonster => _state.Type is NpcType.Monster;
+    internal bool IsPerson => _state.Type is NpcType.Party or NpcType.Npc;
+    /// <summary>A monster or the like that sees the party. It is no use to lie down then</summary>
+    internal bool IsWatching { get; private set; }
+    /// <summary>He has only just come to this square, so he has already done what he does there</summary>
+    internal bool IsOnNewSquare { get; private set; }
+
+    /// <summary>Does the picture of this person touch the square? The feet are on the lowest row</summary>
+    internal bool Covers(int x, int y)
     {
-        // TODO: Fix this hacky solution to the issue where
-        // a component gets removed from the exchange, but it
-        // was already in the dispatch list for an event in progress.
-        if (Exchange == null) 
-            return;
-
-        // #90: a scripted NpcMove (OnMove) sets a relative target the NPC should walk to (e.g.
-        // Christine approaching the party in the Toronto intro). The per-tick movement-type AI -
-        // especially MovementStationary, which re-targets the NPC to its OWN tile every tick - would
-        // clobber that target before Movement2D acts on it, so the NPC never moved unless the script
-        // happened to NpcLock first. Suppress the AI while a scripted move is outstanding.
-        if (_scriptedMovePending && _state.X == _targetX && _state.Y == _targetY)
-            _scriptedMovePending = false;
-
-        if (!_isLocked && !_scriptedMovePending)
-        {
-            switch (_state.MovementType)
-            {
-                case NpcMovement.Waypoints:
-                case NpcMovement.Waypoints2:
-                    MovementFollowWaypoints();
-                    break;
-                case NpcMovement.RandomWander:
-                    MovementRandom();
-                    break;
-                case NpcMovement.ChaseParty:
-                    MovementChaseParty();
-                    break;
-                default:
-                    MovementStationary();
-                    break;
-            }
-        }
-
-        if (Movement2D.Update(_state,
-                _moveSettings,
-                _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2 && !_scriptedMovePending ? null : Resolve<ICollisionManager>(), // Nothing stops those who have a plan
-                (_targetX - _state.X, _targetY - _state.Y),
-                _getDesiredDirectionDelegate,
-                _onTileEnteredDelegate))
-        {
-            SyncSprite();
-        }
-    }
-
-    void SyncSprite()
-    {
-        var pos = new Vector2(
-            _state.PixelX / _moveSettings.TileWidth,
-            _state.PixelY / _moveSettings.TileHeight);
-
-        if (_isLarge)
-            pos += LargeTileOffset;
-
-        _sprite.TilePosition = new Vector3(pos.X, pos.Y, _moveSettings.GetDepth(pos.Y));
-        _sprite.Frame = _moveSettings.GetSpriteFrame(_state, _getSitMode);
-    }
-
-    readonly Func<int, int, SitMode> _getSitMode; // Provided by NpcManager2D (map tile sit flags)
-    static readonly Func<int, int, SitMode> GetSitModeDelegate = (_, _) => SitMode.None; // fallback when no map context
-    void OnTurn(NpcTurnEvent e)
-    {
-        _state.NpcMoveState.Direction = e.Direction;
-        SyncSprite();
-    }
-
-    void OnMove(NpcMoveEvent e)
-    {
-        SetTarget(_state.X + e.X, _state.Y + e.Y);
-        _scriptedMovePending = true; // #90: hold off the movement-type AI until this move completes
-    }
-
-    void OnJump(NpcJumpEvent e)
-    {
-        _state.X = (ushort)(e.X ?? _state.X);
-        _state.Y = (ushort)(e.Y ?? _state.Y);
-        _state.PixelX = _state.X * _moveSettings.TileWidth;
-        _state.PixelY = _state.Y * _moveSettings.TileHeight;
-        SetTarget(_state.X, _state.Y);
-        SyncSprite();
+        var position = new Vector2(_state.PixelX / _moveSettings.TileWidth, _state.PixelY / _moveSettings.TileHeight);
+        var size = _isLarge ? LargeSize : SmallSize;
+        return !IsHidden && x >= position.X && x < position.X + size.X && y <= position.Y && y > position.Y - size.Y;
     }
 
     protected override void Subscribed()
@@ -177,76 +130,147 @@ public class Npc2D : Component
             TicksPerTile = (int)MathF.Round(ReadVar(V.Game.Time.FastTicksPerSecond) * GameTime.SecondsPerStep / ReadVar(GameTime.Speed(_isLarge ? MapType.TwoD : MapType.TwoDOutdoors))) // One square per step, whatever they are doing
         };
 
+        // Older saved games of ours don't say where somebody is going
+        bool isNear(int x, int y) => Math.Abs(x - _state.X) <= 1 && Math.Abs(y - _state.Y) <= 1;
+        if (!isNear(_state.OldX, _state.OldY) || !isNear(_state.MoveToX, _state.MoveToY))
+            StandStill();
+
+        UpdatePosture();
         SyncSprite();
     }
 
-    bool CanTalk => 
-        _state.Id.Type is AssetType.NpcSheet or AssetType.MapTextIndex 
-        || _state.EventIndex != EventNode.UnusedEventId;
+    void StandStill() => (_state.OldX, _state.OldY, _state.MoveToX, _state.MoveToY) = (_state.X, _state.Y, _state.X, _state.Y);
 
-    void OnRightClick(ShowMapMenuEvent e)
+    /// <summary>Where to go in the next 75 seconds</summary>
+    /// <param name="stepOfDay">0 at midnight</param>
+    /// <param name="peace">So many steps are left in which monsters leave the party alone</param>
+    internal void BeginStep(int stepOfDay, int peace)
     {
-        if (!CanTalk)
+        IsWatching = false;
+        if (IsLedByScript)
             return;
 
-        var window = Resolve<IGameWindow>();
-        var camera = Resolve<ICameraProvider>().Camera;
-        var tf = Resolve<ITextFormatter>();
-
-        var normPosition = camera.ProjectWorldToNorm(_sprite.Position);
-        var uiPosition = window.NormToUi(normPosition.X, normPosition.Y);
-
-        // TODO: NPC type check.
-        IText S(TextId textId) => tf.NoWrap().Center().Format(textId);
-        var heading = S(Base.SystemText.MapPopup_Person);
-
-        var options = new List<ContextMenuOption>();
-        if (_state.Type == NpcType.Npc)
+        if (HasPath)
         {
-            var talkEvent = BuildInteractionEvent();
-            if (talkEvent != null)
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_TalkTo),
-                    talkEvent,
-                    ContextMenuGroup.Actions));
-            }
+            FollowPath(stepOfDay);
+            return;
         }
 
-        options.Add(new ContextMenuOption(
-            S(Base.SystemText.MapPopup_MainMenu),
-            new PushSceneEvent(SceneId.MainMenu),
-            ContextMenuGroup.System
-        ));
-
-        Raise(new ContextMenuEvent(uiPosition, heading, options));
-        e.Propagating = false;
+        (_state.X, _state.Y) = (_state.MoveToX, _state.MoveToY);
+        StandStill();
+        switch (_state.MovementType)
+        {
+            case NpcMovement.RandomWander: Stroll(); break;
+            case NpcMovement.ChaseParty: Hunt(peace); break;
+            default: UpdatePosture(); break;
+        }
     }
 
-    internal IEvent BuildInteractionEvent()
+    /// <param name="progress">How much of the 75 seconds is over, from 0 to 1</param>
+    internal void Move(float progress)
     {
-        if (_state.EventIndex != EventNode.UnusedEventId)
-            return new TriggerChainEvent(
-                _state.EventSet,
-                _state.EventIndex,
-                new EventSource(_state.Id, TriggerType.TalkTo));
-
-        if (_state.Id.Type == AssetType.NpcSheet)
-            return new StartDialogueEvent(_state.Id);
-
-        if (_state.Id.Type == AssetType.MapTextIndex)
-            return new TextEvent((ushort)_state.Id.Id, TextLocation.NoPortrait, SheetId.None);
-
-        // Party-companion NPC (Drirr, Sira, …): its id IS the recruitment EventSet — talking
-        // runs it from entry 0 (`action StartDialogue` → the join/leave flow).
-        if (_state.Id.Type == AssetType.EventSet)
+        if (IsLedByScript)
         {
-            var set = Resolve<UAlbion.Formats.IAssetManager>().LoadEventSet((EventSetId)_state.Id);
-            if (set != null && set.Events.Count > 0)
-                return new TriggerChainEvent(set, 0, new EventSource(_state.Id, TriggerType.TalkTo));
+            FollowScript();
+            return;
         }
 
-        return null;
+        var old = new Vector2(_state.PixelX, _state.PixelY);
+        if (_state is { OldX: 0, OldY: 0 } or { MoveToX: 0, MoveToY: 0 })
+        {
+            (_state.PixelX, _state.PixelY) = (0, 0);
+        }
+        else
+        {
+            _state.PixelX = _moveSettings.TileWidth * (_state.OldX + (_state.MoveToX - _state.OldX) * progress);
+            _state.PixelY = _moveSettings.TileHeight * (_state.OldY + (_state.MoveToY - _state.OldY) * progress);
+        }
+
+        // Whoever goes to the west or north counts for the next square from the start, the others when they arrive
+        _state.X = (ushort)(_state.PixelX / _moveSettings.TileWidth);
+        _state.Y = (ushort)(_state.PixelY / _moveSettings.TileHeight);
+        bool hasMoved = old != new Vector2(_state.PixelX, _state.PixelY);
+        if (hasMoved || (_mapData.Flags & MapNpcFlags.Unk5) != 0)
+            _state.MovementTick++;
+
+        SyncSprite();
+    }
+
+    void FollowScript()
+    {
+        // #90: a scripted NpcMove (OnMove) sets a relative target the NPC should walk to (e.g.
+        // Christine approaching the party in the Toronto intro).
+        if (_scriptedMovePending && _state.X == _targetX && _state.Y == _targetY)
+            _scriptedMovePending = false;
+
+        if (Movement2D.Update(_state, _moveSettings, null, (_targetX - _state.X, _targetY - _state.Y), _getDesiredDirectionDelegate, null))
+            SyncSprite();
+
+        StandStillAfterScript();
+    }
+
+    void StandStillAfterScript()
+    {
+        (_state.OldX, _state.OldY) = (_state.X, _state.Y);
+        if (!_state.HasTarget)
+            (_state.MoveToX, _state.MoveToY) = (_state.X, _state.Y);
+        UpdatePosture();
+    }
+
+    // Whoever stands or passes by looks like the square wants it. Hunters and strollers know themselves whether they sit
+    void UpdatePosture()
+    {
+        if (_state.MovementType is NpcMovement.ChaseParty or NpcMovement.RandomWander && !IsLedByScript)
+            return;
+
+        _state.Posture = _isLarge ? _getPosture(_state.MoveToX, _state.MoveToY) : SitMode.None;
+    }
+
+    void SyncSprite()
+    {
+        _sprite.IsActive = !IsHidden;
+        var pos = new Vector2(
+            _state.PixelX / _moveSettings.TileWidth,
+            _state.PixelY / _moveSettings.TileHeight);
+
+        // The right half of a chair or a bench counts as its place too, but nobody sits across two of them
+        if (_state.Posture is SitMode.NorthRight or SitMode.SouthRight)
+            pos.X -= 1;
+
+        if (_isLarge)
+            pos += LargeTileOffset;
+
+        _sprite.TilePosition = new Vector3(pos.X, pos.Y, _moveSettings.GetDepth(pos.Y));
+        _sprite.Frame = _moveSettings.GetSpriteFrame(_state);
+    }
+
+    void OnTurn(NpcTurnEvent e)
+    {
+        _state.NpcMoveState.Direction = e.Direction;
+        SyncSprite();
+    }
+
+    void OnMove(NpcMoveEvent e)
+    {
+        if (!IsLedByScript) // He may be on his way somewhere
+            _state.HasTarget = false;
+
+        SetTarget(_state.X + e.X, _state.Y + e.Y);
+        _scriptedMovePending = true; // #90: hold off the movement-type AI until this move completes
+    }
+
+    void OnJump(NpcJumpEvent e)
+    {
+        _state.X = (ushort)(e.X ?? _state.X);
+        _state.Y = (ushort)(e.Y ?? _state.Y);
+        _state.PixelX = _state.X * _moveSettings.TileWidth;
+        _state.PixelY = _state.Y * _moveSettings.TileHeight;
+        _state.HasTarget = false;
+        (_state.X2, _state.Y2) = (NpcMoveState.None, NpcMoveState.None);
+        SetTarget(_state.X, _state.Y);
+        StandStill();
+        UpdatePosture();
+        SyncSprite();
     }
 
     void SetTarget(int x, int y)
@@ -259,131 +283,254 @@ public class Npc2D : Component
         _targetY = y;
     }
 
-    void MovementStationary() => SetTarget(_state.X, _state.Y);
-
-    void MovementFollowWaypoints()
+    void FollowPath(int stepOfDay)
     {
-        var game = Resolve<IGameState>();
-        var waypointIndex = game.MTicksToday + 1; // During a step everybody goes from this entry to the next one (Do_path_NPC_2D)
-        if (waypointIndex >= _mapData.Waypoints.Length)
-            waypointIndex = 0;
-
-        var waypoint = _mapData.Waypoints[waypointIndex];
-        SetTarget(waypoint.X, waypoint.Y);
-
-        // if too far, teleport
-        int dx = _targetX - _state.X;
-        int dy = _targetY - _state.Y;
-        int d2 = dx * dx + dy * dy;
-        if (d2 > 4)
+        if (_mapData.Waypoints is not { Length: > 1 } path) // An event has given a plan to somebody who has none
         {
-            GameTrace.Log.TeleportNpc(_npcNumber, _targetX, _targetY);
-            _state.X = (ushort)_targetX;
-            _state.Y = (ushort)_targetY;
+            StandStill();
+            return;
         }
-    }
 
-    bool _inContactCombat;
-    bool _contactTriggered;
-
-    async AlbionTask Fight()
-    {
-        bool isBeaten = await MonsterEncounter.Begin(Exchange, this, (MonsterGroupId)_state.Id, _state.Id);
-        _inContactCombat = false;
-        if (isBeaten)
-            Raise(new NpcOffEvent(_npcNumber));
-        else
-            // Fled/retreated with the chaser still adjacent: without re-arming, the very
-            // next tick re-raises the encounter — an inescapable combat loop. Latch the
-            // contact trigger; it resets once the party breaks contact (MovementChaseParty),
-            // so the chaser must genuinely catch the party again.
-            _contactTriggered = true;
-    }
-
-    void MovementChaseParty()
-    {
-        var party = Resolve<IParty>();
-        var pos = party.Leader.GetPosition();
-
-        // Contact triggers (same or adjacent tile): a chasing MONSTER group starts combat
-        // (victory removes it via npc_off); a chasing HUMAN NPC starts their dialogue —
-        // that's how scripted fetch sequences work (e.g. Anne Dorbeck collecting Tom on
-        // the Toronto in the intro). The dialogue chain is expected to change the NPC's
-        // movement/state; the trigger re-arms once the party moves away. Checked BEFORE
-        // the at-target early-out so a path-blocked chaser still reacts when the party
-        // walks up to them.
-        int cdx = System.Math.Abs((int)pos.X - _state.X);
-        int cdy = System.Math.Abs((int)pos.Y - _state.Y);
-        bool inContact = System.Math.Max(cdx, cdy) <= 1;
-
-        if (!inContact)
-            _contactTriggered = false;
-        else if (!_inContactCombat && !_contactTriggered)
+        int index = stepOfDay;
+        if (_state.MovementType == NpcMovement.Waypoints2) // Doesn't depend on the time of day
         {
-            if (_state.Id.Type == AssetType.MonsterGroup)
+            index = _state.WaypointIndex;
+            _state.WaypointIndex = (ushort)((index + 1) % path.Length);
+        }
+
+        // Outside of the map means that he is somewhere else, like 0, 0
+        NpcWaypoint at(int i) => path[i % path.Length] is var p && p.X < _ground.Width && p.Y < _ground.Height ? p : default;
+        _ground ??= Resolve<IGround2D>();
+        var (from, to) = (at(index), at(index + 1));
+        (_state.OldX, _state.OldY, _state.MoveToX, _state.MoveToY) = (from.X, from.Y, to.X, to.Y);
+        if (from is { X: 0, Y: 0 } || to is { X: 0, Y: 0 })
+            return;
+
+        var direction = Walk2D.DirectionOf(to.X - from.X, to.Y - from.Y);
+        if (direction != Direction.Unchanged)
+            _state.FacingDirection = direction;
+
+        if (_isLarge && _getPosture(from.X, from.Y) != _getPosture(to.X, to.Y)) // Sits down or gets up at once
+            (_state.OldX, _state.OldY) = (to.X, to.Y);
+
+        UpdatePosture();
+    }
+
+    void Stroll()
+    {
+        if (_state.StrollLength == 0 || !TakeStep(VectorOf(_state.Angle)))
+        {
+            // Any of the eight directions. The original prefers some turns to others, how much was not measured
+            _state.Angle = (ushort)Resolve<IRandom>().Generate(8);
+            _state.StrollLength = (ushort)(1 + Resolve<IRandom>().Generate(7));
+            TakeStep(VectorOf(_state.Angle));
+        }
+
+        _state.StrollLength--;
+    }
+
+    static (int, int) VectorOf(int eighth) => (eighth % 8) switch
+    {
+        0 => (0, -1), 1 => (1, -1), 2 => (1, 0), 3 => (1, 1), 4 => (0, 1), 5 => (-1, 1), 6 => (-1, 0), _ => (-1, -1)
+    };
+
+    bool TakeStep((int X, int Y) wish)
+    {
+        var step = Walk2D.Try(Resolve<IGround2D>(), _state, wish.X, wish.Y);
+        (_state.OldX, _state.OldY) = (_state.X, _state.Y);
+        (_state.MoveToX, _state.MoveToY) = ((ushort)(_state.X + step.Dx), (ushort)(_state.Y + step.Dy));
+        return step.IsPossible;
+    }
+
+    void Hunt(int peace)
+    {
+        var state = (ChaseState)_state.Unk29;
+        if (PartySquare is not { } party || IsInScript || !CanSee(party))
+        {
+            if (state == ChaseState.Waiting)
+                return;
+
+            if (state != ChaseState.Strolling)
             {
-                _inContactCombat = true;
+                _state.Unk29 = (byte)ChaseState.Strolling;
+                _state.StrollLength = 0;
+            }
+
+            if (peace == 0)
+                Stroll();
+            return;
+        }
+
+        IsWatching = _state.Type is NpcType.Monster or NpcType.Prop;
+        if (state is ChaseState.Waiting or ChaseState.Strolling)
+            state = ChaseState.Hunting;
+
+        if (peace == 0)
+        {
+            bool isDetour = state != ChaseState.Hunting;
+            if (isDetour && _state.StrollLength == 0)
+                (state, isDetour) = (ChaseState.Hunting, false);
+
+            var (dx, dy) = (party.X - _state.X, party.Y - _state.Y);
+            var wish = state switch
+            {
+                ChaseState.AroundRight => (-dy, dx),
+                ChaseState.AroundLeft => (dy, -dx),
+                ChaseState.Backwards => (-dx, -dy),
+                _ => (dx, dy)
+            };
+
+            if (TakeStep(wish))
+            {
+                // The original forgets the way around as soon as somebody has moved at all, so he goes to and fro in a corner
+                if (ReadVar(V.User.Gameplay.OriginalFaults))
+                    state = ChaseState.Hunting;
+                else if (isDetour)
+                    _state.StrollLength--;
+            }
+            else
+            {
+                (state, _state.StrollLength) = state switch
+                {
+                    ChaseState.Hunting => (ChaseState.AroundRight, (ushort)DetourLength),
+                    ChaseState.AroundRight => (ChaseState.AroundLeft, (ushort)DetourLength),
+                    ChaseState.AroundLeft => (ChaseState.Backwards, (ushort)RetreatLength),
+                    _ when ReadVar(V.User.Gameplay.OriginalFaults) => (state, _state.StrollLength),
+                    _ => (ChaseState.Hunting, (ushort)0)
+                };
+            }
+        }
+
+        _state.Unk29 = (byte)state;
+    }
+
+    (int X, int Y)? PartySquare => TryResolve<IMapManager>()?.Current?.PartyPosition;
+    bool IsInScript => TryResolve<IEventManager>()?.Contexts.Any(x => x.EventSet is ScriptEventSet) == true;
+
+    bool CanSee((int X, int Y) party)
+    {
+        bool isLimited = TryResolve<IMapManager>()?.Current?.MapData?.RestMode is RestMode.RestEightHours or RestMode.RestUntilDawn; // Neither a town nor a house
+        return !isLimited || (int)DistanceTo(new Vector2(party.X, party.Y)) <= SightOutdoors;
+    }
+
+    float DistanceTo(Vector2 party) => Vector2.Distance(party, new Vector2(_state.PixelX / _moveSettings.TileWidth, _state.PixelY / _moveSettings.TileHeight));
+
+    /// <summary>What happens when he gets near the party or comes to another square</summary>
+    internal void React(int peace)
+    {
+        IsOnNewSquare = false;
+        if (IsMonster && !_isFighting && peace == 0 && !IsHidden && !IsInScript && TryResolve<IParty>()?.Leader?.GetPosition() is { } position)
+        {
+            // Two squares with large figures, one with small ones
+            if (DistanceTo(new Vector2(position.X, position.Y)) < (_isLarge ? 2 : 1) + 1.0f / 16)
+            {
                 _ = Fight();
                 return;
             }
-
-            // Any non-monster chaser: fire the same interaction a TalkTo click would
-            // (dialogue, event chain, or map-text popup) — scripted fetch NPCs and
-            // chase-talk guards alike.
-            var talk = BuildInteractionEvent();
-            if (talk != null)
-            {
-                _contactTriggered = true;
-                Raise(talk);
-                return;
-            }
         }
 
-        // Only retarget on tile arrival — same rationale as MovementRandom: re-aiming on
-        // every FastClock tick stalls the sprite step before it completes.
-        if (_state.X != _targetX || _state.Y != _targetY)
+        if (_state.X == _state.X2 && _state.Y == _state.Y2)
             return;
 
-        // Detection range, RE 5D (fcn.00041fbb): on 2D dungeon/wilderness maps a chaser
-        // loses the party beyond round(sqrt(dx²+dy²)) > 10 tiles — 10 EUCLIDEAN; on
-        // city/interior maps (RestMode 0/3) detection is unlimited. Scripted human
-        // chasers (intro fetch sequences etc) always pursue.
-        int dx = (int)pos.X - _state.X;
-        int dy = (int)pos.Y - _state.Y;
-        if (_state.Id.Type == AssetType.MonsterGroup)
-        {
-            var restMode = TryResolve<IMapManager>()?.Current?.MapData?.RestMode;
-            bool limited = restMode is UAlbion.Formats.Assets.Maps.RestMode.RestEightHours
-                                    or UAlbion.Formats.Assets.Maps.RestMode.RestUntilDawn;
-            if (limited && Math.Round(Math.Sqrt(dx * dx + dy * dy)) > 10)
-            {
-                // Lost the party — stop where we are (the original drops to wander).
-                SetTarget(_state.X, _state.Y);
-                return;
-            }
-        }
+        IsOnNewSquare = true;
+        (_state.X2, _state.Y2) = (_state.X, _state.Y);
+        if (IsHidden)
+            return;
 
-        SetTarget((int)pos.X, (int)pos.Y);
+        if ((_mapData.Flags & MapNpcFlags.MoveA2) != 0)
+            Raise(new NpcEnteredTileEvent(_npcNumber, _state.X, _state.Y));
+
+        if (PartySquare == (_state.X, _state.Y) && BuildEvent(TriggerType.Normal) is { } e)
+            Raise(e);
     }
 
-    void MovementRandom()
+    async AlbionTask Fight()
     {
-        // Only pick a new direction once the NPC actually finishes traversing to its
-        // current target tile. Without this gate the NPC re-rolls on every FastClock tick
-        // and oscillates in place — the new random direction overwrites the in-flight one
-        // before the sprite can complete the step.
-        if (_state.X != _targetX || _state.Y != _targetY)
-            return;
-
-        var (x,y) = Resolve<IRandom>().Generate(4) switch
+        _isFighting = true;
+        await WithFrozenClock(this, static async x =>
         {
-            0 => (-1, 0),
-            1 => (0, 1),
-            2 => (1, 0),
-            _ => (0, -1),
-        };
+            await x.FaceParty();
+            await x.RaiseA(new ShowMessageEvent(Base.SystemText.Misc_Attack));
+        });
 
-        SetTarget(x + _state.X, y + _state.Y);
+        // Some of them have the mark of people with a single sentence as well, so their number was taken for that of a text
+        var group = new MonsterGroupId(AssetType.MonsterGroup, _state.Id.Id);
+        bool isBeaten = await MonsterEncounter.Begin(Exchange, this, group, _state.Id);
+        _isFighting = false;
+        if (isBeaten)
+            Raise(new NpcOffEvent(_npcNumber));
+        else // Whoever has fled has a head start before all of them
+            Raise(new MonstersPauseEvent());
     }
 
+    /// <summary>He and the leader of the party turn to each other, a quarter with each picture</summary>
+    async AlbionTask FaceParty()
+    {
+        for (int i = 0; i < 4; i++) // Half a turn takes two
+        {
+            if (TryResolve<IMapManager>()?.Current is not { } map)
+                return;
+
+            var party = map.PartyPosition;
+            var partyDirection = TurnTowards(map.PartyDirection, _state.X - party.X, _state.Y - party.Y);
+            var direction = _state.Posture == SitMode.None ? TurnTowards(_state.FacingDirection, party.X - _state.X, party.Y - _state.Y) : _state.FacingDirection;
+            if (partyDirection == map.PartyDirection && direction == _state.FacingDirection)
+                return;
+
+            _state.FacingDirection = direction;
+            SyncSprite();
+            if (partyDirection != map.PartyDirection)
+                Raise(new PartyTurnEvent(partyDirection));
+
+            await RaiseA(new WallClockTimerEvent(SecondsPerPicture));
+        }
+    }
+
+    /// <summary>The next quarter turn of somebody who looks for somebody else, <paramref name="dx"/> and <paramref name="dy"/> squares away</summary>
+    public static Direction TurnTowards(Direction now, int dx, int dy)
+    {
+        var goal = Math.Abs(dx) > Math.Abs(dy)
+            ? dx > 0 ? Direction.East : Direction.West
+            : dy > 0 ? Direction.South : Direction.North;
+
+        if (Math.Abs((int)goal - (int)now) != 2)
+            return goal;
+
+        return goal is Direction.North or Direction.South
+            ? dx > 0 ? Direction.East : Direction.West
+            : dy > 0 ? Direction.South : Direction.North;
+    }
+
+    /// <summary>His own event, if he has one for this deed</summary>
+    internal TriggerChainEvent BuildEvent(TriggerType type) =>
+        HasEvent && (_state.Triggers & type.ToBitField()) != 0
+            ? new TriggerChainEvent(_state.EventSet, _state.EventIndex, new EventSource(_state.Id, type))
+            : null;
+
+    /// <summary>What happens when the party speaks to him, or null</summary>
+    internal IEvent BuildInteractionEvent() =>
+        HasEvent
+            ? new TriggerChainEvent(_state.EventSet, _state.EventIndex, new EventSource(_state.Id, TriggerType.TalkTo))
+            : Map3D.SelectionHandler3D.BuildNpcInteraction(_state, Assets);
+
+    AlbionTask Talk() => WithFrozenClock(this, static async x =>
+    {
+        if (x.HasEvent)
+        {
+            await x.RaiseA(x.BuildInteractionEvent());
+            return;
+        }
+
+        if (x._state.Posture is SitMode.Sleep or SitMode.Sleep2)
+        {
+            x.Raise(new DescriptionTextEvent(x.Resolve<Text.ITextFormatter>().Format(Base.SystemText.MapPopup_ThisPersonIsAsleep)));
+            return;
+        }
+
+        if (x.BuildInteractionEvent() is not { } talk)
+            return;
+
+        await x.FaceParty();
+        await x.RaiseA(talk);
+    });
 }

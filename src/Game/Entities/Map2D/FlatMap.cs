@@ -24,6 +24,7 @@ public class FlatMap : GameComponent, IMap
     readonly Container _sceneObjects;
     LogicalMap2D _logicalMap;
     PartyCaterpillar _partyMovement;
+    NpcManager2D _people;
     readonly List<IComponent> _players = [];
     bool _partyHidden; // By a script. Lasts until the party is shown again or enters another map
 
@@ -33,6 +34,7 @@ public class FlatMap : GameComponent, IMap
     public Direction PartyDirection => _partyMovement?.FacingDirection ?? Direction.North;
     public (int X, int Y) PartyPosition => _partyMovement?.Position ?? (0, 0);
     public IMapData MapData => _mapData;
+    public bool IsPartyWatched => _people?.IsPartyWatched == true;
     public float BaseCameraHeight => 0.0f;
     public override string ToString() => $"FlatMap: {MapId} ({MapId.Id})";
 
@@ -66,25 +68,18 @@ public class FlatMap : GameComponent, IMap
         _logicalMap = AttachChild(new LogicalMap2D(Assets, _mapData, state.TemporaryMapChanges, state.PermanentMapChanges) { TileSize = tileSize });
 
         AttachChild(new ScriptManager());
-        AttachChild(new Collider2D(
-            // MAP-02: off-map tiles must read as Solid. Index(x,y)=y*Width+x is unclamped, so a
-            // negative/overflowing X wrapped to a valid index on an adjacent row (the party could
-            // walk off the west/east edge). Reject out-of-bounds before indexing. The squares count from 1:
-            // row and column 0 are empty, and whoever walks there gets around the exits on the border.
-            (x, y) => (x < 1 || y < 1 || x >= _logicalMap.Width || y >= _logicalMap.Height)
-                ? UAlbion.Formats.Assets.Maps.Passability.Solid
-                : _logicalMap.GetPassability(_logicalMap.Index(x, y)),
-            !_logicalMap.UseSmallSprites));
+        var tileset = Assets.LoadTileGraphics(_logicalMap.TileData.Id.ToTilesetGfx());
+        var ground = AttachChild(new Ground2D(_logicalMap, tileset, (x, y, except) => _people?.IsSomebodyAt(x, y, except) == true));
+        AttachChild(new Collider2D(ground));
 
         // The renderable and selector are children of the Scene, so we don't render the map when the player is in the main menu / inventory screen / combat
-        var tileset = Assets.LoadTileGraphics(_logicalMap.TileData.Id.ToTilesetGfx());
         var renderable = new MapRenderable2D(
             _logicalMap,
             tileset,
             gameFactory,
             tileSize);
 
-        var selector = new SelectionHandler2D(_logicalMap, renderable);
+        var selector = new SelectionHandler2D(_logicalMap, renderable, () => _people);
         selector.HighlightIndexChanged += (_, x) => renderable.SetHighlightIndex(x);
 
         _sceneObjects.Add(renderable);
@@ -107,10 +102,10 @@ public class FlatMap : GameComponent, IMap
             };
 
         var initialPos = new Vector2(_logicalMap.Width / 2.0f, _logicalMap.Height / 2.0f);
-        _partyMovement = AttachChild(new PartyCaterpillar(initialPos, Direction.East, movementSettings, _logicalMap));
+        _partyMovement = AttachChild(new PartyCaterpillar(initialPos, Direction.East, movementSettings));
         Raise(new CameraJumpEvent((int)initialPos.X, (int)initialPos.Y));
 
-        AttachChild(new NpcManager2D(_logicalMap, _sceneObjects));
+        _people = AttachChild(new NpcManager2D(_logicalMap, _sceneObjects));
         RebuildPartyMembers();
     }
 
@@ -186,7 +181,7 @@ public class FlatMap : GameComponent, IMap
 
         await FireEventChains(TriggerType.EveryStep, false);
         if (IsSubscribed && _partyMovement != null && Resolve<IEventManager>().Contexts.Count == 0) // Otherwise the party has left
-            await TriggerSquare(PartyPosition.X, PartyPosition.Y);
+            await TriggerSquares(PartyPosition.X, PartyPosition.Y);
     }
 
     async AlbionTask FireEventChains(TriggerType type, bool log)
@@ -239,10 +234,25 @@ public class FlatMap : GameComponent, IMap
         Raise(new TriggerChainEvent(_logicalMap.EventSet, zone.EventIndex, source));
     }
 
-    AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e) => TriggerSquare(e.X, e.Y);
+    AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e) => TriggerSquares(e.X, e.Y);
+
+    /// <summary>What happens where the party stands. Large figures stand on two squares</summary>
+    async AlbionTask TriggerSquares(int x, int y)
+    {
+        await TriggerSquare(x, y);
+        if (_logicalMap.UseSmallSprites || !IsSubscribed || PartyPosition != (x, y) || !IsLeaderAwake())
+            return;
+
+        await TriggerSquare(x + 1, y);
+    }
+
+    bool IsLeaderAwake() => PlayerConditionMasks.CanAct(TryResolve<IParty>()?.Leader?.Effective);
 
     AlbionTask TriggerSquare(int x, int y)
     {
+        if (_people?.GetEventAt(x, y, TriggerType.Normal) is { } somebody) // People come before the square
+            return RaiseA(somebody);
+
         var zone = _logicalMap.GetOffsetZone(x, y);
         if (zone?.Node == null)
             return AlbionTask.CompletedTask;
@@ -263,15 +273,10 @@ public class FlatMap : GameComponent, IMap
         AssetId? usedItem = null;
         if (e.Type == TriggerType.UseItem)
         {
-            var prompt = ItemPromptEvent.ForThingsOf(
-                Resolve<IParty>().Leader.Effective.Inventory,
-                new StringId((TextId)Base.SystemText.MapPopup_UseWhichItem));
-
-            int choice = await RaiseQueryA(prompt);
-            if (choice < 0)
+            if (await TriggerPersonEvent.AskForItem(Exchange) is not { } item)
                 return;
 
-            usedItem = prompt.Options[choice].Slot.Item;
+            usedItem = item;
         }
 
         var source = new EventSource(_mapData.Id, e.Type, zone.X, zone.Y);

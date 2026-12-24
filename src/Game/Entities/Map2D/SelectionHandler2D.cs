@@ -17,11 +17,14 @@ using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Entities.Map2D;
 
-public sealed class SelectionHandler2D : GameComponent
+sealed class SelectionHandler2D : GameComponent
 {
     static readonly Vector3 Normal = Vector3.UnitZ;
     readonly LogicalMap2D _map;
     readonly MapRenderable2D _renderable;
+    readonly Func<NpcManager2D> _getPeople; // They come later
+    NpcManager2D People => _getPeople?.Invoke();
+    bool _isHeld; // The right button
     readonly MapTileHit _mapTileHit = new();
     readonly DebugMapTileHit _debugMapTileHit = new();
     Func<object, string> _formatChain;
@@ -34,10 +37,10 @@ public sealed class SelectionHandler2D : GameComponent
     int _stuckTicks;
     int _lastTileX = int.MinValue, _lastTileY = int.MinValue;
 
-    public SelectionHandler2D(LogicalMap2D map, MapRenderable2D renderable)
+    public SelectionHandler2D(LogicalMap2D map, MapRenderable2D renderable, Func<NpcManager2D> getPeople)
     {
         On<WorldCoordinateSelectEvent>(OnSelect);
-        On<ShowMapMenuEvent>(_ => ShowMapMenu());
+        On<ShowMapMenuEvent>(e => ShowMapMenu(e.X ?? _lastHighlightIndex % _map.Width, e.Y ?? _lastHighlightIndex / _map.Width));
         On<CursorModeEvent>(e => _cursorMode = e.Mode);
         On<UiLeftClickEvent>(OnLeftClick); // #5: click-to-walk (A* path to the clicked tile)
         On<UAlbion.Game.Events.PartyGotoEvent>(e => StartGoto(e.X, e.Y)); // harness: walk like a click
@@ -49,11 +52,13 @@ public sealed class SelectionHandler2D : GameComponent
         On<UiRightClickEvent>(e =>
         {
             e.Propagating = false;
+            _isHeld = true;
             Raise(new PushMouseModeEvent(MouseMode.RightButtonHeld));
         });
 
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _renderable = renderable;
+        _getPeople = getPeople;
     }
 
     // #5: left-clicking the 2D map steps the party one tile toward the clicked tile (the original's
@@ -232,6 +237,7 @@ public sealed class SelectionHandler2D : GameComponent
         Vector3 intersectionPoint = e.Origin + t * e.Direction;
         int x = (int)(intersectionPoint.X / _renderable.TileSize.X);
         int y = (int)(intersectionPoint.Y / _renderable.TileSize.Y);
+        (x, y) = KeepInReach(x, y);
 
         _mapTileHit.Tile = new Vector2(x, y);
         e.Selections.Add(new Selection(e.Origin, e.Direction, t, _mapTileHit));
@@ -265,147 +271,67 @@ public sealed class SelectionHandler2D : GameComponent
         }
     }
 
-    void ShowMapMenu()
+    /// <summary>The menu of the square that is marked, or of the person who can be seen there</summary>
+    void ShowMapMenu(int x, int y)
     {
-        int x = _lastHighlightIndex % _map.Width;
-        int y = _lastHighlightIndex / _map.Width;
-        var window = Resolve<IGameWindow>();
-        var camera = Resolve<ICameraProvider>().Camera;
-        var tf = Resolve<ITextFormatter>();
-
-        IText S(TextId textId) => tf.Center().Format(textId);
-        var worldPosition = new Vector2(x, y) * _map.TileSize;
-        var normPosition = camera.ProjectWorldToNorm(new Vector3(worldPosition, 0.0f));
-        var uiPosition = window.NormToUi(normPosition.X, normPosition.Y);
-        var heading = S(Base.SystemText.MapPopup_Environment);
-        var options = new List<ContextMenuOption>();
+        _isHeld = false;
+        var game = Resolve<IGameState>();
+        var person = People?.FindPerson(x, y);
+        if (person is { HasEvent: false, IsPerson: false }) // Nobody to talk to
+            person = null;
 
         var zone = _map.GetOffsetZone(x, y);
+        if (zone?.Node == null || game.IsChainDisabled(_map.Id, zone.Chain))
+            zone = null;
 
-        // #36: reach limits (RE'd from MAIN.EXE fcn.0001f70a). The original gates each verb by the
-        // rounded Euclidean distance from the party to the clicked tile: touch (Manipulate/Take/
-        // UseItem) 2 tiles, TalkTo 3, Examine 4. Beyond that the verb wasn't actionable. Configurable
-        // via Game.UI.ContextMenuReachLimit (off = interact with any visible tile, the old behaviour).
-        bool reachLimit = ReadVar(V.Game.Ui.ContextMenuReachLimit);
-        double reachDist = 0;
-        if (reachLimit)
+        // Whoever has no event of his own can at least be spoken to
+        var deeds = person switch
         {
-            var leaderPos = Resolve<IParty>().Leader?.GetPosition() ?? new Vector3(x, y, 0);
-            double rdx = x - leaderPos.X, rdy = y - leaderPos.Y;
-            reachDist = Math.Round(Math.Sqrt(rdx * rdx + rdy * rdy));
-        }
-        bool InReach(int maxTiles) => !reachLimit || reachDist <= maxTiles;
+            null => zone?.Trigger ?? 0,
+            { HasEvent: true } => person.State.Triggers,
+            _ => TriggerTypes.TalkTo
+        };
 
-        if (zone?.Chain != null && zone.Node != null)
+        var menu = new MapMenu(Resolve<ITextFormatter>());
+        var leader = Resolve<IParty>().Leader;
+        void add(TriggerType deed, Base.SystemText name)
         {
-            if ((zone.Trigger & TriggerTypes.Examine) != 0 && InReach(4))
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_Examine),
-                    new TriggerMapTileEvent(TriggerType.Examine, zone.X, zone.Y),
-                    ContextMenuGroup.Actions));
-            }
-
-            if ((zone.Trigger & TriggerTypes.Manipulate) != 0 && InReach(2))
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_Manipulate),
-                    new TriggerMapTileEvent(TriggerType.Manipulate, zone.X, zone.Y),
-                    ContextMenuGroup.Actions));
-            }
-
-            if ((zone.Trigger & TriggerTypes.Take) != 0 && InReach(2))
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_Take),
-                    new TriggerMapTileEvent(TriggerType.Take, zone.X, zone.Y),
-                    ContextMenuGroup.Actions));
-            }
-
-            if ((zone.Trigger & TriggerTypes.TalkTo) != 0 && InReach(3))
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_TalkTo),
-                    new TriggerMapTileEvent(TriggerType.TalkTo, zone.X, zone.Y),
-                    ContextMenuGroup.Actions));
-            }
-
-            // The map asks what should be used
-            if ((zone.Trigger & TriggerTypes.UseItem) != 0 && InReach(2))
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_UseItem),
-                    new TriggerMapTileEvent(TriggerType.UseItem, zone.X, zone.Y),
-                    ContextMenuGroup.Actions));
-            }
+            if ((deeds & deed.ToBitField()) != 0)
+                menu.Add(name, build(deed), ContextMenuGroup.Actions, MapMenu.GetObstacle(deed.ToBitField(), leader));
         }
 
-        // Rest availability by map RestMode (mapFlags & 0xC, RE'd popup builder 0x2204e):
-        // cities (0) get a Wait option instead, interiors (3) get neither. The
-        // "too dangerous" / "nobody is tired" gates run in GameState when the option fires.
-        var restMode = Resolve<IMapManager>().Current?.MapData?.RestMode ?? RestMode.NoResting;
-        switch (restMode)
-        {
-            case RestMode.Wait:
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_Wait),
-                    new PartyWaitEvent(),
-                    ContextMenuGroup.Actions2));
-                break;
-            case RestMode.RestEightHours:
-            case RestMode.RestUntilDawn:
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.MapPopup_Rest),
-                    new RestEvent(0), // 0 = duration auto-computed from RestMode + time of day
-                    ContextMenuGroup.Actions2));
-                break;
-            default:
-                break; // RestMode.NoResting: no option at all (interiors)
-        }
+        IEvent build(TriggerType deed) =>
+            person == null ? new TriggerMapTileEvent(deed, zone.X, zone.Y)
+            : person.HasEvent ? new TriggerPersonEvent(deed, person.Number)
+            : new TalkTo2DEvent(person.Number);
 
-        options.Add(new ContextMenuOption(
-            S(Base.SystemText.MapPopup_MainMenu),
-            new PushSceneEvent(SceneId.MainMenu),
-            ContextMenuGroup.System
-        ));
+        add(TriggerType.TalkTo, Base.SystemText.MapPopup_TalkTo);
+        add(TriggerType.Examine, Base.SystemText.MapPopup_Examine);
+        add(TriggerType.Manipulate, Base.SystemText.MapPopup_Manipulate);
+        add(TriggerType.UseItem, Base.SystemText.MapPopup_UseItem); // The map asks what should be used
+        add(TriggerType.Take, Base.SystemText.MapPopup_Take);
+        menu.AddRest(Resolve<IMapManager>().Current);
+        menu.Add(Base.SystemText.MapPopup_MainMenu, new PushSceneEvent(SceneId.MainMenu), ContextMenuGroup.System);
 
-        Raise(new ContextMenuEvent(uiPosition, heading, options));
+        var worldPosition = new Vector2(x, y) * _map.TileSize;
+        var normPosition = Resolve<ICameraProvider>().Camera.ProjectWorldToNorm(new Vector3(worldPosition, 0.0f));
+        var heading = Resolve<ITextFormatter>().Center().Format(person != null ? Base.SystemText.MapPopup_Person : Base.SystemText.MapPopup_Environment);
+        Raise(new ContextMenuEvent(Resolve<IGameWindow>().NormToUi(normPosition.X, normPosition.Y), heading, menu.Options));
+    }
+
+    /// <summary>
+    /// The hands and eyes of the party reach two squares to each side of the leader and one above and below him. The mark
+    /// stays inside of this area (Select_M2_ModInit).
+    /// </summary>
+    (int X, int Y) KeepInReach(int x, int y)
+    {
+        if (!_isHeld || !ReadVar(V.Game.Ui.ContextMenuReachLimit) || TryResolve<IParty>()?.Leader?.GetPosition() is not { } position)
+            return (x, y);
+
+        var (width, height) = _map.UseSmallSprites ? (1, 2) : (2, 3);
+        int left = (int)position.X, bottom = (int)position.Y;
+        return (
+            Math.Clamp(Math.Clamp(x, left - 2, left + width + 1), 1, _map.Width - 1),
+            Math.Clamp(Math.Clamp(y, bottom - height, bottom + 1), 1, _map.Height - 1));
     }
 }
-
-/*
-
-    Headers:
-        MapPopup_Environment
-
-    Actions:
-      x MapPopup_Examine
-      x MapPopup_Manipulate
-      x MapPopup_Take
-      x MapPopup_TalkTo
-        MapPopup_Rest
-      x MapPopup_MainMenu
-        MapPopup_Map (3D only)
-        MapPopup_Wait (3D only)
-
-        MapPopup_Blocked1
-        MapPopup_Blocked2
-        MapPopup_CannotCarryThatMuch <--- consequence of "Take"
-        MapPopup_ItsTooDangerousHere <-- consequence of "Rest"
-        MapPopup_NoSpaceLeft <--- consequence of "Take"
-        MapPopup_Person
-        MapPopup_ReallyRest <--- consequence of "Rest"
-        MapPopup_ThesePeopleDoNotSpeakTheSameLanguage <-- consequence of "TalkTo"
-        MapPopup_ThisItemDoesntWorkHere
-        MapPopup_ThisPersonIsAsleep
-        MapPopup_ThisPersonSpeaksALanguageLeaderDoesntUnderstand <-- consequence of "TalkTo"
-        MapPopup_ThisWordDoesntWorkHere
-        MapPopup_TooFarAway1
-        MapPopup_TooFarAway2
-        MapPopup_TooFarAwayToTalkTo <-- consequence of "TalkTo"
-        MapPopup_TooFarAwayToTouch
-        MapPopup_TravelOnFoot
-        MapPopup_UseItem
-        MapPopup_UseWhichItem
-        MapPopup_WaitForHowManyHours <-- consequence of "Wait"
-*/

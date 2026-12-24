@@ -74,7 +74,7 @@ public class NpcState : IMovementState
         npc.Unk1B = s.UInt16(nameof(Unk1B), npc.Unk1B);
         npc.Unk1D = s.UInt16(nameof(Unk1D), npc.Unk1D); // [0..11]
         npc.WaypointDataOffset = s.UInt32(nameof(WaypointDataOffset), npc.WaypointDataOffset);
-        npc.Unk23 = s.UInt16(nameof(Unk23), npc.Unk23);
+        npc.StrollLength = s.UInt16(nameof(StrollLength), npc.StrollLength);
         npc.Angle = s.UInt16(nameof(Angle), npc.Angle);
         npc.WaypointIndex = s.UInt16(nameof(WaypointIndex), npc.WaypointIndex);
         npc.Unk29 = s.UInt8(nameof(Unk29), npc.Unk29); // State machine var? [0..5]
@@ -141,13 +141,13 @@ public class NpcState : IMovementState
     public ushort Unk1B { get; set; }
     public ushort Unk1D { get; set; }
     public uint WaypointDataOffset { get; set; }
-    public ushort Unk23 { get; set; }
-    public ushort Angle { get; set; }
+    public ushort StrollLength { get; set; } // In steps until somebody who strolls turns
+    public ushort Angle { get; set; } // His direction, 0 to 7 clockwise on 2D maps
     public ushort WaypointIndex { get; set; }
-    public byte Unk29 { get; set; }
+    public byte Unk29 { get; set; } // What a hunter does, see Npc2D and Npc3D
     public ushort X { get; set; }
     public ushort Y { get; set; }
-    public ushort X2 { get; set; }
+    public ushort X2 { get; set; } // The last square on which something could happen
     public ushort Y2 { get; set; }
 
     public float PixelX { get; set; }
@@ -155,7 +155,7 @@ public class NpcState : IMovementState
     public int PixelDeltaX { get; set; }
     public int PixelDeltaY { get; set; }
     public ushort Unk42 { get; set; }
-    public ushort OldX { get; set; }
+    public ushort OldX { get; set; } // On the way from here to MoveToX, MoveToY
     public ushort OldY { get; set; }
     public ushort MoveToX { get; set; }
     public ushort MoveToY { get; set; }
@@ -180,6 +180,15 @@ public class NpcState : IMovementState
     public int StartTick { get; set; }
     public int MovementTick { get; set; }
     public bool HasTarget { get; set; }
+    public int Pause { get; set; }
+    public bool IgnoresObstacles => false;
+    public int TravelMode => NoClip ? 1 : 0; // Not on foot
+    public bool AvoidsChairs => MovementType == NpcMovement.ChaseParty;
+    public Direction SlideDirection { get => FromDisk(NpcMoveState.SlideDirection); set => NpcMoveState.SlideDirection = ToDisk(value); }
+    public Direction WayBack { get => FromDisk(NpcMoveState.WayBack); set => NpcMoveState.WayBack = ToDisk(value); }
+    public SitMode Posture { get => (SitMode)NpcMoveState.Posture; set => NpcMoveState.Posture = (ushort)value; }
+    static Direction FromDisk(ushort x) => x < 4 ? (Direction)x : Direction.Unchanged;
+    static ushort ToDisk(Direction x) => x == Direction.Unchanged ? NpcMoveState.None : (ushort)x;
     public Direction FacingDirection
     {
         get => NpcMoveState.Direction;

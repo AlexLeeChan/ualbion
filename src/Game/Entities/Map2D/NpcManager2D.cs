@@ -1,8 +1,11 @@
 ﻿using System;
+using System.Linq;
 using System.Numerics;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
+using UAlbion.Core;
 using UAlbion.Config;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
@@ -14,11 +17,19 @@ using UAlbion.Game.State;
 
 namespace UAlbion.Game.Entities.Map2D;
 
+/// <summary>
+/// Everybody who is on a 2D map. All of them take their steps at the same time, once in 75 seconds of the game (Handle_2D_NPCs).
+/// </summary>
 class NpcManager2D : Component
 {
+    const int StepsPerDay = 24 * 3600 / GameTime.SecondsPerStep;
+    const long TicksPerStep = GameTime.SecondsPerStep * TimeSpan.TicksPerSecond;
+    const int PeaceAfterFlight = 4; // In steps
     readonly LogicalMap2D _logicalMap;
     readonly Container _sceneObjects;
     readonly Npc2D[] _npcs;
+    long _lastStep = -1;
+    int _peace;
 
     public NpcManager2D(LogicalMap2D logicalMap2D, Container sceneObjects)
     {
@@ -26,6 +37,8 @@ class NpcManager2D : Component
         _sceneObjects = sceneObjects;
         _npcs = new Npc2D[_logicalMap.Npcs.Count];
 
+        On<FastClockEvent>(_ => Update());
+        On<MonstersPauseEvent>(_ => _peace = PeaceAfterFlight);
         After<ModifyNpcOffEvent>(e => UpdateNpcStatus(e.NpcNum));
         After<NpcOffEvent>(e => UpdateNpcStatus(e.NpcNum));
         After<NpcOnEvent>(e => UpdateNpcStatus(e.NpcNum));
@@ -59,6 +72,65 @@ class NpcManager2D : Component
         });
     }
 
+    /// <summary>A monster or the like sees the party</summary>
+    public bool IsPartyWatched => _npcs.Any(x => x is { IsActive: true, IsWatching: true });
+
+    void Update()
+    {
+        if (Exchange == null) // Removed by somebody who has heard of the tick before
+            return;
+
+        var time = Resolve<IGameState>().Time;
+        long now = time.Ticks / TicksPerStep;
+        int passed = _lastStep < 0 ? 0 : (int)Math.Clamp(now - _lastStep, 0, StepsPerDay - 1);
+        _lastStep = now;
+        _peace = Math.Max(_peace - passed, 0);
+        for (int i = passed - 1; i >= 0; i--)
+            foreach (var npc in _npcs)
+                if (npc is { IsActive: true })
+                    npc.BeginStep(StepOfDay(now - i), _peace);
+
+        float progress = (float)(time.Ticks % TicksPerStep) / TicksPerStep;
+        foreach (var npc in _npcs)
+            if (npc is { IsActive: true })
+                npc.Move(progress);
+
+        foreach (var npc in _npcs)
+        {
+            if (!IsSubscribed || !Resolve<IClock>().IsRunning) // A fight or a talk has begun, the others have to wait
+                return;
+
+            if (npc is { IsActive: true })
+                npc.React(_peace);
+        }
+    }
+
+    static int StepOfDay(long step) => (int)(step % StepsPerDay);
+
+    /// <summary>The party isn't meant here</summary>
+    public bool IsSomebodyAt(int x, int y, IMovementState except)
+    {
+        foreach (var npc in _npcs)
+            if (npc is { IsActive: true } && npc.State.X == x && npc.State.Y == y && npc.State != except)
+                return true;
+        return false;
+    }
+
+    /// <summary>The event of somebody who stands on this square. Those who have just come there have taken care of it themselves</summary>
+    public IEvent GetEventAt(int x, int y, TriggerType type)
+    {
+        foreach (var npc in _npcs)
+            if (npc is { IsActive: true, IsMonster: false, IsOnNewSquare: false } && npc.State.X == x && npc.State.Y == y && npc.BuildEvent(type) is { } e
+                && !Resolve<IGameState>().IsChainDisabled(_logicalMap.Id, _logicalMap.Events.GetChainForEvent(e.EntryPoint)))
+                return e;
+        return null;
+    }
+
+    /// <summary>Whoever can be seen there, the one in front if there are several</summary>
+    public Npc2D FindPerson(int x, int y) => _npcs
+        .Where(npc => npc is { IsActive: true } && npc.State.Type != NpcType.Prop && npc.Covers(x, y))
+        .MaxBy(npc => npc.State.PixelY);
+
     void RecordNpcChange(byte npcNum, IconChangeType type, ushort value, EventScope scope)
     {
         bool temp = scope is EventScope.AbsTemp or EventScope.RelTemp;
@@ -91,7 +163,12 @@ class NpcManager2D : Component
         // MapInit chain can fire modify_npc_off for an unused/not-yet-built slot — so both the
         // entity and the saved state may be null here. Guard rather than NRE during map load.
         if (_npcs[npcNum] != null)
+        {
+            bool appears = active && !_npcs[npcNum].IsActive;
             _npcs[npcNum].IsActive = active;
+            if (appears)
+                StartPath(_npcs[npcNum], true);
+        }
         if (npcNum < game.Npcs.Count && game.Npcs[npcNum] != null)
             game.Npcs[npcNum].WasActive = (ushort)(active ? 1 : 0);
     }
@@ -112,7 +189,7 @@ class NpcManager2D : Component
             }
 
             if (initialise)
-                InitialiseState(npc, state, !game.IsNpcDisabled(_logicalMap.Id, (byte)index), _logicalMap.TileSize);
+                InitialiseState(npc, state, !game.IsNpcDisabled(_logicalMap.Id, (byte)index), _logicalMap.TileSize, (byte)index);
             SetLinks(npc, state, _logicalMap.Events);
         }
 
@@ -160,9 +237,25 @@ class NpcManager2D : Component
             };
 
             AttachChild(_npcs[index]);
+            StartPath(_npcs[index], false);
         }
 
         game.MapIdForNpcs = _logicalMap.Id;
+    }
+
+    // Those with a plan are at once where they have to be
+    void StartPath(Npc2D npc, bool appears)
+    {
+        if (npc.State.MovementType == NpcMovement.Waypoints2 && appears)
+            npc.State.WaypointIndex = 0;
+
+        if (npc.State.MovementType is not (NpcMovement.Waypoints or NpcMovement.Waypoints2))
+            return;
+
+        var time = Resolve<IGameState>().Time;
+        npc.BeginStep(StepOfDay(time.Ticks / TicksPerStep), 0);
+        if (npc.IsActive)
+            npc.Move((float)(time.Ticks % TicksPerStep) / TicksPerStep);
     }
 
     /// <summary>
@@ -188,7 +281,7 @@ class NpcManager2D : Component
             state.WaypointDataOffset = npc.WaypointOffset;
     }
 
-    internal static void InitialiseState(MapNpc npc, NpcState state, bool active, Vector2 tileSize)
+    internal static void InitialiseState(MapNpc npc, NpcState state, bool active, Vector2 tileSize, byte number)
     {
         state.Id = npc.Id;
         state.SpriteOrGroup = npc.SpriteOrGroup;
@@ -215,20 +308,20 @@ class NpcManager2D : Component
         state.Unk1B = 0;
         state.Unk1D = 0;
         state.WaypointDataOffset = 0; // See SetLinks
-        state.Unk23 = 0;
+        state.StrollLength = 0;
         state.Angle = 0;
         state.WaypointIndex = 0;
         state.Unk29 = 0;
         state.X = npc.Waypoints[0].X;
         state.Y = npc.Waypoints[0].Y;
-        state.X2 = state.X; // The original goes on walking to all of these after loading
-        state.Y2 = state.Y;
+        state.X2 = NpcMoveState.None; // He comes to his first square
+        state.Y2 = NpcMoveState.None;
         state.PixelX = state.X * tileSize.X;
         state.PixelY = state.Y * tileSize.Y;
         state.PixelDeltaX = 0;
         state.PixelDeltaY = 0;
         state.Unk42 = 0;
-        state.OldX = state.X;
+        state.OldX = state.X; // The original goes on walking from here to MoveToX, MoveToY after loading
         state.OldY = state.Y;
         state.MoveToX = state.X;
         state.MoveToY = state.Y;
@@ -249,6 +342,9 @@ class NpcManager2D : Component
         state.Unk65 = 0;
         state.Unk66 = 0;
         state.NpcMoveState.Reset();
+        state.FacingDirection = npc.Movement is NpcMovement.Waypoints or NpcMovement.Waypoints2 ? Direction.North : Direction.South;
+        state.NpcMoveState.TravelMode = (ushort)state.TravelMode;
+        state.NpcMoveState.Number = number;
     }
 
     protected override void Unsubscribed() => RemoveAllChildren();

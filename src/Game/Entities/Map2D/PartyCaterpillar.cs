@@ -18,7 +18,6 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
 
     readonly (Vector3, int)[] _trail; // Positions (tile coordinates) and frame numbers.
     readonly (int, bool)[] _playerOffsets = new (int, bool)[SavedGame.MaxPartySize]; // int = trail offset, bool = isMoving
-    readonly LogicalMap2D _logicalMap;
     Vector2 _direction;
     bool _overloadNotified;
     int _trailOffset;
@@ -26,10 +25,9 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
     public (int X, int Y) Position => _state.HasTarget ? (_state.MoveToX, _state.MoveToY) : (_state.X, _state.Y);
     int TrailLength => SavedGame.MaxPartySize * _settings.MaxTrailDistance; // Number of past positions to store
 
-    public PartyCaterpillar(Vector2 initialPosition, Direction initialDirection, MovementSettings settings, LogicalMap2D logicalMap)
+    public PartyCaterpillar(Vector2 initialPosition, Direction initialDirection, MovementSettings settings)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _logicalMap = logicalMap ?? throw new ArgumentNullException(nameof(logicalMap));
 
         _state = new PlayerMovementState
         {
@@ -55,7 +53,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
         for (int i = 0; i < _trail.Length; i++)
         {
             var position = initialPosition + offset * i;
-            _trail[_trailOffset - i] = (To3D(position), settings.GetSpriteFrame(_state, GetSitMode));
+            _trail[_trailOffset - i] = (To3D(position), settings.GetSpriteFrame(_state));
         }
 
         var oldTicksPerTile = _settings.TicksPerTile;
@@ -83,7 +81,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
         {
             var position = new Vector2(e.X, e.Y);
             for (int i = 0; i < _trail.Length; i++)
-                _trail[i] = (To3D(position), _settings.GetSpriteFrame(_state, GetSitMode));
+                _trail[i] = (To3D(position), _settings.GetSpriteFrame(_state));
 
             _state.X = (ushort)e.X;
             _state.Y = (ushort)e.Y;
@@ -92,6 +90,8 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             // from the new tile toward the STALE target and slides onto the wrong tile (firing
             // PlayerEnteredTile there). Snap solidly to the destination.
             _state.HasTarget = false;
+            _state.Pause = 0;
+            _state.SlideDirection = _state.WayBack = Direction.Unchanged;
             _state.MoveToX = (ushort)e.X;
             _state.MoveToY = (ushort)e.Y;
             _state.PixelX = _settings.TileWidth * e.X;
@@ -132,10 +132,9 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
         }
         _overloadNotified = false;
 
-        var detector = Resolve<ICollisionManager>();
         if (Movement2D.Update(_state,
                 _settings,
-                detector,
+                Resolve<IGround2D>(),
                 (int)_direction.X,
                 (int)_direction.Y,
                 OnEnteredTile))
@@ -159,20 +158,13 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             Raise(new DescriptionTextEvent(tf.Format(UAlbion.Base.SystemText.Misc_XIsCarryingTooMuch)));
     }
 
-    SitMode GetSitMode(int x, int y)
-    {
-        var underlay = _logicalMap.GetUnderlay(x, y)?.SitMode ?? 0;
-        var overlay = _logicalMap.GetOverlay(x, y)?.SitMode ?? 0;
-        return overlay == 0 ? underlay : overlay;
-    }
-
     void MoveLeader(Vector2 position)
     {
         _trailOffset++;
         if (_trailOffset >= _trail.Length)
             _trailOffset = 0;
 
-        _trail[_trailOffset] = (To3D(position), _settings.GetSpriteFrame(_state, GetSitMode));
+        _trail[_trailOffset] = (To3D(position), _settings.GetSpriteFrame(_state));
         _playerOffsets[0] = (_trailOffset, true);
     }
 

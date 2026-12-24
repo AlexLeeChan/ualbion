@@ -178,6 +178,7 @@ public class DungeonMap : GameComponent, IMap
     public MapId MapId { get; }
     public MapType MapType => MapType.ThreeD;
     public IMapData MapData => _mapData;
+    public bool IsPartyWatched => _npc3ds.Values.Any(x => x.IsWatching);
     public Direction PartyDirection => Facing.FromLookDirection(_camera.LookDirection);
     public (int X, int Y) PartyPosition => ((int)MathF.Floor(_camera.Position.X / TileSize.X), (int)MathF.Floor(_camera.Position.Z / TileSize.Z));
 
@@ -293,7 +294,7 @@ public class DungeonMap : GameComponent, IMap
                     npcState = new UAlbion.Formats.Assets.Save.NpcState();
                     game.Npcs[i] = npcState;
                 }
-                NpcManager2D.InitialiseState(npc, npcState, true, Vector2.One);
+                NpcManager2D.InitialiseState(npc, npcState, true, Vector2.One, (byte)i);
                 (npcState.PixelX, npcState.PixelY) = (0, 0); // Something else in 3D, see Npc3D
             }
 
@@ -489,15 +490,10 @@ public class DungeonMap : GameComponent, IMap
         AssetId? usedItem = null;
         if (e.Type == TriggerType.UseItem)
         {
-            var prompt = ItemPromptEvent.ForThingsOf(
-                Resolve<IParty>().Leader.Effective.Inventory,
-                new StringId((TextId)Base.SystemText.MapPopup_UseWhichItem));
-
-            int choice = await RaiseQueryA(prompt);
-            if (choice < 0)
+            if (await TriggerPersonEvent.AskForItem(Exchange) is not { } item)
                 return;
 
-            usedItem = prompt.Options[choice].Slot.Item;
+            usedItem = item;
         }
 
         var source = new EventSource(_mapData.Id, e.Type, zone.X, zone.Y);

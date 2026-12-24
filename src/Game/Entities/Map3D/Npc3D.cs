@@ -66,6 +66,7 @@ public class Npc3D : GameComponent
         _oldTile = Tile;
 
         On<FastClockEvent>(e => Update(e.Frames / 60.0f));
+        OnAsync<TriggerPersonEvent>(e => e.NpcNum == _number ? e.Run(Exchange, HasEvent ? BuildEvent(e.Type) : null) : AlbionTask.CompletedTask);
         On<TalkTo3DEvent>(e =>
         {
             if (e.NpcNum != _number || SelectionHandler3D.BuildNpcInteraction(_state, Assets) is not { } talk)

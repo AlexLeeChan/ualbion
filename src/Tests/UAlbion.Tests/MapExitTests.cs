@@ -48,7 +48,7 @@ public class MapExitTests(ITestOutputHelper output)
         public Ground(IAssetManager assets, MapData2D data)
         {
             Map = new LogicalMap2D(assets, data, new MapChangeCollection(), new MapChangeCollection());
-            _collider = new Collider2D((x, y) => Contains(x, y) ? Map.GetPassability(Map.Index(x, y)) : Passability.Solid, !Map.UseSmallSprites);
+            _collider = new Collider2D(new Ground2D(Map, assets.LoadTileGraphics(Map.TileData.Id.ToTilesetGfx()), null));
         }
 
         public bool Contains(int x, int y) => x >= 1 && y >= 1 && x < Map.Width && y < Map.Height;
@@ -156,9 +156,10 @@ public class MapExitTests(ITestOutputHelper output)
             foreach (var way in map)
             {
                 asker.Exit = way.Exit;
-                asker.Forget();
                 Do(game, $"party_jump {way.X - way.Dx} {way.Y - way.Dy}");
-                for (int i = 0; i < 4 && asker.Entered == null; i++) // At first it has to turn around
+                Do(game, $"party_turn {Walk2D.DirectionOf(way.Dx, way.Dy)}"); // Turning round sets off events as well
+                asker.Forget();
+                for (int i = 0; i < 4 && asker.Entered == null; i++)
                 {
                     game.Exchange.Raise(new PartyMoveEvent(way.Dx, way.Dy), null);
                     game.Exchange.Raise(new FastClockEvent(1), null);
@@ -265,6 +266,7 @@ public class MapExitTests(ITestOutputHelper output)
         {
             Do(game, $"load_map {way.Map}");
             Do(game, $"party_jump {way.X - way.Dx} {way.Y - way.Dy}");
+            Do(game, $"party_turn {Walk2D.DirectionOf(way.Dx, way.Dy)}"); // Turning round sets off events as well
             var start = maps.Current;
             var looking = Direction.Unchanged;
             for (int i = 0; i < 4 && maps.Current == start; i++)

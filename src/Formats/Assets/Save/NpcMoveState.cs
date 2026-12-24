@@ -5,6 +5,7 @@ namespace UAlbion.Formats.Assets.Save;
 
 public class NpcMoveState
 {
+    public const ushort None = 0xffff;
     public ushort Flags { get; set; }
     public ushort X1 { get; set; }
     public ushort Y1 { get; set; }
@@ -13,11 +14,11 @@ public class NpcMoveState
     public ushort Y2 { get; set; }
     public Direction Direction { get; set; }
     byte UnusedD { get; set; } // Unused upper 8 bytes of direction
-    public ushort UnkE { get; set; }
-    public ushort Unk10 { get; set; }
-    public ushort Unk12 { get; set; } // Backup of NpcState.Unk5?
-    public ushort Unk14 { get; set; } // Sometimes has NPC index?
-    public ushort Unk16 { get; set; } // Frame number? [0..11]
+    public ushort SlideDirection { get; set; } = None; // For the way around obstacles, see IMovementState
+    public ushort WayBack { get; set; } = None;
+    public ushort TravelMode { get; set; } // 0 on foot. The same as NpcState.NoClip
+    public ushort Number { get; set; } // Of the person on this map
+    public ushort Posture { get; set; } // SitMode
 
     public static NpcMoveState Serdes(NpcMoveState ms, ISerdes s)
     {
@@ -33,11 +34,11 @@ public class NpcMoveState
         ms.Y2 = s.UInt16(nameof(Y2), ms.Y2); // A
         ms.Direction = s.EnumU8(nameof(Direction), ms.Direction); // C
         ms.UnusedD = s.UInt8(nameof(UnusedD), ms.UnusedD); // D
-        ms.UnkE = s.UInt16(nameof(UnkE), ms.UnkE); // E
-        ms.Unk10 = s.UInt16(nameof(Unk10), ms.Unk10); // 10
-        ms.Unk12 = s.UInt16(nameof(Unk12), ms.Unk12);
-        ms.Unk14 = s.UInt16(nameof(Unk14), ms.Unk14);
-        ms.Unk16 = s.UInt16(nameof(Unk16), ms.Unk16);
+        ms.SlideDirection = s.UInt16(nameof(SlideDirection), ms.SlideDirection); // E
+        ms.WayBack = s.UInt16(nameof(WayBack), ms.WayBack); // 10
+        ms.TravelMode = s.UInt16(nameof(TravelMode), ms.TravelMode); // 12
+        ms.Number = s.UInt16(nameof(Number), ms.Number); // 14
+        ms.Posture = s.UInt16(nameof(Posture), ms.Posture); // 16
         s.End();
         return ms;
     }
@@ -51,10 +52,10 @@ public class NpcMoveState
         X2 = 0;
         Y2 = 0;
         Direction = Direction.East;
-        UnkE = 0;
-        Unk10 = 0;
-        Unk12 = 0;
-        Unk14 = 0;
-        Unk16 = 0;
+        SlideDirection = None;
+        WayBack = None;
+        TravelMode = 0;
+        Number = 0;
+        Posture = 0;
     }
 }

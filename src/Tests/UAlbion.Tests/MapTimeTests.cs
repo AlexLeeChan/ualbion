@@ -42,6 +42,8 @@ public class MapTimeTests(ITestOutputHelper output)
         var game = Play(place);
         int steps = 0;
         game.Exchange.Attach(new AdHocComponent("steps", x => x.On<StepElapsedEvent>(_ => steps++)));
+        for (int i = 0; i < 96; i++) // Somebody could attack
+            game.Exchange.Raise(new Formats.ScriptEvents.NpcOffEvent((byte)i), null);
         var start = game.State.Time;
         game.Run(8);
         double seconds = (game.State.Time - start).TotalSeconds;
@@ -314,11 +316,17 @@ public class MapTimeTests(ITestOutputHelper output)
             var data = (MapData2D)game.Exchange.Resolve<IMapManager>().Current.MapData;
             byte i = (byte)Enumerable.Range(0, data.Npcs.Count).First(i => data.Npcs[i] is { Type: NpcType.Monster, Movement: NpcMovement.ChaseParty } x
                 && x.Id.Type == AssetType.MonsterGroup && x.Id != (AssetId)(MonsterGroupId)Base.MonsterGroup.Empty);
+            for (int other = 0; other < data.Npcs.Count; other++)
+                if (other != i)
+                    game.Exchange.Raise(new Formats.ScriptEvents.NpcOffEvent((byte)other), null);
+
             bool meet()
             {
                 var npc = game.State.Npcs[i];
                 game.Do($"party_jump {npc.X} {npc.Y}");
                 game.Run(0.3f);
+                game.Exchange.Raise(new DismissMessageEvent(), null); // "Attack!"
+                game.Run(0.1f);
                 return game.Scene == SceneId.Combat;
             }
 
@@ -329,10 +337,7 @@ public class MapTimeTests(ITestOutputHelper output)
             Assert.False(game.State.IsNpcDisabled(MapId.None, i));
 
             game.Do("party_jump 20 20");
-            game.Run(1);
-            if (game.Scene == SceneId.Combat) // Somebody else was quicker
-                continue;
-
+            game.Run(4); // So long they leave the party alone
             Assert.True(meet(), name);
             fights++;
             game.Do("end_combat Victory");
@@ -378,7 +383,8 @@ public class MapTimeTests(ITestOutputHelper output)
     {
         var game = Play(place);
         int count = 0;
-        game.Exchange.Attach(new AdHocComponent("chains", c => c.On<TriggerChainEvent>(e => { if (e.Source.Trigger == TriggerType.Normal) count++; })));
+        int x = game.Exchange.Resolve<IMapManager>().Current.PartyPosition.X; // Large figures stand on the next one as well
+        game.Exchange.Attach(new AdHocComponent("chains", c => c.On<TriggerChainEvent>(e => { if (e.Source.Trigger == TriggerType.Normal && e.Source.X == x) count++; })));
         game.Run(seconds * 10);
         Assert.InRange(count, 9, 11);
     }

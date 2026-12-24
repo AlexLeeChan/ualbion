@@ -63,8 +63,9 @@ public class PeopleAfterLoadingTests(ITestOutputHelper output)
         var game = new HeadlessGame(true);
         var chains = Watch(game);
         IEvent offer = null;
+        int wanted = 0;
         game.Exchange.Attach(new AdHocComponent("menus", x => x.On<ContextMenuEvent>(e =>
-            offer = e.Options.Select(o => o.Event).FirstOrDefault(o => o is TriggerChainEvent))));
+            offer ??= e.Options.Select(o => o.Event).FirstOrDefault(o => o is TriggerPersonEvent { Type: TriggerType.TalkTo } t && t.NpcNum == wanted))));
 
         var maps = new HashSet<MapId>();
         int in2D = 0, in3D = 0;
@@ -99,11 +100,17 @@ public class PeopleAfterLoadingTests(ITestOutputHelper output)
                     }
                     else
                     {
+                        // Some of them only do something when they come to the party
                         offer = null;
+                        wanted = i;
+                        for (int k = 0; k < data.Npcs.Count; k++) // Somebody else may stand in front of him
+                            game.Exchange.Raise(k != i ? new NpcOffEvent((byte)k) : (IEvent)new NpcOnEvent((byte)k), null);
                         var person = Person<Npc2D>(game, i);
-                        person.Receive(new ShowMapMenuEvent(), null);
+                        for (int k = 0; k < 2; k++) // On his way to the east he is already beyond his square
+                            game.Exchange.Raise(new ShowMapMenuEvent(person.State.X + k, person.State.Y), null);
+                        bool canTalk = (npc.Triggers & TriggerTypes.TalkTo) != 0 && npc.Type != NpcType.Prop && person.State.X != 0; // On their plan some are away at times
+                        Assert.True(!canTalk || offer != null, $"{where} isn't offered to talk");
                         talk = offer ?? person.BuildInteractionEvent();
-                        Assert.True(offer != null || npc.Type != NpcType.Npc, $"{where} isn't offered to talk");
                         in2D++;
                     }
 
@@ -180,8 +187,8 @@ public class PeopleAfterLoadingTests(ITestOutputHelper output)
         game.Do($"party_jump {npc.X} {npc.Y}");
         game.Observer.Errors.Clear();
         game.Run(0.5f);
-        var error = Assert.Single(game.Observer.Errors);
-        Assert.Contains("missing event", error, StringComparison.Ordinal);
+        Assert.NotEmpty(game.Observer.Errors); // With every step
+        Assert.All(game.Observer.Errors, x => Assert.Contains("missing event", x, StringComparison.Ordinal));
         Assert.True(game.Exchange.Resolve<IClock>().IsRunning);
         Assert.Empty(game.Exchange.Resolve<IEventManager>().Contexts);
     }

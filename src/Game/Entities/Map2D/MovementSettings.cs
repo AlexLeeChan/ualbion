@@ -11,20 +11,17 @@ public class MovementSettings : IMovementSettings
 {
     public MovementSettings(IDictionary<SpriteAnimation, int[]> frames) => Frames = frames;
     public IDictionary<SpriteAnimation, int[]> Frames { get; }
-    public bool CanSit { get; set; } = true;
     public int TicksPerTile { get; set; } // Number of game ticks it takes to move across a map tile
+    public int TicksPerTurn { get; set; } = 3; // One picture of the original. Whoever only touches a key turns the party without a step
     public int TicksPerFrame { get; set; } // Number of game ticks it takes to advance to the next animation frame
     public int MinTrailDistance { get; set; }
     public int MaxTrailDistance { get; set; }
     public int TileWidth => 16;
     public int TileHeight => 16;
     public float GetDepth(float y) => DepthUtil.GetSpriteDepth(y); // #51: continuous-Y sprite sort (was Ceiling-based)
-    public int GetSpriteFrame(IMovementState state, Func<int, int, SitMode> getSitMode)
+    public int GetSpriteFrame(IMovementState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(getSitMode);
-        var sitMode = getSitMode(state.X, state.Y);
-
         var anim = state.FacingDirection switch
         {
             Direction.West => SpriteAnimation.WalkW,
@@ -34,7 +31,7 @@ public class MovementSettings : IMovementSettings
             _ => SpriteAnimation.Sleeping
         };
 
-        anim = sitMode switch
+        anim = state.Posture switch
         {
             SitMode.NorthLeft => SpriteAnimation.SitN,
             SitMode.NorthRight => SpriteAnimation.SitN,

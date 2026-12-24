@@ -1,19 +1,20 @@
-﻿using System;
+using System;
 using UAlbion.Api;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 
 namespace UAlbion.Game.Entities.Map2D;
 
+/// <summary>Takes somebody from square to square. Which way he goes says <see cref="Walk2D"/></summary>
 public static class Movement2D
 {
     public static bool Update<TContext>(
         IMovementState state,
         IMovementSettings settings,
-        ICollisionManager detector,
+        IGround2D ground,
         TContext context,
         Func<TContext, (int X, int Y)> getDesiredDirection,
-        Action<int, int> onTileEntered)
+        Action<int, int> onStep)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(settings);
@@ -22,47 +23,33 @@ public static class Movement2D
         GameTrace.Log.MoveStart(state.Id.ToString(), state.X, state.Y, state.PixelX, state.PixelY);
 
         bool moved = false;
-        if (!state.HasTarget)
+        if (state.Pause > 0)
+        {
+            state.Pause--;
+        }
+        else if (!state.HasTarget)
         {
             var (dx, dy) = getDesiredDirection(context);
-            if (dx != 0 || dy != 0)
-                (dx, dy) = CheckForCollisions(state.NoClip ? null : detector, state.X, state.Y, dx, dy);
-
-            if (dx == 0 && dy == 0)
+            var oldDirection = state.FacingDirection;
+            var step = Walk2D.Try(state.IgnoresObstacles ? null : ground, state, dx, dy);
+            if (!step.IsPossible)
             {
                 GameTrace.Log.MoveStop(state.Id.ToString(), false);
                 return false;
             }
 
-            var oldDirection = state.FacingDirection;
-            var desiredDirection = state.FacingDirection;
-
-            if (dx > 0) desiredDirection = Direction.East;
-            else if (dx < 0) desiredDirection = Direction.West;
-            else if (dy > 0) desiredDirection = Direction.South;
-            else if (dy < 0) desiredDirection = Direction.North;
-
-            // Only start moving if we're already facing the right way
-            state.HasTarget = desiredDirection == state.FacingDirection;
-            state.MoveToX = (ushort)(state.X + dx);
-            state.MoveToY = (ushort)(state.Y + dy);
+            state.HasTarget = step.IsMoving;
+            state.MoveToX = (ushort)(state.X + step.Dx);
+            state.MoveToY = (ushort)(state.Y + step.Dy);
             state.StartTick = state.MovementTick;
-
-            state.FacingDirection = (state.FacingDirection, desiredDirection) switch
+            if (!step.IsMoving) // Only turned round, but that has to be seen as well
             {
-                (Direction.West, Direction.East) => Direction.South,
-                (Direction.East, Direction.West) => Direction.South,
-                (Direction.North, Direction.South) => Direction.East,
-                (Direction.South, Direction.North) => Direction.East,
-                _ => desiredDirection
-            };
-
-            if (!state.HasTarget) // If it's just a direction change, we should still update the active frame
+                state.Pause = settings.TicksPerTurn - 1;
                 moved = true;
-            else
-                onTileEntered?.Invoke(state.MoveToX, state.MoveToY);
+            }
 
-            GameTrace.Log.MoveDir(oldDirection, desiredDirection, state.FacingDirection);
+            onStep?.Invoke(state.MoveToX, state.MoveToY);
+            GameTrace.Log.MoveDir(oldDirection, state.FacingDirection, state.FacingDirection);
             GameTrace.Log.MovePos(state.X, state.Y, state.MoveToX, state.MoveToY, 0);
         }
 
@@ -97,59 +84,8 @@ public static class Movement2D
     public static bool Update(
         IMovementState state,
         IMovementSettings settings,
-        ICollisionManager detector,
+        IGround2D ground,
         int dx,
         int dy,
-        Action<int,int> enteredTile) => Update(state, settings, detector, (dx,dy), dir => dir, enteredTile);
-
-    static (int x, int y) CheckForCollisions(ICollisionManager detector, int curX, int curY, int dx, int dy) // Returns direction to move in
-    {
-        (dx, dy) = (Math.Sign(dx), Math.Sign(dy));
-
-        if (detector == null)
-            return (dx, dy);
-
-        if (!detector.IsOccupied(curX, curY, curX + dx, curY + dy))
-            return (dx, dy);
-
-        if (dx != 0 && dy != 0) // First try and reduce diagonal movement to an axis-aligned movement
-        {
-            // #57/#58: prefer a DIRECTLY-walkable cardinal component over a probe-chosen slide. The
-            // old code recursed into the single-probe slider for dx first, so a diagonal held into a
-            // wall/staircase slid along a perpendicular the player wasn't pressing - and that probe
-            // could flip side tick-to-tick, producing the back-and-forth shuffle. Taking the open
-            // axis the player IS pressing glides cleanly along the obstruction instead.
-            if (!detector.IsOccupied(curX, curY, curX + dx, curY)) return (dx, 0);
-            if (!detector.IsOccupied(curX, curY, curX, curY + dy)) return (0, dy);
-
-            // Both cardinal components blocked too — fall back to the perpendicular slide probes.
-            var result = CheckForCollisions(detector, curX, curY, dx, 0);
-            if (result.x != 0 || result.y != 0)
-                return result;
-
-            return CheckForCollisions(detector, curX, curY, 0, dy);
-        }
-
-        bool Probe(int x, int y) => !detector.IsOccupied(curX, curY, x, y);
-        return (dx, dy) switch // First probe
-        {
-            // West
-            (-1, 0) when Probe(curX - 1, curY + 1) && Probe(curX + 0, curY + 1) => (0, 1), // South
-            (-1, 0) when Probe(curX - 1, curY - 1) && Probe(curX + 0, curY - 1) => (0, -1), // North
-
-            // East
-            (1, 0) when Probe(curX + 1, curY - 1) && Probe(curX + 0, curY - 1) => (0, -1), // North
-            (1, 0) when Probe(curX + 1, curY + 1) && Probe(curX + 0, curY + 1) => (0, 1), // South
-
-            // North
-            (0, -1) when Probe(curX - 1, curY - 1) && Probe(curX - 1, curY + 0) => (-1, 0), // West
-            (0, -1) when Probe(curX + 1, curY - 1) && Probe(curX + 1, curY + 0) => (1, 0), // East
-
-            // South
-            (0, 1) when Probe(curX + 1, curY + 1) && Probe(curX + 1, curY + 0) => (1, 0), // East
-            (0, 1) when Probe(curX - 1, curY + 1) && Probe(curX - 1, curY + 0) => (-1, 0), // West
-
-            _ => (0, 0)
-        };
-    }
+        Action<int, int> onStep) => Update(state, settings, ground, (dx,dy), dir => dir, onStep);
 }

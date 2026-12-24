@@ -142,20 +142,20 @@ public class ArrivalTests
         BeginStep();
         Do("teleport Map.TorontoBegin 212 8 Unchanged 255 0");
         _game.Run(0.2f);
-        Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
+        Assert.Equal(["Map.TorontoBegin 212,8", "Map.TorontoBegin 213,8"], _watcher.Chains); // One for each foot
 
         Go(Base.Map.TorontoBegin, 31, 76);
         BeginStep();
         Do("teleport None 212 8 Unchanged 255 0");
         _game.Run(0.2f);
-        Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
+        Assert.Equal(["Map.TorontoBegin 212,8", "Map.TorontoBegin 213,8"], _watcher.Chains); // One for each foot
         Assert.Equal(((MapId)Base.Map.TorontoBegin, (212, 8)), (Map, Position));
 
         Go(Base.Map.Umajo, 100, 60);
         BeginStep();
         Do("teleport Map.TorontoBegin 212 8 Unchanged 255 0");
         _game.Run(0.2f);
-        Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
+        Assert.Equal(["Map.TorontoBegin 212,8", "Map.TorontoBegin 213,8"], _watcher.Chains); // One for each foot
     }
 
     // With every step of 75 seconds it happens again. That is not what the test is about
