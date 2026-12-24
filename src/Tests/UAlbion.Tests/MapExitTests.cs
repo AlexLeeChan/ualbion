@@ -171,6 +171,7 @@ public class MapExitTests(ITestOutputHelper output)
                 game.Exchange.Raise(new StartClockEvent(), null); // Texts don't stop anybody here: this is about the squares only
                 for (int i = 0; i < 4 && asker.Entered == null; i++)
                 {
+                    game.Exchange.Raise(new StartClockEvent(), null); // The player only steers while the time runs
                     game.Exchange.Raise(new PartyMoveEvent(way.Dx, way.Dy), null);
                     game.Exchange.Raise(new FastClockEvent(1), null);
                 }
@@ -282,6 +283,7 @@ public class MapExitTests(ITestOutputHelper output)
             var looking = Direction.Unchanged;
             for (int i = 0; i < 4 && maps.Current == start; i++)
             {
+                game.Exchange.Raise(new StartClockEvent(), null); // The player only steers while the time runs
                 game.Exchange.Raise(new PartyMoveEvent(way.Dx, way.Dy), null);
                 game.Exchange.Raise(new FastClockEvent(1), null);
                 looking = start.PartyDirection;
