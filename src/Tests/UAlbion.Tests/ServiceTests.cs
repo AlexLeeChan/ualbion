@@ -8,6 +8,7 @@ using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -400,6 +401,29 @@ public class ServiceTests
         player.SetLife("Sira", 0); // She can't listen
         Assert.False(player.Visit("LearnSpells 255 255 255 0 110 0"));
         Assert.Equal(["Shop_NoOneInYourPartyCanLearnMyKindOfMagic"], player.Messages);
+    }
+
+    [GameDataFact]
+    public void ScrollsTeachSpellsTest()
+    {
+        var scroll = (ItemId)Base.Item.LightHealing;
+        var player = new ServicePlayer("Drirr");
+        void Read(string name) => player.Play(new ReadSpellScrollEvent(player.Slot(name, scroll).Id));
+        player.Give("Tom", scroll, 2);
+        Read("Tom");
+        Assert.Equal(["InvMsg_NoOneKnowsThisSpellClass"], player.Messages);
+
+        player.Game.Do("add_party_member PartyMember.Sira");
+        player.Clear();
+        Read("Tom");
+        Assert.Equal(["InvMsg_XLearnedTheSpell"], player.Messages);
+        Assert.Contains((SpellId)Base.Spell.LightHealing, player["Sira"].Magic.KnownSpells);
+        Assert.Equal(1, player.Slot("Tom", scroll).Amount);
+
+        player.Clear();
+        Read("Tom");
+        Assert.Equal(["InvMsg_ThisSpellIsAlreadyKnown"], player.Messages);
+        Assert.Equal(1, player.Slot("Tom", scroll).Amount);
     }
 
     [GameDataFact]

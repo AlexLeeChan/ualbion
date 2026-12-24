@@ -56,7 +56,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<DrinkItemEvent>(OnDrinkItem);
         OnAsync<ReadItemEvent>(OnReadItem);
         OnAsync<UseItemEvent>(OnUseItem);
-        On<ReadSpellScrollEvent>(OnReadSpellScroll);
+        OnAsync<ReadSpellScrollEvent>(OnReadSpellScroll);
         On<ConsumeItemChargeEvent>(OnConsumeCharge);
         On<ConsumeItemSlotChargeEvent>(OnConsumeSlotCharge);
         On<UseUpItemEvent>(OnUseUpItem);
@@ -1190,7 +1190,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
                 .FindChain(Assets.LoadEventSet(Base.EventSet.InventoryItems), null) != null;
     }
 
-    void OnReadSpellScroll(ReadSpellScrollEvent e)
+    async AlbionTask OnReadSpellScroll(ReadSpellScrollEvent e)
     {
         var inv = _getInventory(e.SlotId.Id);
         var slot = inv.GetSlot(e.SlotId.Slot);
@@ -1205,36 +1205,41 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         if (spell == null)
             return;
 
-        var tf = Resolve<ITextFormatter>();
-        var party = Resolve<IParty>();
-
-        var target = party.StatusBarOrder
-            .FirstOrDefault(x => (x.Effective.Magic.SpellClasses & spell.Class.ToFlag()) != 0);
+        // As in the original the last one who knows the school. There is never more than one in the game.
+        var target = Resolve<IParty>().StatusBarOrder.LastOrDefault(x =>
+            (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0
+            && (x.Effective.Magic.SpellClasses & spell.Class.ToFlag()) != 0);
 
         if (target == null)
         {
-            Raise(new HoverTextEvent(tf.Format(Base.SystemText.InvMsg_NoOneKnowsThisSpellClass)));
+            await RaiseA(new ShowMessageEvent(Base.SystemText.InvMsg_NoOneKnowsThisSpellClass));
             return;
         }
 
         if (target.Effective.Magic.KnownSpells.Contains(spell.Id))
         {
-            Raise(new HoverTextEvent(tf.Format(Base.SystemText.InvMsg_ThisSpellIsAlreadyKnown)));
+            await RaiseA(new ShowMessageEvent(Base.SystemText.InvMsg_ThisSpellIsAlreadyKnown));
             return;
         }
 
         if (target.Effective.Level < spell.LevelRequirement)
         {
-            Raise(new HoverTextEvent(tf.Format(Base.SystemText.InvMsg_ThisSpellsLevelIsTooHigh)));
+            await RaiseA(new ShowMessageEvent(Base.SystemText.InvMsg_ThisSpellsLevelIsTooHigh));
             return;
         }
 
         // INV-02: teach the spell to the validated learner (target), not the scroll's holder.
+        Raise(new SetContextEvent(ContextType.Subject, target.Id));
         Raise(new LearnSpellEvent(target.Id.ToSheet(), item.Spell));
-        Raise(new HoverTextEvent(tf.Format(Base.SystemText.InvMsg_XLearnedTheSpell)));
-        
-        slot.Amount--;
-        Update(e.SlotId.Id);
+
+        // The original forgets to take the scroll away, so it could be sold again
+        if (!ReadVar(V.User.Gameplay.OriginalFaults))
+        {
+            Remove(slot, 1);
+            Update(e.SlotId.Id);
+        }
+
+        await RaiseA(new ShowMessageEvent(Base.SystemText.InvMsg_XLearnedTheSpell));
     }
 
     AlbionTask TriggerItemChain(ItemId itemId, PartyMemberId? user = null)
