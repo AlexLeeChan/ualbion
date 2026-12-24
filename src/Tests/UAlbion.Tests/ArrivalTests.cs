@@ -93,8 +93,30 @@ public class ArrivalTests
         Do("teleport Map.TorontoDiscovery 35 55 North 255 0");
         Assert.Equal((MapId)Base.Map.TorontoDiscovery, Map);
         Assert.Contains("Map.TorontoDiscovery 35,55", _watcher.Chains);
+        Assert.True(PlayUntil(() => Position == (35, 52), 20), $"Nobody leaves the square, {Position}");
         Assert.True(PlayUntil(() => Map == Base.Map.TorontoDiscoveryWithJoe, 120), $"Still at {Map} {Position}");
         Assert.Contains("Map.TorontoDiscoveryWithJoe 22,9", _watcher.Chains); // And there it goes on
+    }
+
+    [GameDataFact]
+    public void ThePlayerLeavesASolidSquareTest()
+    {
+        // Seen in the original: from the edge of the water into the desert, where the sand divers wait. Not into the water
+        Go(Base.Map.Umajo, 143, 182);
+        Walk(-1, 0);
+        Assert.Equal((143, 182), Position);
+        Walk(0, 1);
+        Assert.Equal(["Map.Umajo 143,183"], _watcher.Chains);
+        Assert.Equal(SceneId.Combat, _game.Scene);
+    }
+
+    void Walk(int x, int y)
+    {
+        for (int i = 0; i < 30 && _game.Scene != SceneId.Combat; i++)
+        {
+            Do($"party_move {x} {y}");
+            _game.Run(1 / 30.0f);
+        }
     }
 
     [GameDataFact]
