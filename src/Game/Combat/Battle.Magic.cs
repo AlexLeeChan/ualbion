@@ -7,6 +7,7 @@ using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
+using UAlbion.Game.Magic;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Combat;
@@ -14,22 +15,29 @@ namespace UAlbion.Game.Combat;
 // Spells, magic items, and the two events of a round that nobody causes: traps, and effects that wear off
 public partial class Battle
 {
-    const int ItemSpellStrength = 50;
+    const int RoundsOfFrost = 3;
+    const int RoundsOfOtherEffects = 10;
+    const int HoursOfShield = 10;
+    const int ShieldAgainstBlows = 1, ShieldAgainstMagic = 2; // Numbers of the spells that last for hours
     SpellId _lastSpellOfTheRound;
 
-    // Scripts can prevent party members from casting, see EventAction
-    async AlbionTask CastWithScripts(Combatant caster)
+    /// <summary>Everybody can see the life points of the monsters</summary>
+    public bool IsLifeVisible { get; private set; }
+
+    // Scripts can prevent party members from casting, see EventAction. It doesn't matter whether a thing helps them.
+    async AlbionTask PerformMagic(Combatant caster)
     {
+        AlbionTask Deed() => caster.Order.Action == CombatAction.UseItem ? UseItem(caster) : Cast(caster);
         var spell = Assets.LoadSpell(caster.Order.Spell);
         if (!caster.IsParty || spell == null)
         {
-            await Cast(caster);
+            await Deed();
             return;
         }
 
         await Resolve<IEventActionManager>().Perform(EventAction.ForSpell(ActionType.CombatSpell, spell, caster.MemberId, async () =>
         {
-            await Cast(caster);
+            await Deed();
             return true;
         }));
     }
@@ -41,12 +49,10 @@ public partial class Battle
         if (spell == null)
             return;
 
-        // Whoever is short of spell points pays the rest with his life, less if he has a lot of stamina. A member of the
-        // party has to be able to afford it. A monster gives what it has and stays there without any life points: only
-        // the next one who hurts it defeats it.
+        // A member of the party has to be able to afford it. A monster gives what it has and stays there without any
+        // life points: only the next one who hurts it defeats it.
         int points = SpellPoints(caster);
-        int stamina = caster.Sheet.Attributes?.Stamina?.Current ?? 0;
-        int price = points >= spell.Cost ? 0 : (spell.Cost - points) * Math.Max(1, (100 - stamina) * 3 / 2 + 50) / 100;
+        int price = MagicRules.PriceInLife(spell.Cost, points, caster.Sheet.Attributes?.Stamina?.Current ?? 0);
         if (caster.IsParty && price > LifePoints(caster))
         {
             Info($"[Combat] {caster.Participant.SheetId} can't afford {order.Spell}");
@@ -73,14 +79,11 @@ public partial class Battle
         }
 
         ChangeSpellPoints(caster, -Math.Min(points, spell.Cost));
-
-        // RE'd mastery multiplier M = max(1, (mastery+50)/100); mastery is the per-spell
-        // 0..10000 value grown by MagicTalent on each cast (docs/re/RE_COMBAT.md "Punch-list RE").
-        ushort mastery = 0;
-        caster.Sheet.Magic?.SpellStrengths?.TryGetValue(order.Spell, out mastery);
-        int strength = Math.Max(1, (mastery + 50) / 100);
-        GrowSpellMastery(caster, order.Spell);
-        await ApplySpell(caster, spell, strength);
+        ushort skill = 0;
+        caster.Sheet.Magic?.SpellStrengths?.TryGetValue(order.Spell, out skill);
+        int talent = caster.Sheet.Attributes?.MagicTalent?.Current ?? 0;
+        Change(caster, x => x.Magic.SpellStrengths[order.Spell] = MagicRules.Practise(skill, talent));
+        await ApplySpell(caster, spell, MagicRules.Strength(skill));
     }
 
     /// <summary>Magic items work without spell points and always with the same strength, but use up a charge.</summary>
@@ -94,7 +97,7 @@ public partial class Battle
         Say(Base.SystemText.Magic_XCastsXWithX, args: [user.Sheet, spell, Assets.LoadItem(order.Item)]);
         await Talk();
         Raise(new ConsumeItemChargeEvent(user.MemberId, order.Item));
-        await ApplySpell(user, spell, ItemSpellStrength);
+        await ApplySpell(user, spell, MagicRules.ItemStrength);
     }
 
     /// <summary>Whom a spell hits when it is cast at a square: always only those it is meant for.</summary>
@@ -104,6 +107,7 @@ public partial class Battle
         var friends = Present.Where(x => x.IsParty == caster.IsParty);
         var targets = spell.Targets switch
         {
+            _ when SpellRule.Get(spell.Id)?.Kind == SpellKind.Blink => Present.Where(x => x.Tile == tile),
             _ when (spell.Targets & SpellTargets.AllMonsters) != 0 => enemies,
             _ when (spell.Targets & SpellTargets.RowOfMonsters) != 0 => enemies.Where(x => CombatGrid.Row(x.Tile) == CombatGrid.Row(tile)),
             _ when (spell.Targets & SpellTargets.OneMonster) != 0 => enemies.Where(x => x.Tile == tile),
@@ -115,102 +119,313 @@ public partial class Battle
         return targets.OrderBy(x => x.Tile).ToList();
     }
 
+    /// <summary>The wrath of the goddess chooses for itself. The stronger it is the more monsters it takes away.</summary>
+    List<Combatant> ChooseVictims(int strength)
+    {
+        var monsters = Monsters.OrderBy(x => x.Tile).ToList();
+        var chosen = new SortedSet<int>();
+        int count = Math.Min(monsters.Count, MagicRules.Part(monsters.Count, strength));
+        while (chosen.Count < count)
+            chosen.Add(Random.Generate(monsters.Count));
+
+        return chosen.Select(x => monsters[x]).ToList();
+    }
+
     async AlbionTask ApplySpell(Combatant caster, SpellData spell, int strength)
     {
         var order = caster.Order;
         _lastSpellOfTheRound = order.Spell;
+        if (SpellRule.Get(order.Spell) is not { } rule)
+            return;
 
-        // Some look for their victims themselves, or don't need any
-        bool isForSquare = spell.Targets is 0 or SpellTargets.MapTile;
-        bool choosesItself = SpellEffectRegistry.TryGet(order.Spell, out var effect) && effect is Spells.GoddessWrathEffect;
-        var targets = isForSquare ? [] : FindSpellTargets(caster, spell, order.Target);
-        if (targets.Count == 0 && !isForSquare)
+        if (rule.Kind is SpellKind.Trap or SpellKind.RemoveTrap)
         {
+            await ChangeTraps(caster, rule, strength);
+            return;
+        }
+
+        var targets = rule.Kind switch
+        {
+            SpellKind.MassDestruction => ChooseVictims(strength),
+            SpellKind.ShieldForCaster or SpellKind.Withdrawal => [caster],
+            _ => FindSpellTargets(caster, spell, order.Target)
+        };
+
+        if (targets.Count == 0)
+        {
+            if (rule.Kind == SpellKind.Healing) // Nobody says anything
+                return;
+
             Say(Base.SystemText.Magic_XSpellDoesNotHitAnybody, caster);
             caster.Order = CombatOrder.None;
             await Talk();
             return;
         }
 
-        if (targets.Count > 0)
-            Raise(new CombatSpellCastEvent(order.Spell, caster.Tile, targets.Select(x => x.Tile).ToList()));
-        Raise(new CombatCastEvent(order.Spell)); // cast SFX (CombatAudio)
-
-        foreach (var target in isForSquare || choosesItself ? [caster] : targets)
+        TraceLog.Emit("combat_cast", ("actor", caster.Participant.SheetId), ("spell", order.Spell), ("target", order.Target), ("strength", strength));
+        var show = _view.StartSpell(order.Spell, caster.Tile, strength);
+        var hit = new List<int>();
+        show.Begin(targets.Select(x => x.Tile).ToList());
+        await Settle();
+        foreach (var target in targets)
         {
-            var before = CombatBuffs.KindsOf(target.Participant);
-            var outcome = SpellEffectRegistry.Cast(order.Spell, BuildContext(caster, target, order.Target, strength));
-            Info($"[Combat] {caster.Participant.SheetId} casts {order.Spell} at {target}: {outcome}");
-            TraceLog.Emit("combat_cast", ("actor", caster.Participant.SheetId), ("spell", order.Spell), ("target", target.Participant.SheetId), ("outcome", outcome));
-            foreach (var kind in CombatBuffs.KindsOf(target.Participant).Except(before))
-                if (EffectTexts(kind) is { } texts)
-                    Say(texts.Begin, args: target.Sheet);
+            int tile = target.Tile;
+            show.Approach(tile);
+            await Settle();
+            int left = await Defend(target, rule, strength);
+            Info($"[Combat] {caster.Participant.SheetId} casts {order.Spell} at {target}: {left} of {strength} %");
+            if (left <= 0)
+                continue;
 
+            hit.Add(tile);
+            show.Hit(tile);
+            await Until(() => show.HasStruck, LongestAnimation);
+            await Affect(caster, target, order, rule, left);
             await Settle();
             await Talk();
             if (_combatEnded)
                 return;
         }
+
+        show.End(hit);
+        await Settle();
     }
 
-    SpellCastContext BuildContext(Combatant caster, Combatant target, int tile, int strength) => new()
+    /// <summary>Returns how much of the spell is left</summary>
+    async AlbionTask<int> Defend(Combatant target, SpellRule rule, int strength)
     {
-        Caster = caster?.Participant,
-        Target = target.Participant,
-        CombatTargetPosition = tile,
-        SpellStrength = (byte)(caster?.Sheet?.Level ?? 1),
-        MasteryMultiplier = strength,
-        Random = max => Random.Generate(max),
-        RaiseEvent = Raise,
-        ApplyDamage = (x, amount) => Damage(Find(x), amount),
-        ApplyHeal = (x, amount) => Heal(Find(x), amount),
-        PlaceTrap = (square, trap) => _traps[square] ??= trap, // There is only room for one
-        RemoveTrap = square => _traps[square] = null,
-        GetLiveEnemies = () => Present.Where(x => x.IsParty != caster?.IsParty).OrderBy(x => x.Tile).Select(x => x.Participant).ToList(),
-        GetAllies = () => Present.Where(x => x.IsParty == caster?.IsParty).Select(x => x.Participant).ToList(),
-        HoursAwake = () => TryResolve<IGameState>()?.HoursSinceResting ?? 0,
-        ModifySp = (x, delta) => ChangeSpellPoints(Find(x), delta),
-        GetActiveSpellPct = (x, type) => ActiveSpell(Find(x), type),
-        // Instant kill = LP wipe through the normal damage path so death / corpse /
-        // XP-pool handling resolve identically (the original's fcn.0004e247).
-        InstantKill = x => Damage(Find(x), Math.Max(1, LifePoints(Find(x)))),
-        SoulRise = x => Raise(new CombatSoulRiseEvent(Find(x).Tile)), // banish dissolve VFX
-        ApplyCondition = (x, condition) => SetCondition(Find(x), condition),
-        GetConditions = x => Conditions(Find(x)),
-        Withdraw = () =>
+        bool isAttack = rule.Kind switch
         {
-            foreach (var member in Present.Where(x => x.IsParty).ToList())
-                RunAway(member);
-        },
-        ReportDefence = (x, defence) => Say(defence switch
-        {
-            SpellDefence.Immune => Base.SystemText.Magic_ThisSpellHasNoEffectOnX,
-            SpellDefence.Complete => Base.SystemText.Magic_XManagedToCompletelyDeflectTheSpell,
-            SpellDefence.Partial => Base.SystemText.Magic_XManagedToPartiallyDeflectTheSpell,
-            _ => Base.SystemText.Magic_XWasNotAbleToDeflectTheSpell
-        }, args: x.Effective)
-    };
+            SpellKind.Damage or SpellKind.Frost or SpellKind.Dazzle or SpellKind.Condition or SpellKind.Fear => rule.CanBeResisted,
+            SpellKind.Destruction or SpellKind.MassDestruction or SpellKind.StealLife or SpellKind.StealMagic or SpellKind.Trap => true,
+            SpellKind.Blink => true, // Even friends defend themselves
+            _ => false
+        };
 
-    void GrowSpellMastery(Combatant caster, SpellId spellId)
+        if (!isAttack)
+            return strength;
+
+        int kind = target.IsParty ? 0 : target.Sheet.UnknownE;
+        if (!target.IsParty && ((kind & rule.Immune) != 0 || (kind & rule.Only) == 0))
+        {
+            Say(Base.SystemText.Magic_ThisSpellHasNoEffectOnX, args: target.Sheet);
+            await Talk();
+            return 0;
+        }
+
+        int resistance = target.Sheet.Attributes?.MagicResistance?.Current ?? 0;
+        int left = MagicRules.StrengthAfterDefence(strength, resistance, ActiveSpell(target, ShieldAgainstMagic));
+        Say(left == 0 ? Base.SystemText.Magic_XManagedToCompletelyDeflectTheSpell
+            : resistance > 0 ? Base.SystemText.Magic_XManagedToPartiallyDeflectTheSpell
+            : Base.SystemText.Magic_XWasNotAbleToDeflectTheSpell, args: target.Sheet);
+
+        if (left == 0)
+        {
+            _view.ShowDeflection(target.Tile);
+            await Settle();
+        }
+
+        await Talk();
+        return left;
+    }
+
+    async AlbionTask Affect(Combatant caster, Combatant target, CombatOrder order, SpellRule rule, int strength)
     {
-        // Mastery improves with use (RE post-cast fcn.000603ae: mastery += MagicTalent, cap 10000).
-        var sheet = caster.IsParty ? TryResolve<IGameState>()?.GetSheet(caster.Participant.SheetId) : caster.Monster.Sheet;
-        var strengths = sheet?.Magic?.SpellStrengths;
-        int talent = sheet?.Attributes?.MagicTalent?.Current ?? 0;
-        if (strengths == null || talent <= 0)
+        switch (rule.Kind)
+        {
+            case SpellKind.Damage:
+                Damage(target, MagicRules.Part(rule.Value, strength));
+                break;
+
+            case SpellKind.Frost:
+                AddEffect(target, CombatEffect.Frozen, strength);
+                await Talk();
+                Damage(target, MagicRules.Part(rule.Value, strength));
+                break;
+
+            case SpellKind.Dazzle: AddEffect(target, CombatEffect.Dazzled, strength); break;
+            case SpellKind.Haste: AddEffect(target, CombatEffect.Accelerated, strength); break;
+            case SpellKind.Rage: AddEffect(target, CombatEffect.Berserk, strength); break;
+            case SpellKind.Condition: SetCondition(target, rule.Condition ?? default); break;
+            case SpellKind.Fear when target.IsParty: SetCondition(target, PlayerCondition.Panicking); break;
+            case SpellKind.Fear: Change(target, x => x.Morale = (byte)Math.Max(0, x.Morale - MagicRules.LostCourage(strength))); break;
+
+            case SpellKind.Healing when target.IsParty:
+                Heal(target, MagicRules.Healing(target.Sheet.Combat.LifePoints.Max, rule.Value, strength));
+                break;
+
+            case SpellKind.Shield or SpellKind.ShieldForCaster when target.IsParty:
+                foreach (int type in new[] { ShieldAgainstBlows, ShieldAgainstMagic })
+                    Raise(new AddActiveSpellEvent(target.MemberId, type, (ushort)MagicRules.Part(HoursOfShield, strength), (ushort)strength));
+                break;
+
+            case SpellKind.Destruction or SpellKind.MassDestruction: Destroy(target); break;
+
+            case SpellKind.StealLife:
+            {
+                // He gets all of it, even when his victim didn't have that much
+                int amount = MagicRules.Part(target.Sheet.Combat.LifePoints.Max, MagicRules.Part(rule.Value, strength));
+                int max = caster.Sheet.Combat.LifePoints.Max;
+                Damage(target, amount);
+                Change(caster, x => x.Combat.LifePoints.Current = (ushort)Math.Max(x.Combat.LifePoints.Current, Math.Min(max, x.Combat.LifePoints.Current + amount)));
+                break;
+            }
+
+            case SpellKind.StealMagic:
+            {
+                int amount = MagicRules.Part(target.Sheet.Magic.SpellPoints.Max, MagicRules.Part(rule.Value, strength));
+                amount = Math.Min(amount, SpellPoints(target));
+                ChangeSpellPoints(target, -amount);
+                ChangeSpellPoints(caster, amount);
+                break;
+            }
+
+            case SpellKind.Blink: Blink(target, order.Destination); break;
+            case SpellKind.LifeView: IsLifeVisible = true; break;
+
+            case SpellKind.Withdrawal:
+                foreach (var member in Present.Where(x => x.IsParty).ToList())
+                    RunAway(member);
+                break;
+        }
+    }
+
+    /// <summary>From one square to another in no time. It takes the order away from the one it is done to.</summary>
+    void Blink(Combatant x, int destination)
+    {
+        if ((Conditions(x) & (PlayerConditions.Unconscious | PlayerConditions.Paralysed)) != 0)
+        {
+            Say(Base.SystemText.Magic_ThisMonsterCannotBeTeleported);
+            return;
+        }
+
+        if (destination < 0 || _tiles[destination] != null)
+        {
+            Say(Base.SystemText.Magic_TheTeleportTargetIsAlreadyOccupied);
+            return;
+        }
+
+        PutOn(x, [destination], false);
+        x.Order = CombatOrder.None;
+    }
+
+    /// <summary>The squares where somebody can be teleported to</summary>
+    uint BlinkDestinations(Combatant x)
+    {
+        uint taken = Present.Aggregate(0u, (squares, y) => squares | CombatGrid.Bit(y.Tile));
+        return (x.IsParty ? CombatGrid.PartyArea & ~DestinationsOfFriends(x) : CombatGrid.MonsterArea) & ~taken;
+    }
+
+    // ------------------------------------------------------------------ effects that last some rounds
+
+    /// <summary>If he is under this effect already, only the rounds are counted anew.</summary>
+    void AddEffect(Combatant x, CombatEffect effect, int strength)
+    {
+        int rounds = MagicRules.Rounds(effect == CombatEffect.Frozen ? RoundsOfFrost : RoundsOfOtherEffects, strength);
+        if (x.Effects.ContainsKey(effect))
+        {
+            x.Effects[effect] = rounds;
+            return;
+        }
+
+        var condition = effect switch { CombatEffect.Frozen => PlayerCondition.Paralysed, CombatEffect.Dazzled => PlayerCondition.Blind, _ => (PlayerCondition?)null };
+        if (x.IsParty && condition != null && (Conditions(x) & condition.Value.ToFlag()) == 0)
+            Say(ConditionText(condition.Value), subject: x);
+
+        if (effect == CombatEffect.Berserk)
+        {
+            var sheet = OwnSheet(x);
+            x.Rage = new RageBonus(
+                sheet.Attributes.Strength.Current / 2,
+                sheet.Skills.CloseCombat.Current / 2,
+                sheet.Skills.RangedCombat.Current / 2,
+                sheet.Skills.CriticalChance.Current / 2,
+                sheet.Combat.BaseAttack / 2);
+            Damage(x, LifePoints(x) / 4);
+        }
+
+        x.Effects[effect] = rounds;
+        Say(EffectTexts(effect).Begin, args: x.Sheet);
+    }
+
+    void RemoveEffect(Combatant x, CombatEffect effect)
+    {
+        if (!x.Effects.Remove(effect))
             return;
 
-        strengths.TryGetValue(spellId, out var current);
-        strengths[spellId] = CombatFormulas.GrowMastery(current, talent);
+        if (effect == CombatEffect.Berserk)
+            x.Rage = RageBonus.None;
 
-        // The effective sheet holds a copy that is only renewed by this
-        if (caster.IsParty)
-            Raise(new Events.Inventory.InventoryChangedEvent(new Formats.Assets.Inv.InventoryId(sheet.Id)));
-        else
-            caster.Monster.Refresh();
+        if (!OriginalFaults)
+            return;
+
+        // The original doesn't know any more what he was like before
+        switch (effect)
+        {
+            case CombatEffect.Frozen: ClearCondition(x, PlayerCondition.Paralysed); break;
+            case CombatEffect.Dazzled: ClearCondition(x, PlayerCondition.Blind); break;
+            case CombatEffect.Berserk: Change(x, LosePointsAfterRage); break;
+        }
     }
 
-    // ------------------------------------------------------------------ events of the round
+    // A half more and then a third less, rounded down both times
+    static void LosePointsAfterRage(CharacterSheet sheet)
+    {
+        static ushort Undo(int value) => (ushort)(value * 3 / 2 * 2 / 3);
+        foreach (var x in new[] { sheet.Attributes.Strength, sheet.Skills.CloseCombat, sheet.Skills.RangedCombat, sheet.Skills.CriticalChance })
+            x.Current = Undo(x.Current);
+        sheet.Combat.BaseAttack = Undo(sheet.Combat.BaseAttack);
+    }
+
+    void RemoveEffects(Combatant x)
+    {
+        foreach (var effect in x.Effects.Keys.ToList())
+            RemoveEffect(x, effect);
+    }
+
+    static (Base.SystemText Begin, Base.SystemText End) EffectTexts(CombatEffect effect) => effect switch
+    {
+        CombatEffect.Accelerated => (Base.SystemText.CombatEffect_XHasBeenMagicallyAccelerated, Base.SystemText.CombatEffect_XMagicalAccelerationIsOver),
+        CombatEffect.Frozen => (Base.SystemText.CombatEffect_XIsFrozen, Base.SystemText.CombatEffect_XIsNotFrozenAnymore),
+        CombatEffect.Dazzled => (Base.SystemText.CombatEffect_XHasBeenBlinded, Base.SystemText.CombatEffect_XIsNotBlindAnymore),
+        _ => (Base.SystemText.CombatEffect_XHasGoneBerserk, Base.SystemText.CombatEffect_XIsNoLongerBerserk)
+    };
+
+    async AlbionTask WearOffEffects()
+    {
+        foreach (var x in Present.OrderBy(x => x.Tile).ToList())
+        {
+            foreach (var effect in x.Effects.Keys.Order().ToList())
+            {
+                if (--x.Effects[effect] > 0)
+                    continue;
+
+                Say(EffectTexts(effect).End, args: x.Sheet);
+                RemoveEffect(x, effect);
+                await Talk();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ traps
+
+    async AlbionTask ChangeTraps(Combatant caster, SpellRule rule, int strength)
+    {
+        var order = caster.Order;
+        uint squares = SpellRule.IsForRowOfSquares(order.Spell) ? CombatGrid.RowOf(order.Target) : CombatGrid.Bit(order.Target);
+        var show = _view.StartSpell(order.Spell, caster.Tile, strength);
+        for (int tile = 0; tile < CombatGrid.Size; tile++)
+        {
+            // There is only room for one
+            if (!CombatGrid.Contains(squares, tile) || _traps[tile] == null != (rule.Kind == SpellKind.Trap))
+                continue;
+
+            show.Hit(tile);
+            await Until(() => show.HasStruck, LongestAnimation);
+            _traps[tile] = rule.Kind == SpellKind.Trap ? new CombatTrap(order.Spell, strength, rule.Value, rule.Stays) : null;
+            await Settle();
+        }
+    }
 
     /// <summary>
     /// Once per round every trap with somebody on it goes off, friend or foe. It doesn't matter whether he has
@@ -226,37 +441,20 @@ public partial class Battle
             Say(Base.SystemText.CombatMsg_XTriggeredATrap, victim, victim);
             await Talk();
 
-            int strength = Spells.SpellSuccessGate.Margin(BuildContext(null, victim, tile, trap.Strength), victim.Participant);
+            var show = _view.StartSpell(trap.Spell, tile, trap.Strength);
+            show.GoOff(tile);
+            await Until(() => show.HasStruck, LongestAnimation);
+            int strength = await Defend(victim, SpellRule.Get(trap.Spell), trap.Strength);
+            if (strength > 0)
+                Damage(victim, MagicRules.Part(trap.Damage, strength));
+
+            await Settle();
             if (!trap.Stays)
                 _traps[tile] = null;
 
-            if (strength > 0)
-                Damage(victim, Math.Max(1, strength * trap.Damage / 100));
-
-            await Settle();
             await Talk();
             if (_combatEnded)
                 return;
-        }
-    }
-
-    static (Base.SystemText Begin, Base.SystemText End)? EffectTexts(CombatBuffs.BuffKind kind) => kind switch
-    {
-        CombatBuffs.BuffKind.Berserk => (Base.SystemText.CombatEffect_XHasBeenMagicallyAccelerated, Base.SystemText.CombatEffect_XMagicalAccelerationIsOver),
-        CombatBuffs.BuffKind.Freeze => (Base.SystemText.CombatEffect_XIsFrozen, Base.SystemText.CombatEffect_XIsNotFrozenAnymore),
-        CombatBuffs.BuffKind.Strength => (Base.SystemText.CombatEffect_XHasGoneBerserk, Base.SystemText.CombatEffect_XIsNoLongerBerserk), // One of several
-        _ => null
-    };
-
-    async AlbionTask WearOffEffects()
-    {
-        foreach (var (participant, kind) in CombatBuffs.TickRound())
-        {
-            if (EffectTexts(kind) is not { } texts || Find(participant) is not { IsGone: false } x)
-                continue;
-
-            Say(texts.End, args: x.Sheet);
-            await Talk();
         }
     }
 

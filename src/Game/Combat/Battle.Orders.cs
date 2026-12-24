@@ -5,6 +5,7 @@ using UAlbion.Config;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Magic;
 
 namespace UAlbion.Game.Combat;
 
@@ -12,7 +13,7 @@ namespace UAlbion.Game.Combat;
 public partial class Battle
 {
     bool _hasAdvanced;
-    (Combatant Actor, CombatAction Action, SpellId Spell, ItemId Item, uint Allowed)? _pick;
+    (Combatant Actor, CombatAction Action, SpellId Spell, ItemId Item, uint Allowed, int Blinking)? _pick;
 
     Combatant FindMember(SheetId id) => Present.FirstOrDefault(x => x.IsParty && x.Participant.SheetId == id);
 
@@ -69,8 +70,12 @@ public partial class Battle
             case CombatAction.UseItem:
             {
                 uint friends = Present.Where(x => x.IsParty == actor.IsParty).Aggregate(0u, (squares, x) => squares | CombatGrid.Bit(x.Tile));
+                if (SpellRule.Get(spellId)?.Kind == SpellKind.Blink)
+                    return (action, Present.Aggregate(0u, (squares, x) => squares | CombatGrid.Bit(x.Tile)), 0, Base.SystemText.Magic_TeleportWho);
+
                 return (Assets.LoadSpell(spellId)?.Targets ?? 0) switch
                 {
+                    SpellTargets.MapTile when SpellRule.IsForRowOfSquares(spellId) => (action, CombatGrid.MonsterArea, 0, Base.SystemText.Magic_CastSpellOnWhichRowOfMonsters),
                     SpellTargets.Party => (action, friends, 0, Base.SystemText.Magic_CastSpellOnWhichMember),
                     SpellTargets.OneMonster => (action, EnemiesOf(actor), 0, Base.SystemText.Magic_CastSpellOnWhichMonster),
                     SpellTargets.RowOfMonsters => (action, CombatGrid.MonsterArea, 0, Base.SystemText.Magic_CastSpellOnWhichRowOfMonsters),
@@ -134,8 +139,8 @@ public partial class Battle
         if (allowed == 0)
             return;
 
-        _pick = (actor, action, e.Spell, e.Item, allowed);
-        Raise(new CombatSquaresEvent(allowed, refused));
+        _pick = (actor, action, e.Spell, e.Item, allowed, -1);
+        Raise(new CombatSquaresEvent(allowed, refused, text == Base.SystemText.Magic_CastSpellOnWhichRowOfMonsters));
     }
 
     void OnTilePicked(int tile)
@@ -143,7 +148,19 @@ public partial class Battle
         if (_pick is not { } pick || !CombatGrid.Contains(pick.Allowed, tile))
             return;
 
-        pick.Actor.Order = new CombatOrder(pick.Action, tile, pick.Spell, pick.Item);
+        // Whoever is teleported needs a second square
+        if (pick.Blinking < 0 && _tiles[tile] is { } traveller && SpellRule.Get(pick.Spell)?.Kind == SpellKind.Blink)
+        {
+            uint destinations = BlinkDestinations(traveller);
+            _pick = pick with { Allowed = destinations, Blinking = tile };
+            Say(Base.SystemText.Magic_TeleportWhere);
+            Raise(new CombatSquaresEvent(destinations, 0));
+            return;
+        }
+
+        pick.Actor.Order = pick.Blinking < 0
+            ? new CombatOrder(pick.Action, tile, pick.Spell, pick.Item)
+            : new CombatOrder(pick.Action, pick.Blinking, pick.Spell, pick.Item) { Destination = tile };
         EndPick();
         Info($"[Combat] {pick.Actor}");
     }
@@ -193,7 +210,20 @@ public partial class Battle
             return;
         }
 
-        actor.Order = new CombatOrder(action, target, spell, e.Item);
+        int destination = -1;
+        if (SpellRule.Get(spell)?.Kind == SpellKind.Blink)
+        {
+            uint destinations = BlinkDestinations(_tiles[target]);
+            destination = e.Destination >= 0 ? e.Destination : CombatGrid.Pick(destinations, FirstOne.Instance);
+            if (!CombatGrid.Contains(destinations, destination))
+            {
+                Info($"[Combat] {e} refused");
+                Say(Base.SystemText.Magic_TeleportWhere);
+                return;
+            }
+        }
+
+        actor.Order = new CombatOrder(action, target, spell, e.Item) { Destination = destination };
     }
 
     sealed class FirstOne : IRandom
@@ -245,7 +275,7 @@ public partial class Battle
     }
 
     bool HasSpellTarget(Combatant caster, SpellData spell, int tile)
-        => spell.Targets is 0 or SpellTargets.MapTile || FindSpellTargets(caster, spell, tile).Count > 0;
+        => spell.Targets is 0 || SpellRule.Get(spell.Id)?.Kind is SpellKind.Trap or SpellKind.RemoveTrap || FindSpellTargets(caster, spell, tile).Count > 0;
 
     /// <summary>
     /// The party moves towards the enemy, i.e. everything else comes one row closer. This happens at once, but not

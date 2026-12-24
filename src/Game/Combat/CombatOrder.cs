@@ -13,6 +13,9 @@ namespace UAlbion.Game.Combat;
 /// <param name="Item">The item to use</param>
 public sealed record CombatOrder(CombatAction Action, IReadOnlyList<int> Path, SpellId Spell = default, ItemId Item = default)
 {
+    /// <summary>Where somebody is teleported to, -1 for everything else</summary>
+    public int Destination { get; init; } = -1;
+
     public static CombatOrder None { get; } = new(CombatAction.None, []);
     public CombatOrder(CombatAction action, int target, SpellId spell = default, ItemId item = default) : this(action, [target], spell, item) { }
 

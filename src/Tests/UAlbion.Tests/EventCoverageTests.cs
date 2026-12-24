@@ -448,9 +448,7 @@ public class EventCoverageTests
     {
         var sira = (PartyMemberId)Base.PartyMember.Sira;
         game.Do("add_party_member PartyMember.Sira");
-        var spell = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Spell)
-            .Select(x => game.Assets.LoadSpell(x))
-            .First(x => x is { Class: Formats.Assets.SpellClass.DjiKas, OffsetInClass: > 0, Cost: > 0 }).Id;
+        var spell = (SpellId)Base.Spell.LightHealing; // Possible everywhere
 
         // She does carry some
         game.Do("change_item PartyMember.Sira Item.TriifalaiSeed SetToMinimum");

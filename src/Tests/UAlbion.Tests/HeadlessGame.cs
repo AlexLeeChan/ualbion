@@ -77,7 +77,7 @@ sealed class HeadlessGame
             .Attach(BuildScenes())
             // From here on in the same order as in Albion.cs, as that decides who handles an event first
             .Attach(State)
-            .Attach(new UAlbion.Game.Magic.PartyMagicMenu())
+            .Attach(new UAlbion.Game.Magic.FieldMagic())
             .Attach(random ?? new RandomNumberGenerator())
             .Attach(new VideoManager());
 

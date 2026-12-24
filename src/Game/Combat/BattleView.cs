@@ -26,8 +26,7 @@ namespace UAlbion.Game.Combat;
 /// original has no party battle sprites). Render classes 2/3/4 (MONCHAR +0x0D) get the
 /// RE'd sine hover bob (±4-6 world units, 3.0-4.95 s, random phase; 2/4 add an X sway);
 /// class 2 (ghostly) draws translucent; multi-tile moves lerp along their
-/// waypoints. Banished demonic corpses play the soul-rise lift/shrink/fade with 3 wisps
-/// (RE 6 worker 0xa1b20). Shadows are 50 %-opacity silhouettes instead of the darkening
+/// waypoints. Shadows are 50 %-opacity silhouettes instead of the darkening
 /// LUT blit (deliberate deviation).
 ///
 /// The battle waits for the view before it goes on, see <see cref="IsBusy"/>.
@@ -67,13 +66,8 @@ public partial class BattleView : GameComponent
                 ? SwayAmplitude * MathF.Sin(2 * MathF.PI * SwayPhase / SwayPeriod)
                 : 0;
 
-        // Soul-rise dissolve (RE 6 worker 0xa1b20): a banished demon's body rises in
-        // world-Y at 250 units/frame toward 26000, shrinking by 3%/frame (floor 10%),
-        // drawn translucent, then is removed. Spawns 3 rising soul wisps. Replaces the
-        // normal Die-and-freeze for that mob.
-        public bool SoulRising;
-        public float SoulRiseWorldY;     // world units risen so far
-        public float SoulRiseScale = 1f; // shrinks toward 0.1
+        public MonsterShape Shape { get; } = new(); // Changed by spells
+        public SpellParticle Ice; // While he is frozen
 
         // Walking (RE 5A, vtable_2 sub 3 @0x52019): the sprite interpolates along
         // the waypoints at N engine frames per tile (N = Move anim length), stepping
@@ -120,29 +114,21 @@ public partial class BattleView : GameComponent
     // worldZ-descending qsort), then hit effects on top. These sprites are NoDepthTest,
     // so the DrawLayer IS the draw order — rows must get distinct layers or overlapping
     // monsters with different textures would sort arbitrarily.
-    public const DrawLayer BackdropLayer = (DrawLayer)0x2F0;
-    const DrawLayer ShadowLayer = (DrawLayer)0x2F1;
+    public const DrawLayer BackdropLayer = (DrawLayer)0x204;
+    const DrawLayer ShadowLayer = (DrawLayer)0x205;
     const DrawLayer EffectLayer = (DrawLayer)0x2FE;
-    static DrawLayer RowLayer(int row) => (DrawLayer)(0x2F2 + row); // rows 0..3 => 0x2F2..0x2F5
+    const DrawLayer TintLayer = (DrawLayer)0x2FF;
+    const int SlicesPerRow = 16; // Between two rows there is room for the spells
+    static DrawLayer RowLayer(int row) => (DrawLayer)(0x230 + (2 * SlicesPerRow + 1) * row);
 
-    // Soul-rise tuning, RE 6 worker 0xa1b20 (world units; tile = 64): body lifts at
-    // 250 u/frame to 26000, shrinks 3%/frame (floor 10%); 3 wisps rise at 100-150 u/frame.
-    const float SoulRiseSpeed = 250f;
-    const float SoulRiseTargetY = 26000f;
-    const float SoulRiseShrinkPerFrame = 0.03f;
-    const float SoulRiseMinScale = 0.10f;
-
+    const float BackdropHeight = 192;
     /// <summary>Supernatural creatures and ghosts don't leave a corpse</summary>
     const int VanishingClassMask = 0x44;
-
-    sealed class Wisp { public Sprite Sprite; public float UiX; public float UiY; public float VelUiY; public int Frames; }
 
     readonly IReadOnlyBattle _battle;
     readonly Dictionary<int, Mob> _mobs = [];
     readonly List<Mob> _corpses = [];
-    readonly List<Mob> _soulRisers = []; // banished demons mid-dissolve (detached from their cleared tile)
     readonly List<Mob> _fleeing = [];
-    readonly List<Wisp> _wisps = [];
     int _ticks;
     int _steps;
     bool _hasStarted;
@@ -157,13 +143,14 @@ public partial class BattleView : GameComponent
         On<CombatFleeEvent>(OnFlee);
         On<CombatHitEvent>(OnHit);
         On<CombatWalkEvent>(OnWalk);
-        On<CombatSoulRiseEvent>(OnSoulRise);
-        On<CombatSpellCastEvent>(OnSpellCast);
+        On<CombatDestroyedEvent>(OnDestroyed);
+        On<CombatBlinkEvent>(OnBlink);
     }
 
     /// <summary>True as long as anything that somebody did is still to be seen. Hovering and lying around don't count.</summary>
     public bool IsBusy =>
         _effects.Count > 0
+        || IsShowingSpell
         || _fleeing.Count > 0
         || _mobs.Values.Any(x => x.Frames != null && !x.IsFlinching || x.Walking || x.Dying)
         || _corpses.Any(x => x.AnimationStep < x.Frames.Length - 1);
@@ -179,10 +166,12 @@ public partial class BattleView : GameComponent
     /// <summary>The party stands just behind the camera, close together.</summary>
     static Vector3 PartyPosition(int tile) => new(16f * (tile % SavedGame.CombatColumns) - 40f, 80f, -110f);
 
+    const float NearestDepth = -110f;
+
     static (float X, float Y, float Scale) Project(Vector3 p)
     {
-        const float Focal = 148f, CameraHeight = 83f, Nearest = -110f;
-        float invDepth = Focal / (Math.Max(p.Z, Nearest) + Focal);
+        const float Focal = 148f, CameraHeight = 83f;
+        float invDepth = Focal / (Math.Max(p.Z, NearestDepth) + Focal);
         return (180f + p.X * invDepth, 96f + (CameraHeight - p.Y) * invDepth, invDepth);
     }
 
@@ -214,41 +203,20 @@ public partial class BattleView : GameComponent
 
     // ------------------------------------------------------------------ what the monsters do
 
-    /// <summary>
-    /// Banish dissolve (RE 6): mark the mob soul-rising (it lifts/shrinks/fades and is
-    /// then removed instead of becoming a corpse) and spawn 3 rising translucent wisps
-    /// (combat-gfx #40). Arrives before the kill's CombatHitEvent, which OnHit then skips.
-    /// </summary>
-    void OnSoulRise(CombatSoulRiseEvent e)
+    /// <summary>A spell has left nothing of a monster.</summary>
+    void OnDestroyed(CombatDestroyedEvent e)
     {
-        if (!_mobs.TryGetValue(e.TileIndex, out var mob))
+        if (_mobs.Remove(e.TileIndex, out var mob))
+            TakeAway(mob);
+    }
+
+    void OnBlink(CombatBlinkEvent e)
+    {
+        if (!_mobs.Remove(e.FromTile, out var mob))
             return;
 
-        mob.SoulRising = true;
-        mob.Sprite.Flags = mob.Sprite.Flags.SetOpacity(0.6f);
-
-        // Spawn 3 rising translucent soul wisps (RE 6: comgfx #40, render kind 8) near the
-        // body's feet point, drifting up. Velocity is in UI pixels (the exact world-unit
-        // figure isn't player-distinguishable; the body lift/shrink below uses the RE
-        // constants verbatim).
-        var (x, y, _) = Project(Ground(e.TileIndex));
-        var rng = TryResolve<IRandom>();
-        int Roll(int n) => rng?.Generate(n) ?? 0;
-        for (int i = 0; i < 3; i++)
-        {
-            var sprite = AttachChild(new Sprite(
-                (SpriteId)Base.CombatGfx.HGradientBlue, // comgfx #40 = soul sprite (RE 6)
-                EffectLayer,
-                SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-                SpriteFlags.LeftAligned.SetOpacity(0.6f)));
-            _wisps.Add(new Wisp
-            {
-                Sprite = sprite,
-                UiX = x + (Roll(21) - 10),  // ±10 UI px jitter
-                UiY = y - Roll(20),         // staggered over the body's lower band
-                VelUiY = 2f + Roll(2)       // 2-3 UI px/frame up
-            });
-        }
+        _mobs[e.ToTile] = mob;
+        mob.Tile = e.ToTile;
     }
 
     /// <summary>
@@ -287,19 +255,12 @@ public partial class BattleView : GameComponent
 
     void OnHit(CombatHitEvent e)
     {
-        if (e.Heal)
-            return;
-
         if (e.Killed)
         {
             // Die-and-freeze: vtable_2 sub 9 plays Die then leaves the sprite on the LAST
             // Die frame as a corpse (non-demonic ground monsters — the common case).
-            // A banished demon is already soul-rising — leave it to that path, don't
-            // overwrite it with the corpse freeze or splash.
             if (_mobs.TryGetValue(e.TileIndex, out var mob))
             {
-                if (mob.SoulRising)
-                    return;
                 mob.Frames = FramesOf(mob, CombatAnimationId.Die);
                 mob.AnimationStep = 0;
                 mob.Dying = true;
@@ -389,9 +350,10 @@ public partial class BattleView : GameComponent
         _hasStarted = true;
         UpdateCorpses(stepAnims);
         UpdateFleeing();
-        UpdateSoulRisers();
-        UpdateWisps();
         UpdateEffects();
+        if (isStep)
+            UpdateSpells(stepAnims);
+        LayoutParticles();
     }
 
     // A dying monster's tile is cleared by Battle the moment it's killed.
@@ -399,10 +361,10 @@ public partial class BattleView : GameComponent
     {
         mob.Shadow?.Remove();
         mob.Shadow = null;
+        if (mob.Ice != null)
+            mob.Ice.IsGone = true;
 
-        if (mob.SoulRising) // Banished: keep dissolving upward as a detached sprite.
-            _soulRisers.Add(mob);
-        else if (mob.Dying && (mob.Participant.Effective.UnknownE & VanishingClassMask) != 0)
+        if (mob.Dying && (mob.Participant.Effective.UnknownE & VanishingClassMask) != 0)
         {
             SpawnExplosion(mob);
             mob.Sprite.Remove();
@@ -494,29 +456,6 @@ public partial class BattleView : GameComponent
         LayoutMob(mob, frames == null ? 0 : frames[mob.AnimationStep % frames.Length]);
     }
 
-    /// <summary>
-    /// Banished demons (RE 6 worker 0xa1b20 phase C): the body rises in world-Y at
-    /// 250 units/frame toward 26000, shrinking 3%/frame (floor 10%) and drawn translucent,
-    /// then is removed. The grid tile is already cleared, so these are detached sprites.
-    /// </summary>
-    void UpdateSoulRisers()
-    {
-        for (int i = _soulRisers.Count - 1; i >= 0; i--)
-        {
-            var m = _soulRisers[i];
-            m.SoulRiseWorldY = Math.Min(SoulRiseTargetY, m.SoulRiseWorldY + SoulRiseSpeed);
-            m.SoulRiseScale = Math.Max(SoulRiseMinScale, m.SoulRiseScale - SoulRiseShrinkPerFrame);
-
-            LayoutMob(m, 0); // idle frame; the rise offset + shrink come from the soul-rise state
-
-            if (m.SoulRiseWorldY >= SoulRiseTargetY)
-            {
-                m.Sprite.Remove();
-                _soulRisers.RemoveAt(i);
-            }
-        }
-    }
-
     /// <summary>Whoever runs away gets smaller and smaller.</summary>
     void UpdateFleeing()
     {
@@ -533,27 +472,6 @@ public partial class BattleView : GameComponent
 
             var frames = FramesOf(mob, CombatAnimationId.Move);
             LayoutMob(mob, frames == null ? 0 : frames[mob.FleeStep % frames.Length]);
-        }
-    }
-
-    void UpdateWisps()
-    {
-        for (int i = _wisps.Count - 1; i >= 0; i--)
-        {
-            var w = _wisps[i];
-            w.UiY -= w.VelUiY;
-            w.Frames++;
-            if (w.UiY < -12 || w.Frames > 120)
-            {
-                w.Sprite.Remove();
-                _wisps.RemoveAt(i);
-                continue;
-            }
-
-            var tex = Assets.LoadTexture(w.Sprite.Id);
-            var (ww, wh) = (FrameSize(tex, 0, 8).X, FrameSize(tex, 0, 8).Y);
-            w.Sprite.Position = new Vector3(-1 + 2 * (w.UiX - ww / 2) / UiW, 1 - 2 * (w.UiY - wh) / UiH, 0);
-            w.Sprite.Size = new Vector2(2 * ww / UiW, -2 * wh / UiH);
         }
     }
 
@@ -596,16 +514,19 @@ public partial class BattleView : GameComponent
         float hPct = monster.HeightPercentage <= 0 ? 100 : monster.HeightPercentage;
 
         var frameSize = FrameSize(animTex, physicalFrame, 32);
-        float w = frameSize.X * wPct / 100f * scale * mob.SoulRiseScale;
-        float h = frameSize.Y * hPct / 100f * scale * mob.SoulRiseScale;
+        float w = frameSize.X * wPct / 100f * scale * mob.Shape.Size.X;
+        float h = frameSize.Y * hPct / 100f * scale * mob.Shape.Size.Y;
 
         // Vertical offset: the original sets slot.y = -Unk152 world units (ShowCombatant,
         // sheet+0x4B8) — flying monsters have NEGATIVE values, lifting the body above the
         // ground; the shadow slot stays at y = 0. Classes 2/3/4 add the sine bob (and
-        // 2/4 the X sway) — world units project through the same scale factor. A banished
-        // demon additionally lifts by its accumulated soul-rise world-Y (RE 6).
-        float bodyY = y + (monster.Unk152 - mob.BobOffset - mob.SoulRiseWorldY) * scale;
+        // 2/4 the X sway) — world units project through the same scale factor. Spells can lift
+        // and squeeze them, in the middle of the body.
+        float bodyY = y + (monster.Unk152 - mob.BobOffset - mob.Shape.Height) * scale - (1 - mob.Shape.Size.Y) * frameSize.Y * hPct / 200f * scale;
         float bodyX = x + mob.SwayOffset * scale;
+
+        float opacity = mob.Shape.IsHidden ? 0 : mob.Shape.IsHalf ? 0.5f : mob.RenderClass == 2 ? 0.6f : 1;
+        mob.Sprite.Flags = mob.Sprite.Flags.SetOpacity(opacity);
 
         // Bottom-centre at (bodyX, bodyY): top-left = (bodyX - w/2, bodyY - h).
         mob.Sprite.Position = new Vector3(-1 + 2 * (bodyX - w / 2) / UiW, 1 - 2 * (bodyY - h) / UiH, 0);
@@ -617,6 +538,7 @@ public partial class BattleView : GameComponent
             // Skrinn frame 1 is 39x23 vs the 57x97 body) — drawn at its OWN frame size
             // scaled like the body, centred on the feet point (anchor 50,50).
             int shadowFrame = physicalFrame + 1;
+            mob.Shadow.Flags = mob.Shadow.Flags.SetOpacity(mob.Shape.IsHidden ? 0 : 0.5f * Math.Min(1, mob.Shape.Size.X * mob.Shape.Size.Y));
             if (animTex?.Regions is { Count: > 0 } && shadowFrame < animTex.Regions.Count)
             {
                 var shadowSize = FrameSize(animTex, shadowFrame, 0);

@@ -177,7 +177,7 @@ static class Albion
             new MeshManager(LoadMesh),
             new GameState(),
             new Autosaver(),
-            new UAlbion.Game.Magic.PartyMagicMenu(),
+            new UAlbion.Game.Magic.FieldMagic(),
             new PlaceActionManager(),
             new GameClock(),
             new IdleClock(),

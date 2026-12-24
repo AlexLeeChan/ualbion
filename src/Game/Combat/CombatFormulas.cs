@@ -87,15 +87,6 @@ public static class CombatFormulas
     }
 
     /// <summary>
-    /// Spell mastery grows with use: mastery += MagicTalent on each cast, capped at the 10000
-    /// ceiling (M = max(1,(mastery+50)/100) ⇒ 100% at 10000). RE post-cast fcn.000603ae.
-    /// Negative talent is ignored.
-    /// </summary>
-    public const int MaxMastery = 10000;
-    public static ushort GrowMastery(int current, int magicTalent)
-        => (ushort)Math.Clamp(current + Math.Max(0, magicTalent), 0, MaxMastery);
-
-    /// <summary>
     /// The final-boss surrender win-condition (RE: monster behaviour-strategy row 8 col2,
     /// fcn.0x51a2e — see docs/re/RE_ASK_SURRENDER.md). The end-game AI is intentionally unkillable;
     /// instead, after a surrender-capable monster's strike that deals damage, it "asks for

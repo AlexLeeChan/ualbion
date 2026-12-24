@@ -35,7 +35,7 @@ public partial class Battle
         await Talk();
     }
 
-    void PutOn(Combatant x, IReadOnlyList<int> path)
+    void PutOn(Combatant x, IReadOnlyList<int> path, bool isWalking = true)
     {
         int from = x.Tile;
         _tiles[from] = null;
@@ -43,7 +43,7 @@ public partial class Battle
         _tiles[x.Tile] = x;
         Info($"[Combat] {x.Participant.SheetId} moves from tile {from} to {x.Tile}");
         TraceLog.Emit("combat_move", ("actor", x.Participant.SheetId), ("from", from), ("to", x.Tile));
-        Raise(new CombatWalkEvent(from, path));
+        Raise<IEvent>(isWalking ? new CombatWalkEvent(from, path) : new CombatBlinkEvent(from, x.Tile));
     }
 
     async AlbionTask Flee(Combatant x)
@@ -78,7 +78,7 @@ public partial class Battle
     async AlbionTask Attack(Combatant attacker, bool isRanged)
     {
         int strikes = attacker.Sheet.Combat.ActionPoints;
-        if (CombatBuffs.IsBerserk(attacker.Participant)) // i.e. accelerated
+        if (attacker.Effects.ContainsKey(CombatEffect.Accelerated))
             strikes *= 2;
 
         for (int i = 0; i < strikes; i++)
@@ -105,7 +105,7 @@ public partial class Battle
             Raise(new CombatAnimationEvent(attacker.Tile, CombatAnimationId.Melee));
         await Settle();
 
-        return await Hit(attacker, _tiles[attacker.Order.Target], HeldWeapon(attacker, ItemType.CloseRangeWeapon), CombatBuffs.BuffKind.CloseCombatSkill);
+        return await Hit(attacker, _tiles[attacker.Order.Target], HeldWeapon(attacker, ItemType.CloseRangeWeapon), Skill.Melee);
     }
 
     ItemData HeldWeapon(Combatant x, ItemType type)
@@ -130,12 +130,12 @@ public partial class Battle
                 Say(Base.SystemText.CombatMsg_XHasUsedUpHisAmmunition, attacker);
         }
 
-        bool goOn = await Hit(attacker, _tiles[attacker.Order.Target], weapon, CombatBuffs.BuffKind.RangedCombatSkill);
+        bool goOn = await Hit(attacker, _tiles[attacker.Order.Target], weapon, Skill.Ranged);
         return goOn && !isLast;
     }
 
     /// <summary>Works out what a strike does. Returns whether it makes sense to strike once more.</summary>
-    async AlbionTask<bool> Hit(Combatant attacker, Combatant victim, ItemData weapon, CombatBuffs.BuffKind skill)
+    async AlbionTask<bool> Hit(Combatant attacker, Combatant victim, ItemData weapon, Skill skill)
     {
         if (victim == null)
         {
@@ -148,7 +148,7 @@ public partial class Battle
         else
             Say(Base.SystemText.CombatMsg_XAttacksX, attacker, victim);
 
-        if (!Random.Probe(Skill(attacker, skill), 100))
+        if (!Random.Probe(SkillOf(attacker, skill), 100))
         {
             Say(Base.SystemText.CombatMsg_XMissesHisVictim, attacker, victim);
             return true;
@@ -160,7 +160,7 @@ public partial class Battle
         await TryToBreak(victim, ItemSlotId.Head);
 
         int damage;
-        if (!IsEndMonster(victim) && Random.Probe(Skill(attacker, CombatBuffs.BuffKind.CritSkill), 100))
+        if (!IsEndMonster(victim) && Random.Probe(SkillOf(attacker, Skill.CriticalChance), 100))
         {
             Say(Base.SystemText.CombatMsg_XMakesCriticalHit, attacker, victim);
             await Talk();
@@ -185,14 +185,13 @@ public partial class Battle
 
     int RollDamage(Combatant attacker, Combatant victim)
     {
-        int strength = attacker.Sheet.Attributes?.Strength?.Current ?? 0;
-        strength += CombatBuffs.Bonus(attacker.Participant, CombatBuffs.BuffKind.Strength);
+        int strength = (attacker.Sheet.Attributes?.Strength?.Current ?? 0) + attacker.Rage.Strength;
 
         int damage = BaseDamage(attacker) + strength / 25;
-        int protection = DamageCalculator.TotalDefense(victim.Sheet.Combat) + CombatBuffs.Bonus(victim.Participant, CombatBuffs.BuffKind.Defense);
+        int protection = DamageCalculator.TotalDefense(victim.Sheet.Combat);
         damage += damage * ActiveSpell(attacker, 0) / 100;
         damage = DamageCalculator.VaryDamage(damage, Random.Generate(51));
-        protection += protection * ActiveSpell(victim, 1) / 100;
+        protection += protection * ActiveSpell(victim, ShieldAgainstBlows) / 100;
         protection = DamageCalculator.VaryDamage(protection, Random.Generate(51));
         return damage - protection;
     }

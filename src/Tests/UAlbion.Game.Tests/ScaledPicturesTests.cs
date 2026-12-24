@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
@@ -30,7 +31,7 @@ namespace UAlbion.Game.Tests;
 public class ScaledPicturesTests
 {
     const int Scale = 4;
-    const int MonsterTile = 7, SecondTile = 14, FlyingTile = 3, PartyTile = 25;
+    const int MonsterTile = 7, SecondTile = 14, FlyingTile = 3, PartyTile = 25, TrapTile = 9, FrozenTile = 14;
 
     sealed class FixedRandom : ServiceComponent<IRandom>, IRandom { public int Generate(int max) => max / 3; }
 
@@ -52,7 +53,9 @@ public class ScaledPicturesTests
         public PlayerConditions GetConditions(ICombatParticipant participant) => 0;
         public CombatOrder GetOrder(ICombatParticipant participant) => CombatOrder.None;
         public Base.SystemText? GetObstacle(ICombatParticipant participant, CombatAction action) => null;
-        public bool HasTrap(int tileIndex) => false;
+        public bool HasTrap(int tileIndex) => tileIndex == TrapTile;
+        public int GetRoundsLeft(ICombatParticipant participant, CombatEffect effect) => participant.CombatPosition == FrozenTile ? 1 : 0;
+        public bool IsLifeVisible => false;
         public int GetLastDamage(ICombatParticipant participant) => 0;
         public bool CanAdvance => false;
         public bool IsRoundInProgress => false;
@@ -126,7 +129,7 @@ public class ScaledPicturesTests
                 foreach (var x in batch.Snapshot())
                 {
                     Assert.NotEqual(0, x.Size.X * x.Size.Y);
-                    yield return FormattableString.Invariant($"{batch.Key.Texture.Name} {(int)batch.RenderOrder:x} {x.Position} {x.Size} {x.TexPosition} {x.TexSize} {x.Flags}");
+                    yield return FormattableString.Invariant($"{batch.Key.Texture.Name} {(int)batch.RenderOrder:x} {x.Position} {x.Size} {x.TexPosition} {x.TexSize} {(uint)x.Flags}");
                 }
             }
         }
@@ -213,11 +216,11 @@ public class ScaledPicturesTests
         // For an attack until it is over, for a victim only as long as the splash is to be seen
         int attack = StepsUntilIdle(new CombatAnimationEvent(MonsterTile, CombatAnimationId.Melee));
         int blow = StepsUntilIdle(new CombatBlowEvent(MonsterTile));
-        int hit = StepsUntilIdle(new CombatHitEvent(MonsterTile, 5, false, false));
+        int hit = StepsUntilIdle(new CombatHitEvent(MonsterTile, 5, false));
         Assert.InRange(attack, 5, 9); // Two pictures of 9 ticks, 2 ticks per frame, and the first one has begun before
         Assert.Equal(3, blow); // Three pictures of one frame
         Assert.Equal(6, hit); // Three pictures of two frames
-        Assert.Equal(3, StepsUntilIdle(new CombatHitEvent(PartyTile, 5, false, false))); // Of one frame for the party
+        Assert.Equal(3, StepsUntilIdle(new CombatHitEvent(PartyTile, 5, false))); // Of one frame for the party
         Assert.Equal(0, StepsUntilIdle(new CombatAnimationEvent(MonsterTile, CombatAnimationId.Hit)));
         Assert.Equal(3, StepsUntilIdle(new CombatWalkEvent(SecondTile, [SecondTile + 6]))); // One frame for each picture
         Assert.Equal(20, StepsUntilIdle(new CombatFleeEvent(FlyingTile)));
@@ -253,23 +256,96 @@ public class ScaledPicturesTests
     [Fact]
     public void HitsAndCorpses() => Compare(
         x => Fight(x,
-            new CombatHitEvent(MonsterTile, 5, false, false),
-            new CombatHitEvent(PartyTile, 5, false, false),
-            new CombatHitEvent(MonsterTile, 25, true, false)),
+            new CombatHitEvent(MonsterTile, 5, false),
+            new CombatHitEvent(PartyTile, 5, false),
+            new CombatHitEvent(MonsterTile, 25, true)),
         nameof(Base.CombatGfx) + ".DamageSplat", nameof(Base.CombatGfx) + ".DamageScratch");
 
     [Fact]
-    public void MissilesAndSpells() => Compare(
-        x => Fight(x,
-            new CombatSpellCastEvent(Base.Spell.Fireball, PartyTile, [MonsterTile, FlyingTile]),
-            new CombatSpellCastEvent(Base.Spell.FrostSplinter, PartyTile, [SecondTile]),
-            new CombatSpellCastEvent(Base.Spell.Thunderbolt, MonsterTile, [PartyTile])),
-        nameof(Base.CombatGfx) + ".Fireball", nameof(Base.CombatGfx) + ".Explosion", nameof(Base.CombatGfx) + ".TriifalaiSeed", nameof(Base.CombatGfx) + ".PlasmaBolt");
+    public void Shots() => Compare(
+        x => Fight(x, new CombatShotEvent(PartyTile, MonsterTile, 0), new CombatShotEvent(MonsterTile, PartyTile, 6)),
+        nameof(Base.CombatGfx) + ".Arrow2Away", nameof(Base.CombatGfx) + ".SmallRock1");
+
+    // ------------------------------------------------------------------ spells
+
+    /// <summary>Play the pictures of a spell from the beginning to the end. Only some of the frames are returned.</summary>
+    static IEnumerable<string> PlaySpell(Scene scene, SpellId spell, int caster, params int[] targets)
+    {
+        var view = new BattleView(BuildField());
+        scene.Exchange.Attach(view);
+        scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+        int frames = 0, count = 0;
+        IEnumerable<string> Watch(Func<bool> isDone)
+        {
+            for (int frame = 0; !isDone(); frame++)
+            {
+                Assert.True(frame < 60 * 12, $"{spell} never ends");
+                scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+                if (frames++ % 16 != 0)
+                    continue;
+
+                foreach (var line in scene.Frame())
+                {
+                    count++;
+                    yield return line;
+                }
+            }
+        }
+
+        var show = view.StartSpell(spell, caster, 60);
+        Action[] parts =
+        [
+            () => show.Begin(targets),
+            .. targets.SelectMany(x => new Action[] { () => show.Approach(x), () => show.Hit(x) }),
+            () => show.End(targets),
+            () => show.GoOff(targets[0])
+        ];
+
+        foreach (var part in parts)
+        {
+            part();
+            foreach (var line in Watch(() => show.HasStruck && !view.IsBusy))
+                yield return line;
+        }
+
+        // Nothing is left when it is over, except for the trap and the one who is frozen (and the roots of the snare)
+        for (int frame = 0; frame < 7 * 60; frame++)
+            scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+        scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+        int left = scene.Frame().Count(x => x.StartsWith("CombatGfx", StringComparison.Ordinal) && !x.StartsWith("CombatGfx.WigglyBolt", StringComparison.Ordinal));
+        Assert.True(left <= (spell == Base.Spell.ThornSnare ? 2 * targets.Length : 0), $"{spell}: {left} pictures are left");
+        yield return $"{spell}: {count} pictures, {frames} frames";
+        view.Remove();
+    }
+
+    public static TheoryData<int> AllShows()
+    {
+        var result = new TheoryData<int>();
+        foreach (var spell in Enum.GetValues<Base.Spell>().Where(x => !x.ToString().StartsWith("Unused", StringComparison.Ordinal)))
+            result.Add((int)spell);
+        return result;
+    }
+
+    /// <summary>All spells of the party at monsters and of monsters at the party: they come to an end, and look the same with large pictures.</summary>
+    [Theory]
+    [MemberData(nameof(AllShows))]
+    public void Spells(int spell)
+    {
+        foreach (bool byMonster in new[] { false, true })
+        {
+            Compare(x => PlaySpell(x, new SpellId(spell), byMonster ? MonsterTile : PartyTile, byMonster ? [PartyTile, PartyTile + 2] : [MonsterTile, SecondTile]));
+        }
+    }
 
     [Fact]
-    public void BanishedDemon() => Compare(
-        x => Fight(x, new CombatSoulRiseEvent(MonsterTile), new CombatHitEvent(MonsterTile, 25, true, false)),
-        nameof(Base.CombatGfx) + ".HGradientBlue");
+    public void FrozenMonstersAndTraps()
+    {
+        var frame = Fight(new Scene(1)).ToList();
+        Assert.Contains(frame, x => x.StartsWith("CombatGfx.WigglyBolt", StringComparison.Ordinal));
+        static bool IsBlue(string line) => ((SpriteFlags)uint.Parse(line.Split(' ')[^1], CultureInfo.InvariantCulture) & SpriteFlags.SilhouetteMask) == SpriteFlags.SilhouetteIce;
+        Assert.Contains(frame, x => x.StartsWith("MonsterGfx.Krondir1", StringComparison.Ordinal) && IsBlue(x));
+        Assert.DoesNotContain(frame, x => x.StartsWith("MonsterGfx.Skrinn1", StringComparison.Ordinal) && IsBlue(x));
+    }
 
     [Fact]
     public void FlyingItems() => Compare(scene =>

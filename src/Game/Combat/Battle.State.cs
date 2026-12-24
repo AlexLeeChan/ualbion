@@ -7,6 +7,7 @@ using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Game.Events;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Combat;
@@ -22,37 +23,46 @@ public partial class Battle
     static PlayerConditions Conditions(Combatant x)
     {
         var conditions = x.Sheet?.Combat?.Conditions ?? 0;
-        return CombatBuffs.IsFrozen(x.Participant) ? conditions | PlayerConditions.Paralysed : conditions;
+        if (x.Effects.ContainsKey(CombatEffect.Frozen)) conditions |= PlayerConditions.Paralysed;
+        if (x.Effects.ContainsKey(CombatEffect.Dazzled)) conditions |= PlayerConditions.Blind;
+        return conditions;
     }
 
     static bool IsEndMonster(Combatant x) => !x.IsParty && ((x.Sheet?.UnknownE ?? 0) & 0x80) != 0;
-    static int EffectiveSpeed(Combatant x) => (x.Sheet?.Attributes?.Speed?.Current ?? 0) + CombatBuffs.Bonus(x.Participant, CombatBuffs.BuffKind.Speed);
+    static int EffectiveSpeed(Combatant x) => x.Sheet?.Attributes?.Speed?.Current ?? 0;
     static int StepsPerRound(Combatant x) => CombatGrid.Steps(x.Sheet?.Attributes?.Speed?.Current ?? 0);
 
     /// <summary>What a blow does without the strength. Somebody with bare hands and no claws can't hurt anybody.</summary>
     static int BaseDamage(Combatant x) => x.Sheet?.Combat == null
         ? 0
-        : DamageCalculator.TotalAttack(x.Sheet.Combat) + CombatBuffs.Bonus(x.Participant, CombatBuffs.BuffKind.Attack);
+        : DamageCalculator.TotalAttack(x.Sheet.Combat) + x.Rage.Damage;
 
-    static int Skill(Combatant x, CombatBuffs.BuffKind kind)
+    static int SkillOf(Combatant x, Skill kind)
     {
         var skills = x.Sheet?.Skills;
-        int skill = (kind switch
+        int skill = kind switch
         {
-            CombatBuffs.BuffKind.CloseCombatSkill => skills?.CloseCombat?.Current,
-            CombatBuffs.BuffKind.RangedCombatSkill => skills?.RangedCombat?.Current,
-            CombatBuffs.BuffKind.CritSkill => skills?.CriticalChance?.Current,
-            _ => null
-        } ?? 0) + CombatBuffs.Bonus(x.Participant, kind);
+            Skill.Melee => (skills?.CloseCombat?.Current ?? 0) + x.Rage.CloseCombat,
+            Skill.Ranged => (skills?.RangedCombat?.Current ?? 0) + x.Rage.RangedCombat,
+            Skill.CriticalChance => (skills?.CriticalChance?.Current ?? 0) + x.Rage.Critical,
+            _ => 0
+        };
 
-        bool isWeaponSkill = kind != CombatBuffs.BuffKind.CritSkill;
+        bool isWeaponSkill = kind != Skill.CriticalChance;
         return DamageCalculator.EffectiveSkill(skill, isWeaponSkill, (Conditions(x) & PlayerConditions.Blind) != 0);
     }
 
-    static void Change(Combatant monster, Action<CharacterSheet> change)
+    /// <summary>The data without what he wears and without magic</summary>
+    CharacterSheet OwnSheet(Combatant x) => x.IsParty ? (CharacterSheet)Resolve<IGameState>().GetSheet(x.Participant.SheetId) : x.Monster.Sheet;
+
+    /// <summary>Change the data of somebody without any fuss</summary>
+    void Change(Combatant x, Action<CharacterSheet> change)
     {
-        change(monster.Monster.Sheet);
-        monster.Monster.Refresh();
+        change(OwnSheet(x));
+        if (x.IsParty)
+            Raise(new Events.Inventory.InventoryChangedEvent(new InventoryId(x.Participant.SheetId)));
+        else
+            x.Monster.Refresh();
     }
 
     // Playthrough Test Cockpit toggles: GodMode = party members take no damage; OneShotKill = monsters die in one hit.
@@ -98,7 +108,7 @@ public partial class Battle
         Info($"[Combat] {victim.Participant.SheetId} takes {amount} damage (HP {LifePoints(victim)})");
         TraceLog.Emit("combat_damage", ("victim", victim.Participant.SheetId), ("tile", tile), ("damage", amount), ("hp", LifePoints(victim)));
         victim.LastDamage = amount;
-        Raise(new CombatHitEvent(tile, amount, isDead, false, victim.Participant.SheetId));
+        Raise(new CombatHitEvent(tile, amount, isDead, victim.Participant.SheetId));
         Say(Base.SystemText.CombatMsg_XReceivesNDamage, victim: victim, args: amount);
 
         if (!isDead)
@@ -115,25 +125,30 @@ public partial class Battle
         Leave(victim);
     }
 
-    void Heal(Combatant patient, int amount)
+    /// <summary>A spell has left nothing of him. Only his things are still there.</summary>
+    void Destroy(Combatant victim)
     {
-        if (amount <= 0)
+        if (victim.IsGone)
             return;
 
-        var gain = (ushort)Math.Min(ushort.MaxValue, amount);
-        if (patient.IsParty)
-            Raise(new DataChangeEvent(Target(patient), ChangeProperty.Health, NumericOperation.AddAmount, gain));
+        int tile = victim.Tile;
+        LoseLife(victim, LifePoints(victim));
+        if (victim.IsParty)
+            _fallen.Enqueue(victim);
         else
         {
-            Change(patient, x =>
-            {
-                var lp = x.Combat.LifePoints;
-                lp.Current = (ushort)Math.Clamp(lp.Current + gain, lp.Current, Math.Max(lp.Current, lp.Max));
-            });
+            _experience += victim.Sheet.ExperienceReward;
+            LeaveBehind(victim);
         }
 
-        Raise(new CombatHitEvent(patient.Tile, gain, false, true, patient.Participant.SheetId));
+        Info($"[Combat] {victim.Participant.SheetId} is destroyed");
+        TraceLog.Emit("combat_destroyed", ("victim", victim.Participant.SheetId), ("tile", tile));
+        Raise(new CombatDestroyedEvent(tile));
+        Leave(victim);
     }
+
+    /// <summary>Only members of the party are ever healed</summary>
+    void Heal(Combatant patient, int amount) => Raise(new HealEvent(patient.MemberId, (ushort)Math.Min(ushort.MaxValue, amount)));
 
     void ChangeSpellPoints(Combatant x, int delta)
     {
@@ -146,6 +161,8 @@ public partial class Battle
             Change(x, s => s.Magic.SpellPoints.Current = (ushort)Math.Clamp(s.Magic.SpellPoints.Current + delta, 0, s.Magic.SpellPoints.Max));
     }
 
+    static Base.SystemText ConditionText(PlayerCondition condition) => (Base.SystemText)((int)Base.SystemText.Condition_XIsUnconscious + (int)condition);
+
     /// <summary>The conditions of the party are announced, a monster just has them.</summary>
     void SetCondition(Combatant x, PlayerCondition condition)
     {
@@ -155,7 +172,7 @@ public partial class Battle
         if (x.IsParty)
         {
             Raise(new ChangeStatusEvent(Target(x), condition, NumericOperation.AddAmount, 1));
-            Say((Base.SystemText)((int)Base.SystemText.Condition_XIsUnconscious + (int)condition), subject: x);
+            Say(ConditionText(condition), subject: x);
         }
         else
             Change(x, s => s.Combat.Conditions |= condition.ToFlag());

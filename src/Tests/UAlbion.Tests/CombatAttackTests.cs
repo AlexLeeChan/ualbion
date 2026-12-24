@@ -1,4 +1,5 @@
 using System.Linq;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
@@ -36,10 +37,11 @@ public class CombatAttackTests
             fight.Round();
             Assert.Equal(Enumerable.Repeat(10, strikes), fight.Damages);
 
-            CombatBuffs.Add(fight.Member("Tom"), CombatBuffs.BuffKind.Berserk, 0, 3); // I.e. accelerated
+            fight.Change("Tom", x => x.Attributes.Speed.Current = 0);
+            fight.Cast("Tom", Base.Spell.Hurry, 20);
+            fight.Give("Tom", CombatAction.Melee, 12);
             fight.Round();
             Assert.Equal(2 * strikes, fight.Damages.Count());
-            CombatBuffs.Clear();
         }
     }
 
@@ -442,7 +444,7 @@ public class CombatAttackTests
         Assert.Equal(0, fight.Battle.GetSpellPoints(fight.Monster(0)));
         Assert.Equal(100 - (cost - 4) * 2, fight.LifePoints(0));
 
-        Assert.Equal(50, fight.Monster(0).Sheet.Magic.SpellStrengths[Base.Spell.LightningStrike]); // Practice
+        Assert.Equal(4 * 50, fight.Monster(0).Sheet.Magic.SpellStrengths[Base.Spell.LightningStrike]); // Practice
 
         // Without any points left he never tries again
         fight.Dice.Tactics.Enqueue(0);
@@ -610,15 +612,21 @@ public class CombatAttackTests
     [GameDataFact] // C6
     public void EffectsEndWithTheRoundTest()
     {
-        var fight = Duel();
-        CombatBuffs.Add(fight.Member("Tom"), CombatBuffs.BuffKind.Freeze, 0, 2);
+        var fight = Duel(Magician1);
+        fight.Change(12, x =>
+        {
+            x.Magic.KnownSpells.Clear();
+            x.Magic.KnownSpells.Add(Base.Spell.FrostSplinter);
+            x.Magic.SpellStrengths[Base.Spell.FrostSplinter] = 5000;
+            (x.Magic.SpellPoints.Current, x.Attributes.Speed.Current, x.UnkownC) = (14, 50, 1); // Otherwise he would go back
+        });
+        fight.Dice.Tactics.Enqueue(0);
+        fight.Round(); // Frozen for two rounds, this one is the first
         Assert.Equal(PlayerConditions.Paralysed, fight.Battle.GetConditions(fight.Member("Tom")));
         fight.Give("Tom", CombatAction.Melee, 12);
         Assert.Equal(CombatAction.None, fight.Order("Tom").Action);
-        fight.Round();
         Assert.Single(fight.Round()); // It is over, and says so
         Assert.Equal(PlayerConditions.None, fight.Battle.GetConditions(fight.Member("Tom")));
-        CombatBuffs.Clear();
     }
 
     // ------------------------------------------------------------------ traps

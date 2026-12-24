@@ -29,6 +29,11 @@ public class TileFrame : UiElement
         }
     }
 
+    /// <summary>The squares of a row have one frame together</summary>
+    public bool HasLeftSide { set => Show(2, value); }
+    public bool HasRightSide { set => Show(3, value); }
+    void Show(int side, bool isVisible) => ((UiRectangle)Children[side]).DrawSize = isVisible ? new Vector2(1, _height) : Vector2.Zero;
+
     public override Vector2 GetSize() => new(_width, _height);
 
     protected override int DoLayout<T>(Rectangle extents, int order, T context, LayoutFunc<T> func)

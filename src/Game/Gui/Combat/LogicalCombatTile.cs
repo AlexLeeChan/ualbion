@@ -58,7 +58,7 @@ public class LogicalCombatTile : UiElement
 
         var name = occupant.Effective.GetName(ReadVar(V.User.Gameplay.Language));
         bool isMember = occupant.SheetId.Type == AssetType.PartySheet;
-        if (!isMember && !CombatBuffs.ViewOfLife)
+        if (!isMember && !_battle.IsLifeVisible)
         {
             Raise(new HoverTextEvent(new LiteralText(name)));
             return;
@@ -81,7 +81,9 @@ public class LogicalCombatTile : UiElement
             return CombatGrid.MonsterArea;
         if ((targets & Formats.Assets.SpellTargets.RowOfMonsters) != 0)
             return CombatGrid.RowOf(order.Target);
-        return CombatGrid.Bit(order.Target);
+        if (Magic.SpellRule.IsForRowOfSquares(order.Spell))
+            return CombatGrid.RowOf(order.Target);
+        return CombatGrid.Bit(order.Target) | CombatGrid.Bit(order.Destination);
     }
 
     void OnDoubleClick()
@@ -91,17 +93,7 @@ public class LogicalCombatTile : UiElement
             Raise(new Events.Inventory.InventoryOpenEvent(new PartyMemberId(AssetType.PartyMember, occupant.SheetId.Id)));
     }
 
-    bool IsMagicItem(IReadOnlyItemSlot slot)
-    {
-        if (slot.Item.IsNone || slot.Item.Type != AssetType.Item)
-            return false;
-
-        var item = Assets.LoadItem(slot.Item);
-        if (item == null)
-            return false;
-
-        return !item.Spell.IsNone && slot.Charges > 0;
-    }
+    bool IsMagicItem(IReadOnlyItemSlot slot) => slot.Item.Type == AssetType.Item && Assets.LoadItem(slot.Item)?.Spell.IsNone == false;
 
     void OnRightClick()
     {

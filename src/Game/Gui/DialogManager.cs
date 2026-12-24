@@ -8,6 +8,7 @@ using UAlbion.Game.Gui.Combat;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Inventory;
+using UAlbion.Game.Magic;
 using UAlbion.Game.State;
 using UAlbion.Game.Text;
 
@@ -35,6 +36,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         OnQueryAsync<PartyMemberPromptEvent, PartyMemberId>(OnPartyMemberPrompt);
         OnQueryAsync<ListPromptEvent, int>(OnListPrompt);
         OnQueryAsync<ItemPromptEvent, int>(OnItemPrompt);
+        OnQueryAsync<SpellPromptEvent, int>(OnSpellPrompt);
         On<LoadMapPromptEvent>(OnMapNumberPrompt);
         On<ShowCombatPositionsDialogEvent>(_ => AttachChild(new CombatPositionDialog(MaxLayer + 1)));
         On<CombatDialogEvent>(e => AttachChild(new CombatDialog(MaxLayer + 1, e.Battle)));
@@ -125,6 +127,14 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     {
         var source = new AlbionTaskCore<int>("DialogManager.OnItemPrompt");
         var dialog = AttachChild(new ItemPromptDialog(Resolve<ITextFormatter>(), MaxLayer + 1, e.Prompt, e.Options));
+        dialog.Closed += (_, _) => source.SetResult(dialog.Result);
+        return source.Task;
+    }
+
+    AlbionTask<int> OnSpellPrompt(SpellPromptEvent e)
+    {
+        var source = new AlbionTaskCore<int>("DialogManager.OnSpellPrompt");
+        var dialog = AttachChild(new SpellPromptDialog(Resolve<ITextFormatter>(), MaxLayer + 1, e.Choices));
         dialog.Closed += (_, _) => source.SetResult(dialog.Result);
         return source.Task;
     }

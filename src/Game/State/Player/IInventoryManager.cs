@@ -10,6 +10,7 @@ public interface IInventoryManager
     MerchantEvent ActiveMerchant { get; } // Null unless his shop is open
     TextId WhyNotBuy(InventorySlotId id); // The reason why something can't be bought from the active merchant, or none
     TextId WhyNotSell(InventorySlotId id); // The same for selling
+    TextId WhyNotActivate(InventorySlotId id); // Why its spell can't be used at this place, or none
     InventoryAction GetInventoryAction(InventorySlotId id);
     int GetItemCount(InventoryId id, ItemId item);
     /// <summary>Why the clock, the compass or the monster eye can't be put on, or None if it can</summary>

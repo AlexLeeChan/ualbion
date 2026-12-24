@@ -23,6 +23,12 @@ public interface IReadOnlyBattle
 
     bool HasTrap(int tileIndex);
 
+    /// <summary>For how many rounds magic still does something to him, 0 if it doesn't</summary>
+    int GetRoundsLeft(ICombatParticipant participant, CombatEffect effect);
+
+    /// <summary>Whether magic shows the life points of the monsters</summary>
+    bool IsLifeVisible { get; }
+
     /// <summary>What somebody lost with the last hit of the last round. 0 as soon as the player gives his next order.</summary>
     int GetLastDamage(ICombatParticipant participant);
 

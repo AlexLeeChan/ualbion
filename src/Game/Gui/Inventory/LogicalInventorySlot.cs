@@ -327,15 +327,15 @@ public class LogicalInventorySlot : UiElement
                 !refusal.IsNone));
         }
 
-        // Gate on the SLOT's remaining charges (per-instance state), not the asset template's.
-        // Stackable spell-items track uses in Amount (Charges stays 0), so honour either.
-        bool hasSpellUses = (item.Flags & ItemFlags.Stackable) != 0 ? slotInfo.Amount > 0 : slotInfo.Charges > 0;
-        if (!item.Spell.IsNone && hasSpellUses && _id.Id.Type == InventoryType.Player)
+        // In a fight it is an order
+        if (!item.Spell.IsNone && _id.Id.Type == InventoryType.Player && TryResolve<Game.Combat.ICombatManager>()?.IsFighting != true)
         {
+            var refusal = inventoryManager.WhyNotActivate(_id);
             options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_ActivateSpell),
-                new ActivateItemSpellEvent(_id),
-                ContextMenuGroup.Actions));
+                S(Base.SystemText.InvPopup_ActivateSpell, !refusal.IsNone),
+                refusal.IsNone ? new ActivateItemSpellEvent(_id) : new HoverTextEvent(tf.Format(refusal)),
+                ContextMenuGroup.Actions,
+                !refusal.IsNone));
         }
 
         if (inventoryManager.ActiveMerchant is { OnlySells: false } && _id.Id.Type == InventoryType.Player)

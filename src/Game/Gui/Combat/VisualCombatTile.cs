@@ -28,6 +28,7 @@ public class VisualCombatTile : UiElement
     readonly DamageSign _damage;
     uint _allowed;
     uint _refused;
+    bool _areRows;
     uint _highlighted;
 
     public SpriteId Icon
@@ -45,7 +46,7 @@ public class VisualCombatTile : UiElement
     public VisualCombatTile(int tileIndex, IReadOnlyBattle battle)
     {
         On<PostEngineUpdateEvent>(_ => OnPostUpdate());
-        On<CombatSquaresEvent>(e => (_allowed, _refused) = (e.Allowed, e.Refused));
+        On<CombatSquaresEvent>(e => (_allowed, _refused, _areRows) = (e.Allowed, e.Refused, e.AreRows));
         On<CombatTargetHighlightEvent>(e => _highlighted = e.Squares);
         _tileIndex = tileIndex;
         _battle = battle ?? throw new ArgumentNullException(nameof(battle));
@@ -99,7 +100,7 @@ public class VisualCombatTile : UiElement
 
         // View of Life: show monster LP on the grid while the spell is active.
         _hpText.Text =
-            CombatBuffs.ViewOfLife
+            _battle.IsLifeVisible
             && mob != null
             && mob.SheetId.Type == UAlbion.Config.AssetType.MonsterSheet
                 ? _battle.GetLifePoints(mob).ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -128,6 +129,9 @@ public class VisualCombatTile : UiElement
         if (!isOn && CombatGrid.Contains(_refused, _tileIndex))
             colour = CommonColor.Orange5;
 
+        int column = _tileIndex % CombatGrid.Columns;
+        _frame.HasLeftSide = !_areRows || column == 0;
+        _frame.HasRightSide = !_areRows || column == CombatGrid.Columns - 1;
         _frame.IsActive = colour != null;
         if (colour != null)
             _frame.Color = colour.Value;

@@ -8,7 +8,7 @@ using UAlbion.Formats.Ids;
 
 namespace UAlbion.Game.Combat;
 
-// Blows, wounds, shots and spells
+// Blows, wounds and shots
 public partial class BattleView
 {
     sealed class Effect
@@ -21,14 +21,10 @@ public partial class BattleView
         public int FramesPerStep = FramesPerEffectStep;
         public int Counter;
 
-        // Something that flies: from Position to Target. When it arrives OnArrive is called and it disappears.
+        // Something that flies: from Position to Target. When it arrives it disappears.
         public Vector3 Target;
         public int FlightFrames;
         public int FlightElapsed;
-        public Action OnArrive;
-
-        // The spells don't fly through the battlefield yet, but straight over the screen without getting smaller
-        public bool IsFlat;
     }
 
     readonly List<Effect> _effects = [];
@@ -96,48 +92,6 @@ public partial class BattleView
         effect.FramesPerStep = StepsPerAnimStep * TicksPerStep / TicksPerFrame;
     }
 
-    // Cast VISUAL (RE'd in docs/re/RE_SPELLANIM.md, table in CombatSpellFx): the Dji-Kas school
-    // orb, the caster→target projectile, and the on-target impact.
-    void OnSpellCast(CombatSpellCastEvent e)
-    {
-        var fx = CombatSpellFxTable.Get(e.SpellId);
-        if (fx == null || e.TargetTiles == null)
-            return;
-
-        var from = Centre(e.CasterTile);
-        foreach (var tile in e.TargetTiles)
-        {
-            var to = Centre(tile);
-            void Arrive() => SpawnImpact(fx, tile, to);
-
-            // Dji-Kas school orb flies caster→target first, then the impact.
-            if (fx.Orb is { } orb)
-                SpawnSpell(orb, from, to, 24, Arrive);
-            else if (fx.Projectile is { } projectile)
-                SpawnSpell(projectile, fx.CasterOrigin ? from : to + new Vector3(0, 60, 0), to, 18, Arrive);
-            else
-                Arrive(); // condition/flash spells: straight to the impact
-        }
-    }
-
-    void SpawnImpact(CombatSpellFx fx, int tile, Vector3 position)
-        => Spawn((SpriteId)fx.Impact, position, tile / SavedGame.CombatColumns >= SavedGame.CombatRowsForMobs && !_mobs.ContainsKey(tile) ? 0.64f : 2f);
-
-    void SpawnSpell(Base.CombatGfx picture, Vector3 from, Vector3 to, int flightFrames, Action onArrive)
-    {
-        if (Spawn((SpriteId)picture, from, 1.5f) is not { } effect)
-        {
-            onArrive(); // no gfx — still show the impact
-            return;
-        }
-
-        effect.Target = to;
-        effect.FlightFrames = flightFrames;
-        effect.OnArrive = onArrive;
-        effect.IsFlat = true;
-        LayoutEffect(effect);
-    }
-
     void UpdateEffects()
     {
         for (int i = _effects.Count - 1; i >= 0; i--)
@@ -153,7 +107,6 @@ public partial class BattleView
                 {
                     effect.Sprite.Remove();
                     _effects.RemoveAt(i);
-                    effect.OnArrive?.Invoke();
                     continue;
                 }
             }
@@ -173,12 +126,6 @@ public partial class BattleView
         effect.Sprite.Frame = effect.Frame;
         float progress = effect.FlightFrames > 0 ? effect.FlightElapsed / (float)effect.FlightFrames : 0;
         var (x, y, scale) = Project(effect.FlightFrames > 0 ? Vector3.Lerp(effect.Position, effect.Target, progress) : effect.Position);
-        if (effect.IsFlat)
-        {
-            var (from, to) = (Project(effect.Position), Project(effect.Target));
-            (x, y, scale) = (from.X + (to.X - from.X) * progress, from.Y + (to.Y - from.Y) * progress, 1);
-        }
-
         var size = FrameSize(Assets.LoadTexture(effect.Sprite.Id), effect.Frame, 0) * effect.Scale * scale;
 
         // Centred on the aim point (anchor 50,50 in the original).

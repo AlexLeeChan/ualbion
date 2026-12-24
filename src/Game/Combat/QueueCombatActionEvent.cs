@@ -11,6 +11,7 @@ namespace UAlbion.Game.Combat;
 /// <param name="Action">What to do. With a long-range weapon in the hand an attack is always a shot.</param>
 /// <param name="TargetTile">The square, 0..29. With -1 it is the first one that is possible.</param>
 /// <param name="Spell">The spell to cast for <see cref="CombatAction.CastSpell"/>.</param>
+/// <param name="Destination">Where a spell teleports somebody to, with -1 it is the first square that is possible.</param>
 /// <param name="Item">The magic item to use for <see cref="CombatAction.UseItem"/>.</param>
 [Event("queue_combat_action")]
 public record QueueCombatActionEvent(
@@ -18,4 +19,5 @@ public record QueueCombatActionEvent(
     [property: EventPart("action")] CombatAction Action,
     [property: EventPart("target", true, -1)] int TargetTile,
     [property: EventPart("spell", true)] SpellId Spell = default,
-    [property: EventPart("item", true)] ItemId Item = default) : EventRecord;
+    [property: EventPart("item", true)] ItemId Item = default,
+    [property: EventPart("destination", true, -1)] int Destination = -1) : EventRecord;

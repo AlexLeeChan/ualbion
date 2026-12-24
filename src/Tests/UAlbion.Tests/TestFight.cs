@@ -99,6 +99,9 @@ sealed class TestFight
             On<CombatBlowEvent>(fight.Shown.Add);
             On<CombatAnimationEvent>(fight.Shown.Add);
             On<CombatSquaresEvent>(fight.Shown.Add);
+            On<CombatDestroyedEvent>(fight.Shown.Add);
+            On<CombatBlinkEvent>(fight.Shown.Add);
+            On<LifePointsChangedEvent>(fight.Shown.Add);
             On<EndCombatEvent>(fight.Shown.Add);
         }
     }
@@ -180,6 +183,21 @@ sealed class TestFight
 
     public void Do(IEvent e) => Game.Exchange.Raise(e, null);
 
+    /// <summary>Somebody casts a spell of a certain strength once, and then waits. It costs him nothing.</summary>
+    public List<string> Cast(string name, SpellId spell, int strength, int target = -1, int destination = -1)
+    {
+        Change(name, x =>
+        {
+            (x.Magic.SpellPoints.Current, x.Magic.SpellPoints.Max) = (1000, 1000);
+            x.Magic.SpellStrengths[spell] = (ushort)(strength * 100);
+            x.Inventory.Slots[20].Set(Base.Item.TriifalaiSeed, 1);
+        });
+        Do(new QueueCombatActionEvent(Id(name), CombatAction.CastSpell, target, spell, Destination: destination));
+        var texts = Round();
+        Give(name, CombatAction.None);
+        return texts;
+    }
+
     /// <summary>Move on in steps of 1/20 second.</summary>
     public void Wait(int steps, Func<bool> until = null)
     {
@@ -249,6 +267,6 @@ sealed class TestFight
     public List<string> Texts => Game.Observer.Texts;
 
     public CombatResult? Result => Shown.OfType<EndCombatEvent>().LastOrDefault()?.Result;
-    public IEnumerable<int> Damages => Shown.OfType<CombatHitEvent>().Where(x => !x.Heal).Select(x => x.Amount);
+    public IEnumerable<int> Damages => Shown.OfType<CombatHitEvent>().Select(x => x.Amount);
     public void UseOriginalFaults() => V.User.Gameplay.OriginalFaults.Write(Game.Exchange.Resolve<ISettings>(), true);
 }

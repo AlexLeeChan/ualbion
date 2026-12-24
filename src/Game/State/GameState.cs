@@ -170,6 +170,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<SleepAtInnEvent>(e => MakeCamp(0, e.Percent));
         On<HourElapsedEvent>(_ => ProcessHourElapsed());
         On<HealEvent>(Heal);
+        On<RecuperateEvent>(e => Recuperate(e.MemberId, e.Percent));
         On<ResetFatigueEvent>(_ => { if (_game != null) _game.HoursSinceResting = 0; }); // Recuperation = magical full rest
         On<AddActiveSpellEvent>(e =>
         {
@@ -213,18 +214,6 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         AttachChild(new LeaderSelector());
         _sounds = AttachChild(new MapSounds());
         AttachChild(new UAlbion.Game.Audio.AmbientSoundManager());
-
-        // Populate the spell-effect registry. Currently only Dji-Kas heal-status spells (16..19)
-        // are implemented — every other spell still falls through to the registry's "Failed"
-        // default which makes the caster spend AP without an effect (matches the original
-        // engine's no-op behaviour better than crashing). Add new schools here as they're
-        // reverse-engineered (see docs/re/RE_COMBAT.md → Phase 3.x).
-        UAlbion.Game.Combat.SpellEffectRegistry.Clear();
-        UAlbion.Game.Combat.Spells.DjiKasSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.DjiKantosSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.DruidSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.OquloKamulosSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.ZombieMagicSpells.RegisterAll();
     }
 
     void OnLoadMap(LoadMapEvent e)

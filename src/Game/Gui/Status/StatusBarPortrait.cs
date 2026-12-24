@@ -102,12 +102,17 @@ public class StatusBarPortrait : UiElement
             Option(Base.SystemText.PartyPopup_CharacterScreen, new InventoryOpenEvent(member.Id), PlayerConditions.Fleeing, Base.SystemText.PartyPopup_ThisBackpackIsNotAvailableNow)
         };
 
-        if (member.Apparent.Magic.SpellStrengths.Any())
+        // In a fight it is an order. Nobody can concentrate on magic when he is mad, asleep and so on.
+        bool canConcentrate = (member.Effective.Combat.Conditions & Game.Combat.CombatConditions.NoMagic) == 0;
+        if (member.Effective.Magic.SpellClasses != 0 && canConcentrate && TryResolve<Game.Combat.ICombatManager>()?.IsFighting != true)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.PartyPopup_UseMagic),
-                new Magic.ShowMagicMenuEvent(member.Id),
-                ContextMenuGroup.Actions));
+            options.Add(member.Effective.Magic.KnownSpells.Any()
+                ? new ContextMenuOption(S(Base.SystemText.PartyPopup_UseMagic), new Magic.ShowMagicMenuEvent(member.Id), ContextMenuGroup.Actions)
+                : new ContextMenuOption(
+                    tf.Center().NoWrap().Ink(Base.Ink.Yellow).Format(Base.SystemText.PartyPopup_UseMagic),
+                    new DescriptionTextEvent(tf.Format(Base.SystemText.PartyPopup_DoesNotKnowAnySpellsYet)),
+                    ContextMenuGroup.Actions,
+                    true));
         }
 
         if (member.Id != party.Leader.Id)

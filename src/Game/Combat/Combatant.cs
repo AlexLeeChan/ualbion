@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.State;
@@ -28,6 +29,10 @@ sealed class Combatant(ICombatParticipant participant, bool isParty, int tile)
     /// <summary>The one that a monster is after, whatever happens around it</summary>
     public Combatant Quarry { get; set; }
 
+    /// <summary>What magic does to him, and for how many more rounds</summary>
+    public Dictionary<CombatEffect, int> Effects { get; } = [];
+    public RageBonus Rage { get; set; } = RageBonus.None;
+
     public Monster Monster => Participant as Monster;
     public IEffectiveCharacterSheet Sheet => Participant.Effective;
     public PartyMemberId MemberId => new(Config.AssetType.PartyMember, Participant.SheetId.Id);
@@ -35,7 +40,8 @@ sealed class Combatant(ICombatParticipant participant, bool isParty, int tile)
 }
 
 /// <summary>Something that hurts whoever stands on its square when the traps go off</summary>
+/// <param name="Spell">The spell that put it there</param>
 /// <param name="Strength">Strength of the spell in percent</param>
 /// <param name="Damage">The damage at full strength</param>
 /// <param name="Stays">The magic of lightning traps isn't used up</param>
-public sealed record CombatTrap(int Strength, int Damage, bool Stays);
+public sealed record CombatTrap(SpellId Spell, int Strength, int Damage, bool Stays);

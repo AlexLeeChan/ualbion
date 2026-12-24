@@ -96,7 +96,6 @@ public partial class Battle : GameComponent, IReadOnlyBattle
         if (_combatants.Count > 0) // Coming back from another screen
             return;
 
-        CombatBuffs.Clear(); // Buffs are battle-scoped
         Raise(new DescriptionTextEvent(null)); // The last message of the previous fight
         foreach (var member in Resolve<IParty>().StatusBarOrder)
             if ((member.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0)
@@ -225,8 +224,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
             case CombatAction.Melee: await Attack(combatant, false); break;
             case CombatAction.Ranged: await Attack(combatant, true); break;
             case CombatAction.Retreat: await Flee(combatant); break;
-            case CombatAction.CastSpell: await CastWithScripts(combatant); break;
-            case CombatAction.UseItem: await UseItem(combatant); break;
+            case CombatAction.CastSpell or CombatAction.UseItem: await PerformMagic(combatant); break;
         }
     }
 
@@ -262,7 +260,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
         _tiles[combatant.Tile] = null;
         combatant.Tile = -1;
         combatant.Order = CombatOrder.None;
-        CombatBuffs.Remove(combatant.Participant);
+        RemoveEffects(combatant);
     }
 
     bool CheckBattleOver()
@@ -300,6 +298,8 @@ public partial class Battle : GameComponent, IReadOnlyBattle
 
         _combatEnded = true;
         EndPick();
+        foreach (var x in _combatants)
+            RemoveEffects(x);
         ClearCombatScopedConditions();
         if (result == CombatResult.Victory && (isWon || HasSpoils))
         {
@@ -346,7 +346,8 @@ public partial class Battle : GameComponent, IReadOnlyBattle
     AlbionTask Pause(float seconds) => Until(static () => false, seconds);
 
     /// <summary>Wait until everything that moves in the battle view has come to an end.</summary>
-    AlbionTask Settle() => _view.IsBusy ? Until(() => !_view.IsBusy, 5.0f) : AlbionTask.CompletedTask;
+    AlbionTask Settle() => _view.IsBusy ? Until(() => !_view.IsBusy, LongestAnimation) : AlbionTask.CompletedTask;
+    const float LongestAnimation = 30; // Something must have gone wrong then
 
     // ------------------------------------------------------------------ what others may see
 
@@ -359,4 +360,5 @@ public partial class Battle : GameComponent, IReadOnlyBattle
     public CombatOrder GetOrder(ICombatParticipant participant) => Find(participant)?.Order ?? CombatOrder.None;
     public int GetLastDamage(ICombatParticipant participant) => Find(participant)?.LastDamage ?? 0;
     public bool HasTrap(int tileIndex) => tileIndex is >= 0 and < CombatGrid.Size && _traps[tileIndex] != null;
+    public int GetRoundsLeft(ICombatParticipant participant, CombatEffect effect) => Find(participant)?.Effects.GetValueOrDefault(effect) ?? 0;
 }

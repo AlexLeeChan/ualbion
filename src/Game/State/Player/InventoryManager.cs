@@ -964,67 +964,61 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         Update(e.SlotId.Id);
     }
 
-    void OnActivateItemSpell(ActivateItemSpellEvent e)
+    /// <summary>Why somebody can't use the magic of a thing outside of a fight, or None if he can</summary>
+    public TextId WhyNotActivate(InventorySlotId id)
     {
-        var inv = _getInventory(e.SlotId.Id);
-        var slot = inv.GetSlot(e.SlotId.Slot);
-        if (slot.Item.Type != AssetType.Item || e.SlotId.Id.Type != InventoryType.Player)
-            return;
-
+        var slot = _getInventory(id.Id).GetSlot(id.Slot);
         var item = _getItem(slot.Item);
-        // Charges are PER-SLOT state (ItemSlot.Charges, save-serialized) — ItemData.Charges is
-        // the asset template's initial value; mutating it would drain every item of the type.
-        bool stackable = item != null && (item.Flags & ItemFlags.Stackable) != 0;
-        if (item == null || item.Spell.IsNone || (stackable ? slot.Amount <= 0 : slot.Charges <= 0))
-            return;
+        if ((slot.Flags & ItemSlotFlags.Broken) != 0)
+            return Base.SystemText.InvMsg_ItemIsBroken;
+        if (slot.Charges == 0)
+            return Base.SystemText.InvMsg_HasNoChargesLeft;
 
-        // OFFENSIVE item spells (fireball wands etc.) have no valid target out of combat —
-        // the original gates them to combat only. Refuse rather than self-cast, which would
-        // damage the wielder (target defaults to the holder for non-party-target spells).
-        var spell = Assets.LoadSpell(item.Spell);
-        if (spell != null && UAlbion.Game.Combat.SpellTargeting.IsOffensive(spell.Targets))
-        {
-            Raise(new HoverTextEvent(Resolve<ITextFormatter>().Format(Base.SystemText.MapPopup_ThisItemDoesntWorkHere)));
-            return;
-        }
-
-        // Route through the field-cast machinery (PartyMagicMenu.CastInner) so the spell gets
-        // the real out-of-combat hooks (ApplyHeal → sheets, active-spell entries, cast SFX) —
-        // the old bare context meant a healing wand from the inventory couldn't heal anyone.
-        // The holder is the inventory's owner; party-targeting spells pick a member first.
-        var holder = new PartyMemberId(AssetType.PartyMember, e.SlotId.Id.Id);
-        bool needsTarget = (spell?.Targets & (UAlbion.Formats.Assets.SpellTargets.Party | UAlbion.Formats.Assets.SpellTargets.DeadParty)) != 0;
-
-        if (needsTarget)
-            Raise(new Magic.PartyMagicMenu.ShowMagicTargetMenuEvent(holder, item.Spell, e.SlotId));
-        else
-            Raise(new Magic.CastPartyItemSpellEvent(holder, item.Spell, holder, e.SlotId));
+        var place = Magic.FieldMagic.PlaceOf(TryResolve<IMapManager>()?.Current?.MapData);
+        return Assets.LoadSpell(item.Spell) is { } spell && (spell.Environments & place) != 0 ? TextId.None : Base.SystemText.InvMsg_WrongSpellArea;
     }
 
-    // Wand/magic-item consumption applied to an exact slot (the field item-cast path):
-    // stackables lose one from the stack; otherwise a charge, and a discharged
-    // vanish-flagged item is destroyed — same rules as the combat ConsumeItemChargeEvent.
-    void OnConsumeSlotCharge(ConsumeItemSlotChargeEvent e)
+    void OnActivateItemSpell(ActivateItemSpellEvent e)
     {
-        var inv = _getInventory(e.SlotId.Id);
-        var slot = inv?.GetSlot(e.SlotId.Slot);
-        if (slot == null || slot.Item.Type != AssetType.Item)
+        var slot = _getInventory(e.SlotId.Id).GetSlot(e.SlotId.Slot);
+        if (slot.Item.Type != AssetType.Item || e.SlotId.Id.Type != InventoryType.Player || _getItem(slot.Item).Spell.IsNone)
             return;
 
-        var item = _getItem(slot.Item);
-        if (item != null && (item.Flags & ItemFlags.Stackable) != 0)
-        {
-            slot.Amount--;
-            if (slot.Amount == 0)
-                slot.Clear();
-        }
-        else if (slot.Charges > 0)
-        {
-            slot.Charges--;
-            if (slot.Charges == 0 && item != null && (item.Flags & ItemFlags.Unk4) != 0)
-                slot.Clear(); // vanishes when discharged (thrown weapons, some wands)
-        }
+        var refusal = WhyNotActivate(e.SlotId);
+        if (refusal.IsNone)
+            Raise(new Magic.CastPartyItemSpellEvent(new PartyMemberId(AssetType.PartyMember, e.SlotId.Id.Id), e.SlotId));
+        else
+            Raise(new HoverTextEvent(Resolve<ITextFormatter>().Format(refusal)));
+    }
+
+    void OnConsumeSlotCharge(ConsumeItemSlotChargeEvent e)
+    {
+        var slot = _getInventory(e.SlotId.Id)?.GetSlot(e.SlotId.Slot);
+        if (slot?.Item.Type != AssetType.Item)
+            return;
+
+        UseUpCharge(slot);
         Update(e.SlotId.Id);
+    }
+
+    const byte Endless = 255;
+
+    /// <summary>Of things that come in heaps one is gone. Others lose a charge, and some of them disappear with the last one.</summary>
+    void UseUpCharge(ItemSlot slot)
+    {
+        var item = _getItem(slot.Item);
+        Info($"[Inv] The magic of {slot.Item} was used");
+        if (item.IsStackable)
+        {
+            if (--slot.Amount == 0)
+                slot.Clear();
+            return;
+        }
+
+        if (slot.Charges is not (0 or Endless))
+            slot.Charges--;
+        if (slot.Charges == 0 && (item.Flags & ItemFlags.Unk4) != 0)
+            slot.Clear();
     }
 
     async AlbionTask OnDrinkItem(DrinkItemEvent e)
@@ -1052,48 +1046,12 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
     void OnConsumeCharge(ConsumeItemChargeEvent e)
     {
-        // Magic-item use, RE'd from MAIN.EXE fcn.00060013: items with the single-use
-        // flag (ITEMLIST +0x1B bit 0x04 — UAlbion's Stackable: potions, scrolls etc)
-        // lose one from the stack; otherwise a charge is decremented, and when charges
-        // reach 0 an item with the vanish flag (bit 0x10) is destroyed.
-        var invId = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
-        var inv = _getInventory(invId);
-        if (inv == null)
+        var id = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
+        if (_getInventory(id)?.EnumerateAll().FirstOrDefault(x => x.Item == e.ItemId && x.Charges > 0) is not { } slot)
             return;
 
-        foreach (var slot in inv.EnumerateAll())
-        {
-            if (slot.Item != e.ItemId)
-                continue;
-
-            var item = _getItem(slot.Item);
-            if (item != null && (item.Flags & ItemFlags.Stackable) != 0)
-            {
-                slot.Amount--;
-                if (slot.Amount == 0)
-                    slot.Clear();
-                Info($"[Inv] {e.MemberId} consumed one {e.ItemId} ({slot.Amount} left)");
-                Raise(new InventoryChangedEvent(invId));
-                return;
-            }
-
-            if (slot.Charges > 0)
-            {
-                slot.Charges--;
-                if (slot.Charges == 0 && item != null && (item.Flags & ItemFlags.Unk4) != 0)
-                {
-                    // Vanishes when discharged (thrown weapons, some wands).
-                    slot.Clear();
-                    Info($"[Inv] {e.MemberId}'s {e.ItemId} was used up");
-                }
-                else
-                {
-                    Info($"[Inv] {e.MemberId} used a charge of {e.ItemId} ({slot.Charges} left)");
-                }
-                Raise(new InventoryChangedEvent(invId));
-                return;
-            }
-        }
+        UseUpCharge(slot);
+        Update(id);
     }
 
     // A shot, or a weapon that was thrown: taken from the backpack as long as there are any
