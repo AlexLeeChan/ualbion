@@ -130,6 +130,36 @@ public class Hunt2DTests(ITestOutputHelper output)
         Assert.Equal(SceneId.Combat, game.Scene);
     }
 
+    /// <summary>
+    /// Compared with the original in DOSBox, from the same saved game: a group of monsters of map 200 goes around a plant. The squares were read
+    /// from the memory of the original while the party stood still, and it attacked when it had come to the last one
+    /// </summary>
+    [GameDataFact]
+    public void SameWayAsInTheOriginal()
+    {
+        var game = Play("Map.TorontoBegin 33 77");
+        for (int i = 0; i < 96; i++)
+            if (i != 22)
+                game.Do($"modify_npc_off Set {i} Map.Nakiridaani");
+        for (int i = 0; i < 250; i++) // Now and then others come in the original as well
+            game.Do($"chain_off Set {i} Map.Nakiridaani");
+        game.Do("teleport Map.Nakiridaani 113 217 South");
+        game.Observer.Seen.Clear();
+
+        var monster = game.State.Npcs[22];
+        var way = new List<(int, int)>();
+        Assert.True(RunUntil(game, 15, () =>
+        {
+            if (way.Count == 0 || way[^1] != (monster.MoveToX, monster.MoveToY))
+                way.Add((monster.MoveToX, monster.MoveToY));
+            return IsAttacked(game);
+        }), string.Join(" ", way));
+
+        output.WriteLine(string.Join(" ", way));
+        Assert.Equal((105, 222), way[0]);
+        Assert.Equal([(109, 220), (109, 219), (110, 218), (111, 217), (112, 217)], way[^5..]);
+    }
+
     /// <summary>All monsters of all 2D maps who have a free way to the party: they come</summary>
     [GameDataFact]
     public void EverybodyWhoHuntsComes()
