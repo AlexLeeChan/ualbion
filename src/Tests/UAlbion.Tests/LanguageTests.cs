@@ -134,6 +134,7 @@ public sealed class LanguageTests : IDisposable
         var assets = Load("KLINGON").Resolve<IAssetManager>(); // The settings are those of the time when there was a mod for it
         Assert.DoesNotContain("MISSING", assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame), StringComparison.Ordinal);
         Assert.NotEmpty(assets.LoadCharacterName(assets.LoadSheet(Base.PartySheet.Tom)));
+        Assert.True(assets.LoadStringSet(new StringSetId(AssetType.EventText, 183), null)?.Count > 0); // A conversation asks for the whole set
     }
 
     [GameDataFact]
@@ -315,8 +316,9 @@ public sealed class LanguageTests : IDisposable
     public void WordsAreFoundInEveryLanguageTest()
     {
         // 527, 639 and 1164 are one word in English. 1185 and 1186 are two, but could be the same in the translation
+        var markerOfHerds = Load(null).Resolve<IAssetManager>().LoadStringSafe(Word(503)); // A translation can look like another word of the original
         BuildMod();
-        Write("words2.json", new Dictionary<int, string> { [527] = "kouzla", [639] = "magie", [529] = "Jirinár", [612] = "ZÚMI", [562] = "děs" });
+        Write("words2.json", new Dictionary<int, string> { [527] = "kouzla", [639] = "magie", [529] = "Jirinár", [612] = "ZÚMI", [562] = markerOfHerds, [503] = "stáda" });
         Write("words3.json", new Dictionary<int, string> { [1164] = "magie", [1185] = "jeskyně", [1186] = "jeskyně" });
         Write("word_forms.json", new Dictionary<int, string> { [529] = "Jirináru|Jirinárem", [1185] = "jeskyni|jeskyní" });
 
@@ -338,11 +340,13 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal([Word(527), Word(639), Word(1164)], words.GetHomonyms(words.Parse("kouzla")));
         Assert.Equal([Word(527), Word(639), Word(1164)], words.GetHomonyms(words.Parse("MAGIE")));
         Assert.Equal([Word(1185), Word(1186)], words.GetHomonyms(words.ParseMarker(markers[1186 - 500])));
-        foreach (var typed in new[] { "Jirinár", " JIRINÁR ", "jirinar", "Jirináru", "jirinarem", "Jirinaar" })
+        foreach (var typed in new[] { "Jirinár", "Jířínár", " JIRINÁR ", "jirinar", "Jirináru", "jirinarem", "Jirinaar" })
             Assert.Equal(Word(529), words.Parse(typed));
         Assert.Equal(Word(612), words.Parse("zúmi"));
         Assert.Equal(Word(1185), words.Parse("jeskyni"));
         Assert.Equal(WordId.None, words.Parse("des kytek"));
+        Assert.Equal(Word(503), words.ParseMarker(markerOfHerds));
+        Assert.Equal(Word(562), words.Parse(markerOfHerds));
     }
 
     /// <summary>A whole conversation in both languages: the same word leads to the same answer, saved games don't notice anything</summary>
