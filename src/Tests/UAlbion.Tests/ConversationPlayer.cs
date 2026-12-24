@@ -12,6 +12,7 @@ using UAlbion.Game.Gui;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Text;
+using Xunit;
 
 namespace UAlbion.Tests;
 
@@ -85,11 +86,12 @@ class ConversationPlayer : Component
             return;
         }
 
-        if (Find<ConversationItemWindow>().Count > 0)
+        if (Find<ItemPromptDialog>() is [var things, ..])
         {
-            Raise(new LayoutEvent()); // The lines of text don't exist before that
-            Click(Find<Button>().First(x => Letters(string.Concat(Descendants(x).OfType<UiTextLine>()))
-                .Contains(Letters(_input), StringComparison.OrdinalIgnoreCase)));
+            int index = things.Options.ToList().FindIndex(x => Letters(game.Assets.LoadStringSafe(game.Assets.LoadItem(x.Slot.Item).Name))
+                .Contains(Letters(_input), StringComparison.OrdinalIgnoreCase));
+            Assert.True(index >= 0, $"Nobody has {_input}");
+            Raise(new RespondEvent(index + 1));
             return;
         }
 

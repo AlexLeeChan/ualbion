@@ -271,7 +271,7 @@ public class EventCoverageTests
         Assert.True(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(WipeEvent)])));
         Assert.False(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(PauseEvent)])));
         Assert.True(HandlerScanner.DoesSomething(Assert.Single(handlers[typeof(StopAnimEvent)])));
-        Assert.Empty(handlers[typeof(TrapEvent)]);
+        Assert.Empty(handlers[typeof(SimpleChestEvent)]);
     }
 
     class StubComponent : Component
@@ -298,11 +298,12 @@ public class EventCoverageTests
             .Select(x => x.Event)
             .OfType<ActionEvent>()
             .Select(x => x.ActionType)
+            .Where(x => x != ActionType.AskToJoin) // Konny has an answer to it, but the original never offers that question either
             .Distinct()
             .Order()
             .ToList();
 
-        Assert.Equal(19, used.Count);
+        Assert.Equal(18, used.Count);
         var problems = new List<string>();
         foreach (var type in used)
         {
@@ -364,12 +365,13 @@ public class EventCoverageTests
             Give(game, Tom, Base.Item.Pistol);
             Talk(game, Base.NpcSheet.ColonelPriver2, BlockId.QueryItem, ItemName(game, Base.Item.Pistol));
         },
-        [ActionType.DialogueLine] = game => Talk(game, Base.NpcSheet.Konny, BlockId.AskToJoin), // She asks something first
-        [ActionType.AskToJoin] = game => Talk(game, Base.NpcSheet.Konny, BlockId.AskToJoin),
+        [ActionType.DialogueLine] = game => Talk(game, Base.NpcSheet.Konny, BlockId.Farewell), // She asks something first
         [ActionType.AskToLeave] = game =>
         {
             game.Do("add_party_member PartyMember.Drirr");
             Speak(game, Tom, PlayerLanguages.Iskai);
+            game.Do("switch Set Switch.Switch599"); // Only from here on he can be sent away
+            game.Do("switch Set Switch.Switch77");
             Talk(game, Base.PartySheet.Drirr, BlockId.AskToLeave);
             Assert.DoesNotContain("Drirr", game.Members);
         },

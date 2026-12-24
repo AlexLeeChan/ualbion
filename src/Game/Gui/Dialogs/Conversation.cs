@@ -7,6 +7,7 @@ using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
@@ -45,7 +46,6 @@ public class Conversation : GameComponent
     ConversationTextWindow _textWindow;
     ConversationTopicWindow _topicsWindow;
     ConversationOptionsWindow _optionsWindow;
-    ConversationItemWindow _itemWindow;
     bool _done;
 
     public Conversation(PartyMemberId partyMemberId, ICharacterSheet npc)
@@ -83,44 +83,50 @@ public class Conversation : GameComponent
         _textWindow = dialogs.AddDialog(depth => new ConversationTextWindow(depth));
         _optionsWindow = dialogs.AddDialog(depth => new ConversationOptionsWindow(depth) { IsActive = false });
         _topicsWindow = dialogs.AddDialog(depth => new ConversationTopicWindow(depth) { IsActive = false });
-        _itemWindow = dialogs.AddDialog(depth => new ConversationItemWindow(depth) { IsActive = false });
     }
 
+    /// <summary>
+    /// The questions that can always be asked: the profession, if there is an answer to it, and the standard deeds. A text of the
+    /// conversation can replace all of them. Then only those are left that are in this text, in its own words (Add_default_MC_entries).
+    /// Nobody can be asked to join: whoever wants to come along says so himself. Only somebody who is in the party can be sent away.
+    /// </summary>
     (IText, BlockId?, BlockId)[] BuildStandardOptions()
     {
-        var options = new List<(IText, BlockId?, BlockId)>
+        var replacement = _standardOptions is { } textId ? _tf.Format(textId) : null;
+        var present = replacement?.GetBlocks().Select(x => (int)x.BlockId).ToHashSet();
+        var options = new List<(IText, BlockId?, BlockId)>();
+        void add(int number, Base.SystemText text, BlockId deed)
         {
-            (_tf.Format(Base.SystemText.Dialog_WhatDoYouKnowAbout), null, BlockId.QueryWord),
-            (_tf.Format(Base.SystemText.Dialog_WhatDoYouKnowAboutThisItem), null, BlockId.QueryItem),
-        };
+            if (replacement == null)
+                options.Add((_tf.Format(text), null, deed));
+            else if (present.Contains(number))
+                options.Add((replacement, (BlockId)number, deed));
+        }
 
-        // DLG-02: "What's your profession?" reads the NPC's event-text set; a word-set-only NPC
-        // (EventSetId.IsNone) has none, so only offer it when an event set exists.
-        if (!_npc.EventSetId.IsNone)
-            options.Insert(0, (_tf.Format(Base.SystemText.Dialog_WhatsYourProfession), null, BlockId.Profession));
+        if (FindProfessionText() != null)
+            add(StandardDeeds.Length, Base.SystemText.Dialog_WhatsYourProfession, BlockId.Profession); // Comes behind the deeds in the text, but first in the window
 
-        // Recruitment / dismissal are offered only when the NPC's set actually has the chain
-        // (ActionType 0x4 / 0x5). The chain bodies do the real add/remove_party_member.
-        if (HasAction(ActionType.AskToJoin))
-            options.Add((_tf.Format(Base.SystemText.Dialog_WouldYouLikeToJoinUs), null, BlockId.AskToJoin));
-        if (HasAction(ActionType.AskToLeave))
-            options.Add((_tf.Format(Base.SystemText.Dialog_IWouldLikeYouToLeaveUs), null, BlockId.AskToLeave));
-
-        options.Add((_tf.Format(Base.SystemText.Dialog_ItsBeenNiceTalkingToYou), null, BlockId.Farewell));
+        add(0, Base.SystemText.Dialog_WhatDoYouKnowAbout, BlockId.QueryWord);
+        add(1, Base.SystemText.Dialog_WhatDoYouKnowAboutThisItem, BlockId.QueryItem);
+        if (IsPartnerInParty)
+            add(3, Base.SystemText.Dialog_IWouldLikeYouToLeaveUs, BlockId.AskToLeave);
+        add(4, Base.SystemText.Dialog_ItsBeenNiceTalkingToYou, BlockId.Farewell);
         return options.ToArray();
     }
 
-    // True when the conversing NPC's event set (or word set) has a chain headed by this
-    // action type with the default block/argument (AskToJoin/AskToLeave carry neither).
-    bool HasAction(ActionType type)
+    /// <summary>The text with the answer to the question for the profession, or null</summary>
+    StringId? FindProfessionText()
     {
-        if (!_npc.EventSetId.IsNone && Assets.LoadEventSet(_npc.EventSetId) is { } set
-            && new EventAction(type).FindChain(set, ActionRelation.Self) != null)
-            return true;
-        if (!_npc.WordSetId.IsNone && Assets.LoadEventSet(_npc.WordSetId) is { } wordSet
-            && new EventAction(type).FindChain(wordSet, ActionRelation.Self) != null)
-            return true;
-        return false;
+        if (_npc.EventSetId.IsNone)
+            return null;
+
+        var setId = _npc.EventSetId.ToEventText();
+        if (Resolve<IModApplier>().LoadAssetCached(setId) is not IStringSet strings)
+            return null;
+
+        // Only the first text counts. Others with such a block contain other words for the standard questions
+        var id = new StringId(setId, 0);
+        return strings.Count > 0 && Tokeniser.Tokenise(strings.GetString(id)).Any(x => x.Token == Token.Block && x.Argument is 0) ? id : null;
     }
 
     /// <summary>A text with answers to choose from. The number is needed to find the chain for the answer.</summary>
@@ -128,6 +134,7 @@ public class Conversation : GameComponent
 
     Question _current; // Asked next, but only once
     Question _default; // Offered whenever there is no current question
+    StringId? _standardOptions; // Text with other words for the standard questions
 
     public async AlbionTask Run()
     {
@@ -179,23 +186,10 @@ public class Conversation : GameComponent
         {
             case BlockId.Profession:
                 {
-                    var setId = _npc.EventSetId.ToEventText();
-                    var strings = (IStringSet)Resolve<IModApplier>().LoadAssetCached(setId);
-                    if (strings == null) // DLG-02: defensive — no event-text set for this NPC
+                    if (FindProfessionText() is not { } textId)
                         break;
 
-                    ushort subId = 0;
-                    for (ushort i = 0; i < strings.Count; i++)
-                    {
-                        var s = strings.GetString(new StringId(setId, i));
-                        if (Tokeniser.Tokenise(s).Any(x => x.Token == Token.Block && x.Argument is 0))
-                        {
-                            subId = i;
-                            break;
-                        }
-                    }
-
-                    var text = _tf.Ink(Base.Ink.Yellow).Format(new StringId(setId, subId));
+                    var text = _tf.Ink(Base.Ink.Yellow).Format(textId);
                     _textWindow.Show(text, BlockId.Profession);
                     await _textWindow.Closed();
                     break;
@@ -238,28 +232,14 @@ public class Conversation : GameComponent
 
             case BlockId.QueryItem:
                 {
-                    // "What do you know about this item?" — pick an item from the talking
-                    // member's inventory, then fire the NPC's AskAboutItem action chain.
-                    // Without a matching chain the NPC gives the standard brush-off.
-                    var game = TryResolve<IGameState>();
-                    var sheet = game?.GetSheet(_partyMemberId.ToSheet()) ?? Assets.LoadSheet(_partyMemberId.ToSheet());
-
-                    var seen = new HashSet<ItemId>();
-                    var items = new List<(ItemId, IText)>();
-                    foreach (var slot in sheet.Inventory.EnumerateAll())
-                    {
-                        if (slot.Item.IsNone || slot.Item.Type != AssetType.Item || !seen.Add(slot.Item))
-                            continue;
-                        var item = Assets.LoadItem(slot.Item);
-                        if (item == null)
-                            continue;
-                        items.Add((slot.Item, _tf.NoWrap().Format(item.Name)));
-                    }
-
-                    _itemWindow.IsActive = true;
-                    var itemId = await _itemWindow.GetItem(items);
-                    if (itemId.IsNone)
+                    // One of the things of the talking member
+                    var sheet = TryResolve<IGameState>()?.GetSheet(_partyMemberId.ToSheet()) ?? Assets.LoadSheet(_partyMemberId.ToSheet());
+                    var prompt = ItemPromptEvent.ForThingsOf(sheet.Inventory, new StringId((TextId)Base.SystemText.Dialog_OfferWhichItem));
+                    int choice = await RaiseQueryA(prompt);
+                    if (choice < 0)
                         break;
+
+                    var itemId = prompt.Options[choice].Slot.Item;
 
                     // The item is only handed over when a chain asks for it with the execute event.
                     var pickedItem = Assets.LoadItem(itemId);
@@ -282,20 +262,24 @@ public class Conversation : GameComponent
 
             case BlockId.AskToJoin:
                 {
-                    // The AskToJoin chain runs the prompt + add_party_member (and shows the
-                    // "party complete" / recruit-response text itself). Only offered when the
-                    // chain exists, so a false return here is unexpected — log via the default.
+                    // Only a question of the conversation itself can offer this. If nobody has thought of an answer, the other one doesn't want to
+                    if (Resolve<IParty>().StatusBarOrder.Count >= SavedGame.MaxPartySize)
+                        await Say(Base.SystemText.Dialog_ThePartySeemsToBeComplete);
+
                     if (!await TriggerAction(ActionType.AskToJoin, 0, AssetId.None))
-                        Warn("Conversation: AskToJoin offered but no chain ran");
+                        await Say(Base.SystemText.Dialog_ThanksButIThinkIdRatherNotJoinYou);
                     break;
                 }
 
             case BlockId.AskToLeave:
                 {
-                    // The AskToLeave chain runs the prompt + remove_party_member (which clears
-                    // the member's home-NPC RemovedNpcs bit — see Party.OnRemovePartyMember).
+                    // Most of them have something to say about it. Whoever hasn't goes at once
                     if (!await TriggerAction(ActionType.AskToLeave, 0, AssetId.None))
-                        Warn("Conversation: AskToLeave offered but no chain ran");
+                    {
+                        await Say(Base.SystemText.Dialog_AlrightIllLeave);
+                        await RaiseA(new RemovePartyMemberEvent(new PartyMemberId(AssetType.PartyMember, _npc.Id.Id), 1, 0));
+                        return true;
+                    }
                     break;
                 }
 
@@ -334,7 +318,8 @@ public class Conversation : GameComponent
         return false;
     }
 
-    bool IsPartnerInParty => _npc.Id.Type == AssetType.PartySheet;
+    // Those who can be met before they join are none of the party yet
+    bool IsPartnerInParty => _npc.Id.Type == AssetType.PartySheet && Resolve<IParty>()[new PartyMemberId(AssetType.PartyMember, _npc.Id.Id)] != null;
 
     async AlbionTask Say(TextId textId)
     {
@@ -394,7 +379,7 @@ public class Conversation : GameComponent
             case TextLocation.ConversationQuery: _current = new Question(textId, false); return true;
             case TextLocation.ConversationOptions: _default = mapTextEvent.SubId == NoQuestion ? null : new Question(textId, true); return true;
             case TextLocation.DefaultQuery: _default = mapTextEvent.SubId == NoQuestion ? null : new Question(textId, false); return true;
-            case TextLocation.StandardOptions: return true; // Texts that replace the standard questions aren't supported
+            case TextLocation.StandardOptions: _standardOptions = mapTextEvent.SubId == NoQuestion ? null : (StringId)textId; return true;
 
             default:
                 return false;

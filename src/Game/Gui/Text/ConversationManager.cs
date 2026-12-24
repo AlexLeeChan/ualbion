@@ -242,6 +242,15 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
             return;
         }
 
+        // Tom does the talking in his party. If he can't, there is no conversation
+        var party = Resolve<IParty>();
+        if (party.Leader.Id != Base.PartyMember.Tom)
+        {
+            Raise(new SetPartyLeaderEvent(Base.PartyMember.Tom, 3, 0));
+            if (party.Leader.Id != Base.PartyMember.Tom)
+                return;
+        }
+
         await StartDialogueCommon(Base.PartyMember.Tom, sheet);
     }
 }
