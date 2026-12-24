@@ -90,6 +90,21 @@ public class CombatRoundTests
         Assert.Equal(18, fight.TileOf("Tom"));
     }
 
+    [GameDataFact] // R5
+    public void WhoeverCantDoItAnyMoreForgetsHisOrderTest()
+    {
+        var fight = new TestFight();
+        fight.Change("Tom", x => x.Skills.CloseCombat.Current = 100);
+        fight.Start((Skrinn1, 12));
+        fight.Change(12, x => x.Combat.BaseAttack = 0);
+        fight.Give("Tom", CombatAction.Melee, 12);
+        fight.Set(PlayerCondition.Asleep, "Tom");
+        Assert.Empty(fight.Round());
+        Assert.Empty(fight.Shown);
+        Assert.Equal(100, fight.LifePoints(12));
+        Assert.Equal(CombatAction.None, fight.Order("Tom").Action);
+    }
+
     [Theory] // R6
     [InlineData(PlayerCondition.Poisoned, true, true, true, true)]
     [InlineData(PlayerCondition.Blind, true, true, true, true)]
@@ -360,6 +375,7 @@ public class CombatRoundTests
     {
         var fight = new TestFight("Drirr", "Sira");
         fight.Place("Sira", 29);
+        fight.Change("Sira", x => x.Attributes.Speed.Current = 50); // She is away before Tom strikes
         fight.Change("Tom", x => (x.Skills.CloseCombat.Current, x.Combat.BaseAttack) = (100, 200));
         fight.Start((Skrinn1, 12));
         fight.Change(12, x =>
@@ -376,6 +392,8 @@ public class CombatRoundTests
         fight.Round();
 
         // Sira fled and still gets her part
+        Assert.Equal(-1, fight.TileOf("Sira"));
+        Assert.Single(fight.Shown.OfType<CombatFleeEvent>());
         Assert.Equal(CombatResult.Victory, fight.Result);
         foreach (var (name, experience) in before)
             Assert.Equal(experience + 33, fight.Sheet(name).Combat.ExperiencePoints);
@@ -384,7 +402,8 @@ public class CombatRoundTests
         Assert.False(fight.IsOver);
         var windows = fight.Game.Windows.Cast<UAlbion.Game.Gui.Controls.Dialog>().Where(x => x is not CombatDialog).OrderBy(x => x.Depth).Select(x => x.GetType().Name);
         Assert.Equal(["BattleLootDialog", "TextDialog"], windows);
-        fight.Do(new DismissMessageEvent());
+        fight.Do(new DismissMessageEvent()); // Closes only the box
+        Assert.Equal(["BattleLootDialog"], windows);
         Assert.False(fight.IsOver);
     }
 
@@ -404,7 +423,7 @@ public class CombatRoundTests
         fight.Round();
         Assert.Null(fight.OpenText); // Without experience there is no box
 
-        fight.Do(new DismissMessageEvent());
+        fight.Do(new UiRightClickEvent());
         Assert.False(fight.IsOver); // Really?
         Assert.Contains(fight.Game.Windows, x => x.GetType().Name == "YesNoMessageBox");
         fight.Do(new RespondEvent(1));

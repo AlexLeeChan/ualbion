@@ -34,7 +34,6 @@ public class BattleLootDialog : ModalDialog
         AddPiles(AssetId.Gold, gold);
         AddPiles(AssetId.Rations, rations);
 
-        OnAsync<DismissMessageEvent>(_ => Close());
         On<UiRightClickEvent>(e =>
         {
             e.Propagating = false;
