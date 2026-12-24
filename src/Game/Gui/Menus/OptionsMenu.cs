@@ -15,6 +15,7 @@ public class OptionsMenu : ModalDialog
     int _musicVolume;
     int _fxVolume;
     int _combatDelay;
+    int _combatDetail;
 
     bool HasLanguageFiles(string language)
         => Assets.IsStringDefined(Base.SystemText.MainMenu_MainMenu, language);
@@ -47,6 +48,9 @@ public class OptionsMenu : ModalDialog
             new Label(Base.SystemText.Options_FXVolume),
             new Slider(() => _fxVolume, x => _fxVolume = x, 0, 127),
             new Spacing(0,2),
+            new Label(Base.SystemText.Options_CombatDetailLevel),
+            new Slider(() => _combatDetail, x => _combatDetail = x, 1, 5),
+            new Spacing(0,2),
             new Label(Base.SystemText.Options_CombatTextDelay),
             new Slider(() => _combatDelay, x => _combatDelay = x, 1, 50),
             new Spacing(0,2),
@@ -59,6 +63,7 @@ public class OptionsMenu : ModalDialog
         _musicVolume = ReadVar(V.User.Audio.MusicVolume);
         _fxVolume    = ReadVar(V.User.Audio.FxVolume);
         _combatDelay = ReadVar(V.User.Gameplay.CombatDelay);
+        _combatDetail = ReadVar(V.User.Gameplay.CombatDetail);
     }
 
     void SaveAndClose()
@@ -67,6 +72,7 @@ public class OptionsMenu : ModalDialog
         V.User.Audio.MusicVolume.Write(settings, _musicVolume);
         V.User.Audio.FxVolume.Write(settings, _fxVolume);
         V.User.Gameplay.CombatDelay.Write(settings, _combatDelay);
+        V.User.Gameplay.CombatDetail.Write(settings, _combatDetail);
         settings.Save();
 
         Closed?.Invoke(this, EventArgs.Empty);

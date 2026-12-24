@@ -42,6 +42,9 @@ public interface ISpellStage
     /// <summary>Everything gets a colour, 0 = as usual</summary>
     void Tint(ParticleLook colour, float opacity);
     int Random(int first, int last);
+
+    /// <summary>1 = only what is necessary, 3 = as usual, 5 = everything</summary>
+    int Detail { get; }
 }
 
 /// <summary>What a spell does to the picture of a monster</summary>

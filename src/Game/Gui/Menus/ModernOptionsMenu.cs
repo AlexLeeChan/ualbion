@@ -36,6 +36,7 @@ public class ModernOptionsMenu : NativeMenuDialog
 
         AddHeader("GAMEPLAY");
         AddSlider("Combat text delay", () => ReadVar(V.User.Gameplay.CombatDelay), x => Raise(new SetCombatDelayEvent(x)), 1, 50);
+        AddSlider("Combat detail", () => ReadVar(V.User.Gameplay.CombatDetail), x => V.User.Gameplay.CombatDetail.Write(Resolve<ISettings>(), x), 1, 5);
         AddToggle("Faults of the original", () => ReadVar(V.User.Gameplay.OriginalFaults), x => V.User.Gameplay.OriginalFaults.Write(Resolve<ISettings>(), x));
 
         if (_languages.Count > 0)

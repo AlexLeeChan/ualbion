@@ -153,6 +153,7 @@ public partial class BattleView : ISpellStage
     MonsterShape ISpellStage.Shape(int tile) => _mobs.TryGetValue(tile, out var mob) ? mob.Shape : new MonsterShape();
     float ISpellStage.Root(Base.CombatGfx picture, int frame) => PictureRoot.Find(Assets.LoadTexture((SpriteId)picture), frame);
     int ISpellStage.Random(int first, int last) => _chance.Next(first, last + 1);
+    int ISpellStage.Detail => ReadVar(V.User.Gameplay.CombatDetail);
     void ISpellStage.Play(int sample)
         => Raise(new SoundEffectEvent(new SampleId(Config.AssetType.Sample, sample), 100, 0, 0, 0, SoundMode.GlobalOneShot));
 

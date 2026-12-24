@@ -22,9 +22,9 @@ public static class SpellShows
         [Base.Spell.FrostSplinter] = () => new Frost(0),
         [Base.Spell.FrostCrystal] = () => new Frost(1),
         [Base.Spell.FrostAvalanche] = () => new Frost(2),
-        [Base.Spell.BlindingSpark] = () => new Beams(false),
-        [Base.Spell.BlindingRay] = () => new Beams(true),
-        [Base.Spell.BlindingStorm] = () => new Beams(true),
+        [Base.Spell.BlindingSpark] = () => new Beams(0),
+        [Base.Spell.BlindingRay] = () => new Beams(10),
+        [Base.Spell.BlindingStorm] = () => new Beams(3),
         [Base.Spell.SleepSpores] = () => new Spores(),
         [Base.Spell.ThornTrap] = () => new Thorns(),
         [Base.Spell.RemoveTrapDK] = () => new Clearance(true),
@@ -229,25 +229,27 @@ public static class SpellShows
     }
 
     /// <summary>Broad beams of light come from above.</summary>
-    /// <param name="isForMany">They all come at once</param>
-    sealed class Beams(bool isForMany) : SpellShow
+    /// <param name="sparks">For those spells whose beams all come at once: how many sparks fly from both sides of each one</param>
+    sealed class Beams(int sparks) : SpellShow
     {
+        readonly bool _isForMany = sparks > 0;
+
         protected override IEnumerable<int> OnBegin(IReadOnlyList<int> tiles)
-            => isForMany ? ThrowSeed(new Vector3(0, 0, Stage.Centre(tiles[0]).Z), 100, Blue) : null;
+            => _isForMany ? ThrowSeed(new Vector3(0, 0, Stage.Centre(tiles[0]).Z), 100, Blue) : null;
 
         protected override IEnumerable<int> OnApproach(int tile)
-            => isForMany ? null : ThrowSeed(Stage.Centre(tile) with { Y = 0 }, 100, Blue);
+            => _isForMany ? null : ThrowSeed(Stage.Centre(tile) with { Y = 0 }, 100, Blue);
 
         protected override IEnumerable<int> OnHit(int tile)
         {
-            if (!isForMany)
-                foreach (int pause in Shine([tile], 100))
+            if (!_isForMany)
+                foreach (int pause in Shine([tile]))
                     yield return pause;
         }
 
-        protected override IEnumerable<int> OnEnd(IReadOnlyList<int> tiles) => isForMany && tiles.Count > 0 ? Shine(tiles, 10) : null;
+        protected override IEnumerable<int> OnEnd(IReadOnlyList<int> tiles) => _isForMany && tiles.Count > 0 ? Shine(tiles) : null;
 
-        IEnumerable<int> Shine(IReadOnlyList<int> tiles, int sparks)
+        IEnumerable<int> Shine(IReadOnlyList<int> tiles)
         {
             Stage.Play(213);
             var beams = tiles.Select(tile =>
@@ -268,9 +270,22 @@ public static class SpellShows
 
             for (int step = 0; step < 75; step++)
             {
-                if (step % 10 == 0)
+                void Sparks(float side, float depth, int amount) => Burst(new Vector3(side, 0, depth), amount, 1, 40, 0.3f, Blue);
+                if (!_isForMany && step % 10 == 0 && Stage.Detail >= 3)
+                {
+                    Sparks(Random(beams[0].Box.Left, beams[0].Box.Right), beams[0].Box.Depth, 30);
+                    Sparks(Random(beams[0].Box.Left, beams[0].Box.Right), beams[0].Box.Depth, 30);
+                }
+
+                if (_isForMany && step % 6 == 0 && Stage.Detail >= 5)
+                {
                     foreach (var x in beams)
-                        Burst(new Vector3(Random(x.Box.Left, x.Box.Right), 0, x.Box.Depth), tiles.Count == 1 ? 30 : sparks, 1, 40, 0.3f, Blue);
+                    {
+                        Sparks(x.Box.Left + Random(10, 20), x.Box.Depth, sparks);
+                        Sparks(x.Box.Right - Random(10, 20), x.Box.Depth, sparks);
+                    }
+                }
+
                 yield return 1;
             }
 
@@ -1045,7 +1060,7 @@ public static class SpellShows
     /// <summary>Several flashes of lightning dance over the battlefield in larger and larger circles.</summary>
     sealed class Storm : SpellShow
     {
-        readonly List<SpellParticle> _bolts = [];
+        readonly List<List<SpellParticle>> _bolts = [];
 
         protected override IEnumerable<int> OnBegin(IReadOnlyList<int> tiles)
         {
@@ -1055,7 +1070,12 @@ public static class SpellShows
             for (int i = 0; i < count; i++)
             {
                 float growth = Random(0.15f, 0.75f), radius = Random(25, 75), angle = 2 * MathF.PI * i / count;
-                var ball = Stage.Add(CombatGfx.ElectricStone, Vector3.Zero, 1.2f * size);
+                var balls = new List<SpellParticle>(); // With a halo in the highest level
+                if (Stage.Detail >= 5)
+                    foreach (float larger in new[] { 1.2f, 0.8f })
+                        balls.Add(Stage.Add(CombatGfx.ElectricStone, Vector3.Zero, 1.2f * size + larger, ParticleLook.Glow));
+                if (Stage.Detail >= 2)
+                    balls.Add(Stage.Add(CombatGfx.ElectricStone, Vector3.Zero, 1.2f * size));
                 var bolt = Stage.Add(CombatGfx.Lightning, Vector3.Zero, 1, ParticleLook.Glow, AtTheBottom);
                 bolt.Size = new Vector2(size, 1.75f);
                 bolt.Do(x =>
@@ -1063,13 +1083,17 @@ public static class SpellShows
                     radius += growth;
                     angle += 2 * MathF.PI / 90;
                     x.Position = new Vector3(radius * MathF.Sin(angle), 0, z + radius * MathF.Cos(angle));
-                    ball.Position = x.Position with { Y = FieldHeight };
                     x.IsGone |= radius > FieldWidth / 2;
-                    ball.IsGone |= x.IsGone;
-                    GroundGlow(x.Position, 1, 20);
+                    foreach (var ball in balls)
+                    {
+                        ball.Position = x.Position with { Y = FieldHeight };
+                        ball.IsGone |= x.IsGone;
+                    }
+
+                    if (Stage.Detail >= 3) GroundGlow(x.Position, 1, 20);
+                    if (Stage.Detail >= 4) Embers(x.Position with { Y = 5 }, 6, 1);
                 });
-                _bolts.Add(bolt);
-                _bolts.Add(ball);
+                _bolts.Add([bolt, .. balls]);
             }
 
             yield return 40;
@@ -1079,11 +1103,11 @@ public static class SpellShows
 
         protected override IEnumerable<int> OnEnd(IReadOnlyList<int> tiles)
         {
-            for (int i = 0; i + 1 < _bolts.Count; i += 2)
+            foreach (var bolt in _bolts)
             {
                 int life = Stage.Random(5, 40);
-                _bolts[i].Lasting(life);
-                _bolts[i + 1].Lasting(life);
+                foreach (var part in bolt)
+                    part.Lasting(life);
             }
 
             yield return 47;

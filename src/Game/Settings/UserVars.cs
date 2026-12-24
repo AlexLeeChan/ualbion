@@ -37,6 +37,11 @@ public class UserVars
         public IntVar CombatDelay { get; } = new(Library, "User.Gameplay.Combat.MessageDelay", 3); // In 1/20 s. As quick as the original on a fast PC
 
         /// <summary>
+        /// 1 to 5. More light and sparks in the blinding spells and in the thunderstorm, nothing else: the original only made them easier for slow PCs
+        /// </summary>
+        public IntVar CombatDetail { get; } = new(Library, "User.Gameplay.Combat.Detail", 3);
+
+        /// <summary>
         /// Known faults of the original are repaired. This brings them back, for those who want to play it exactly as it was.
         /// </summary>
         public BoolVar OriginalFaults { get; } = new(Library, "User.Gameplay.OriginalFaults", false);
