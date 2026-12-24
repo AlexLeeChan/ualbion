@@ -25,6 +25,9 @@ public class ModernExtrasMenu : NativeMenuDialog
         AddToggle("Context-menu reach limit", () => Get(V.Game.Ui.ContextMenuReachLimit), x => Set(V.Game.Ui.ContextMenuReachLimit, x));
         AddToggle("Classic main menu", () => Get(V.Game.Ui.ClassicMainMenu), x => Set(V.Game.Ui.ClassicMainMenu, x));
 
+        AddHeader("GAMEPLAY");
+        AddToggle("Faults of the original", () => Get(V.User.Gameplay.OriginalFaults), x => Set(V.User.Gameplay.OriginalFaults, x));
+
         AddHeader("DISPLAY");
         AddSlider("Gamma",
             () => (int)MathF.Round(ReadVar(V.Core.Gfx.Gamma) * 100),

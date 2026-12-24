@@ -63,6 +63,7 @@ public class ExtrasMenu : ModalDialog
             ToggleRow("3D minimap", V.Game.Graphics.Minimap),
             ToggleRow("Context-menu reach limit", V.Game.Ui.ContextMenuReachLimit),
             ToggleRow("Classic main menu", V.Game.Ui.ClassicMainMenu),
+            ToggleRow("Faults of the original", V.User.Gameplay.OriginalFaults),
             new Spacing(0, 3),
 
             new SimpleText("Gamma").Center(),
