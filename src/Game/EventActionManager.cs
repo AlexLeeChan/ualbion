@@ -169,8 +169,7 @@ public class EventActionManager : GameServiceComponent<IEventActionManager>, IEv
             if (context.Source?.AssetId == mapId)
                 return (context.Source.X, context.Source.Y);
 
-        var position = TryResolve<IParty>()?.Leader?.GetPosition();
-        return position == null ? (0, 0) : ((int)position.Value.X, (int)position.Value.Y);
+        return TryResolve<IMapManager>()?.Current?.PartyPosition ?? (0, 0); // On 3D maps Y of the leader would be his height
     }
 
     async AlbionTask OnExecute(ExecuteEvent e)

@@ -319,10 +319,12 @@ public class LogicalInventorySlot : UiElement
 
         if (item.TypeId == ItemType.HeadsUpDisplayItem && _id.Id.Type == InventoryType.Player)
         {
+            var refusal = inventoryManager.WhyNotActivateSpecial(_id);
             options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_Activate),
-                new ActivateItemEvent(_id),
-                ContextMenuGroup.Actions));
+                S(Base.SystemText.InvPopup_Activate, !refusal.IsNone),
+                refusal.IsNone ? new ActivateItemEvent(_id) : new HoverTextEvent(tf.Format(refusal)),
+                ContextMenuGroup.Actions,
+                !refusal.IsNone));
         }
 
         // Gate on the SLOT's remaining charges (per-instance state), not the asset template's.

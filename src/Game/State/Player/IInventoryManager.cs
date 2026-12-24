@@ -12,6 +12,8 @@ public interface IInventoryManager
     TextId WhyNotSell(InventorySlotId id); // The same for selling
     InventoryAction GetInventoryAction(InventorySlotId id);
     int GetItemCount(InventoryId id, ItemId item);
+    /// <summary>Why the clock, the compass or the monster eye can't be put on, or None if it can</summary>
+    TextId WhyNotActivateSpecial(InventorySlotId id);
     /// <summary>No place is left, heaps don't count</summary>
     bool IsBackpackFull(InventoryId id);
     /// <param name="canBeTooHeavy">In the original nobody asks for the weight before the party wants to walk. Only our "take all" does</param>

@@ -7,6 +7,7 @@ using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
@@ -928,33 +929,39 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         return totalTransferred;
     }
 
+    // Clock, compass and monster eye are shown from then on. The thing itself is used up by that (PUM_Activate_inventory_item)
+    static readonly (ItemId Item, ActiveItems Flag, TextId Text)[] SpecialItems =
+    [
+        (Base.Item.Compass, ActiveItems.Compass, Base.SystemText.SpecialItem_TheCompassHasBeenActivated),
+        (Base.Item.MonsterEye, ActiveItems.MonsterEye, Base.SystemText.SpecialItem_TheMonsterEyeHasBeenActivated),
+        (Base.Item.Clock, ActiveItems.Clock, Base.SystemText.SpecialItem_TheClockHasBeenActivated),
+    ];
+
+    public TextId WhyNotActivateSpecial(InventorySlotId id)
+    {
+        var slot = _getInventory(id.Id).GetSlot(id.Slot);
+        if (TryResolve<UAlbion.Game.Combat.ICombatManager>()?.IsFighting == true)
+            return Base.SystemText.InvPopup_NotDuringCombat;
+        if ((slot.Flags & ItemSlotFlags.Broken) != 0)
+            return Base.SystemText.InvMsg_ItemIsBroken;
+
+        var active = TryResolve<IGameState>()?.ActiveItems ?? 0;
+        return SpecialItems.Any(x => x.Item == slot.Item && (active & x.Flag) != 0) ? Base.SystemText.InvMsg_ThisItemIsAlreadyActivated : TextId.None;
+    }
+
     void OnActivateItem(ActivateItemEvent e)
     {
-        var inv = _getInventory(e.SlotId.Id);
-        var slot = inv.GetSlot(e.SlotId.Slot);
-        if (slot.Item.Type != AssetType.Item)
+        var slot = _getInventory(e.SlotId.Id).GetSlot(e.SlotId.Slot);
+        var (item, _, text) = SpecialItems.FirstOrDefault(x => x.Item == slot.Item);
+        if (item.IsNone || !WhyNotActivateSpecial(e.SlotId).IsNone)
             return;
 
-        var item = _getItem(slot.Item);
-        if (item.TypeId != ItemType.HeadsUpDisplayItem)
-            return;
+        if (--slot.Amount == 0)
+            slot.Clear();
 
-        var textId = TextId.None;
-        if (item.Id == Base.Item.Clock)
-            textId = Base.SystemText.SpecialItem_TheClockHasBeenActivated;
-        if (item.Id == Base.Item.Compass)
-            textId = Base.SystemText.SpecialItem_TheCompassHasBeenActivated;
-        if (item.Id == Base.Item.MonsterEye)
-            textId = Base.SystemText.SpecialItem_TheMonsterEyeHasBeenActivated;
-
-        if (textId.IsNone)
-            return;
-
-        // INV-02: show the specific activation message (was Item_Add "Add"), and do NOT consume
-        // the item — Compass/Clock/Monster-Eye are permanent toggleable HUD items.
-        var tf = Resolve<ITextFormatter>();
-        Raise(new SetSpecialItemActiveEvent(item.Id, true));
-        Raise(new HoverTextEvent(tf.Format(textId)));
+        Raise(new SetSpecialItemActiveEvent(item, true));
+        Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format(text)));
+        Update(e.SlotId.Id);
     }
 
     void OnActivateItemSpell(ActivateItemSpellEvent e)

@@ -9,6 +9,7 @@ using UAlbion.Core.Events;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
@@ -196,6 +197,32 @@ public class ThingsTests
         Raise(new CloseWindowEvent());
         Assert.Empty(_game.Windows.OfType<ItemPromptDialog>());
         Assert.Equal(InputMode.World2D, input.InputMode);
+    }
+
+    /// <summary>They are used up, and shown for good. A second one is refused</summary>
+    [GameDataFact]
+    public void SpecialItemsAreUsedUpTest()
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        foreach (var (item, flag, text) in new (ItemId, ActiveItems, TextId)[]
+        {
+            (Base.Item.Clock, ActiveItems.Clock, Base.SystemText.SpecialItem_TheClockHasBeenActivated),
+            (Base.Item.Compass, ActiveItems.Compass, Base.SystemText.SpecialItem_TheCompassHasBeenActivated),
+            (Base.Item.MonsterEye, ActiveItems.MonsterEye, Base.SystemText.SpecialItem_TheMonsterEyeHasBeenActivated),
+        })
+        {
+            var (first, second, broken) = (Tom.Slots[0].Set(item, 1), Tom.Slots[1].Set(item, 1), Tom.Slots[2].Set(item, 1, ItemSlotFlags.Broken));
+            Assert.Equal((TextId)Base.SystemText.InvMsg_ItemIsBroken, Trade.WhyNotActivateSpecial(broken.Id));
+            Assert.True(Trade.WhyNotActivateSpecial(first.Id).IsNone);
+            Raise(new ActivateItemEvent(first.Id));
+            Assert.True(first.Item.IsNone);
+            Assert.True((_game.State.ActiveItems & flag) != 0);
+            Assert.Equal(Text(text), _game.Observer.Texts.Last());
+
+            Assert.Equal((TextId)Base.SystemText.InvMsg_ThisItemIsAlreadyActivated, Trade.WhyNotActivateSpecial(second.Id));
+            Raise(new ActivateItemEvent(second.Id));
+            Assert.Equal(item, second.Item);
+        }
     }
 
     /// <summary>The original asks "whose item" and "which item" for spells with such a target. There is only one, and nobody can learn it</summary>
