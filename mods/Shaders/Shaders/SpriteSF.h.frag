@@ -28,6 +28,7 @@
 #define SF_DROP_SHADOW 0x1000U
 #define SF_NO_BOUNDING_BOX 0x2000U
 #define SF_GRADIENT_PIXELS 0x4000U
+#define SF_UNSHADED 0x8000U
 #define SF_OPACITY_MASK 0xFF000000U
 
 // EngineFlags
@@ -68,6 +69,9 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 layout(set = 2, binding = 0) uniform texture2D uSprite; //!

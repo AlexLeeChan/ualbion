@@ -11,9 +11,11 @@
 
 layout(set = 2, binding = 2) uniform _Uniform {
     float uYaw;
-    float uPitch;
-    float uVisibleProportion;
-    float uYawScale;
+    float uPicturesPerRadian;
+    float uHorizonRow;
+    float uPicturesPerSlope;
+    vec4 uFrame;
+    vec4 uOutside;
     uint uColourMode;
     uint _pad1;
     uint _pad2;

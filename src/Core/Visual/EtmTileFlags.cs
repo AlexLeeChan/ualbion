@@ -11,8 +11,10 @@ public enum EtmTileFlags : uint
     CeilingBackAndForth = 1 << 1,
     WallBackAndForth = 1 << 2,
     Translucent = 1 << 3,
-    SelfIlluminating = 1 << 4,
+    FloorUnshaded = 1 << 4,
     Highlight = 1 << 5, // #65: brighten interactable tiles (maps to DungeonTileFlags.Highlight)
+    CeilingUnshaded = 1 << 6,
+    WallUnshaded = 1 << 7,
 
     TranslucentColorMask = 0xff000000
 }

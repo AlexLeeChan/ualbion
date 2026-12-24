@@ -10,6 +10,7 @@ sealed class SubImageComponent
     public int? W { get; set; }
     public int? H { get; set; }
     public byte Alpha { get; set; } = 0xff;
+    public byte? TransparentColor { get; set; }
     public int[] Regions { get; set; } // null = use all regions in Texture
     public override string ToString() => $"({X}, {Y}) {Texture}";
 }

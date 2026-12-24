@@ -74,5 +74,14 @@ float EmptyRect(vec2 pos, float left, float top, float right, float bottom, floa
 	return outer * inner;
 }
 
+// See DepthShading. 'shade' = factor, start, slope, first luminous palette entry. Returns how much of the colour is replaced.
+float ShadeAmount(vec4 shade, float distance, float offset)
+{
+	float index = clamp(floor(distance * shade.x), 0.0f, 1023.0f);
+	float level = clamp(floor((index - shade.y) / max(shade.z, 1.0f)), 0.0f, 63.0f);
+	level = clamp(level + offset, 0.0f, 63.0f);
+	return level >= 63.0f ? 1.0f : level / 64.0f;
+}
+
 bool flag(uint x, uint y) { return (x & y) != 0; }
 

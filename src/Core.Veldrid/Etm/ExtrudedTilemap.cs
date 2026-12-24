@@ -104,6 +104,18 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         set => _properties.Data = value;
     }
 
+    /// <summary>Palette entries from here on are marked, so that the shader can leave them as bright as they are</summary>
+    public int FirstLuminousIndex
+    {
+        set
+        {
+            _dayFloors.FirstLuminousIndex = value;
+            _dayWalls.FirstLuminousIndex = value;
+            if (_nightFloors != null) _nightFloors.FirstLuminousIndex = value;
+            if (_nightWalls != null) _nightWalls.FirstLuminousIndex = value;
+        }
+    }
+
     public ISet<int> AnimatedTiles { get; } = new HashSet<int>();
     public DungeonTilemapPipeline RendererId { get; set; } = DungeonTilemapPipeline.Normal;
     public DeviceBuffer TileBuffer => _tiles.DeviceBuffer;
@@ -114,10 +126,10 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         _nightFloors?.AddTexture(id, texture, 0, 0, null, false);
     }
 
-    public void DefineWall(int id, ITexture texture, int x, int y, byte transparentColour, bool isAlphaTested)
+    public void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null)
     {
-        _dayWalls.AddTexture(id, texture, x, y, transparentColour, isAlphaTested);
-        _nightWalls?.AddTexture(id, texture, x, y, transparentColour, isAlphaTested);
+        _dayWalls.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint);
+        _nightWalls?.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint);
     }
 
     public void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags)
@@ -143,6 +155,9 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
             dungeonFlags |= DungeonTileFlags.Transparent;
         if ((flags & EtmTileFlags.Highlight) != 0) // #65
             dungeonFlags |= DungeonTileFlags.Highlight;
+        if ((flags & EtmTileFlags.FloorUnshaded) != 0) dungeonFlags |= DungeonTileFlags.FloorUnshaded;
+        if ((flags & EtmTileFlags.CeilingUnshaded) != 0) dungeonFlags |= DungeonTileFlags.CeilingUnshaded;
+        if ((flags & EtmTileFlags.WallUnshaded) != 0) dungeonFlags |= DungeonTileFlags.WallUnshaded;
 
         tiles[index] =
             new DungeonTile

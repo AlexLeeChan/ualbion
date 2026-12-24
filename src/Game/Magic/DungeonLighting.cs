@@ -64,6 +64,30 @@ public static class DungeonLighting
             PartyLightItemTotal(party, assets),
             state?.Leader?.Race == PlayerRace.Iskai);
 
+    const int FullDarkness = 4096 - 3000;
+
+    /// <summary>
+    /// How quickly things fade with the distance (Get_target_shade_factor), 0 = not at all. Half of the strongest light gives more
+    /// than half of the effect. A quarter of the view is left without any light.
+    /// </summary>
+    /// <param name="mapFactor">In full light, from the labyrinth data</param>
+    /// <param name="light">Strength of the light in percent, see <see cref="EffectiveLight(int, int, int, bool)"/></param>
+    public static int ShadeFactor(int mapFactor, int light)
+    {
+        int best = Math.Max(0, FullDarkness - mapFactor);
+        int effect = (light * light / -200 + light) * (best * 3 / 4 / 50) + best / 4;
+        return FullDarkness - Math.Clamp(effect, 0, FullDarkness - 1);
+    }
+
+    /// <summary>For the state of the light at the moment. Only dark maps depend on what the party carries</summary>
+    public static int ShadeFactor(int mapFactor, IGameState state, IParty party, IMapData map, IAssetManager assets, int extraLight)
+    {
+        var mode = state != null ? (int)state.MapLight : map != null ? (int)map.Flags & 3 : 0;
+        return mode != 1
+            ? Math.Min(mapFactor, FullDarkness)
+            : ShadeFactor(mapFactor, Math.Clamp(EffectiveLight(state, party, map, assets) + extraLight, 0, 100));
+    }
+
     /// <summary>Query 0x21 semantics: light enough unless dungeon-lit and below 25.</summary>
     public static bool IsLightEnough(int mode, int spellPct, int lightItemTotal, bool isIskaiLeader)
         => EffectiveLight(mode, spellPct, lightItemTotal, isIskaiLeader) >= 25;

@@ -8,17 +8,20 @@ using Veldrid;
 
 namespace UAlbion.Core.Veldrid.Etm;
 
+/// <summary>
+/// The tiles of one pass: first everything opaque, later walls with holes and coloured glass, from the back to the front.
+/// </summary>
 public class EtmWindow : Component, IRenderable
 {
     readonly bool _transparent;
     int _version;
     Vector3 _lastSortCamera = new(float.NaN, float.NaN, float.NaN);
     float[] _sortDist;
-    ushort[] _sortTmp;
+    ushort[] _active;
 
     public string Name { get; }
     public DrawLayer RenderOrder { get; }
-    public MultiBuffer<ushort> ActiveInstances { get; }
+    public MultiBuffer<DungeonTile> ActiveInstances { get; }
     public ExtrudedTilemap Tilemap { get; }
     public int ActiveCount { get; private set; }
 
@@ -27,7 +30,8 @@ public class EtmWindow : Component, IRenderable
         Name = name;
         RenderOrder = transparent ? DrawLayer.TranslucentTerrain : DrawLayer.OpaqueTerrain;
         Tilemap = tilemap ?? throw new ArgumentNullException(nameof(tilemap));
-        ActiveInstances = new MultiBuffer<ushort>(maxCount, BufferUsage.VertexBuffer, $"B:EtmActive_{name}");
+        ActiveInstances = new MultiBuffer<DungeonTile>(maxCount, BufferUsage.VertexBuffer, $"B:EtmActive_{name}");
+        _active = new ushort[maxCount];
         _transparent = transparent;
         ActiveCount = maxCount;
         AttachChild(ActiveInstances);
@@ -38,18 +42,21 @@ public class EtmWindow : Component, IRenderable
                 _version = Tilemap.Version;
 
                 if (Tilemap.TileCount != ActiveInstances.Count)
+                {
                     ActiveInstances.Resize(Tilemap.TileCount);
+                    _active = new ushort[Tilemap.TileCount];
+                }
 
                 int j = 0;
-                var active = ActiveInstances.Borrow();
                 for (int i = 0; i < Tilemap.TileCount; i++)
                 {
                     bool isTransparent = (Tilemap.Tiles[i].Flags & DungeonTileFlags.Transparent) != 0;
                     if (isTransparent == _transparent)
-                        active[j++] = (ushort)i;
+                        _active[j++] = (ushort)i;
                 }
 
                 ActiveCount = j;
+                CopyTiles();
                 _lastSortCamera = new Vector3(float.NaN, float.NaN, float.NaN); // force a re-sort of the new set
             }
 
@@ -63,6 +70,18 @@ public class EtmWindow : Component, IRenderable
             if (_transparent && ActiveCount > 1)
                 SortFarToNear();
         });
+    }
+
+    void CopyTiles()
+    {
+        var tiles = Tilemap.Tiles;
+        var instances = ActiveInstances.Borrow();
+        for (int i = 0; i < ActiveCount; i++)
+        {
+            int index = _active[i];
+            instances[i] = tiles[index];
+            instances[i].Flags |= (DungeonTileFlags)((uint)index << 16);
+        }
     }
 
     void SortFarToNear()
@@ -85,23 +104,20 @@ public class EtmWindow : Component, IRenderable
         var vs = new Vector3(props.VerticalSpacing.X, props.VerticalSpacing.Y, props.VerticalSpacing.Z);
 
         int n = ActiveCount;
-        if (_sortDist == null || _sortDist.Length < n) { _sortDist = new float[n]; _sortTmp = new ushort[n]; }
+        if (_sortDist == null || _sortDist.Length < n) 
+            _sortDist = new float[n];
 
-        var active = ActiveInstances.Borrow();
         for (int k = 0; k < n; k++)
         {
-            int tile = active[k];
+            int tile = _active[k];
             int tx = (int)(tile % width);
             int ty = (int)(tile / width);
             var pos = origin + tx * hs + ty * vs;
             _sortDist[k] = -Vector3.DistanceSquared(pos, cam); // negative => Array.Sort ascending gives far-to-near
-            _sortTmp[k] = active[k];
         }
 
-        Array.Sort(_sortDist, _sortTmp, 0, n);
-        for (int k = 0; k < n; k++)
-            active[k] = _sortTmp[k];
-
+        Array.Sort(_sortDist, _active, 0, n);
+        CopyTiles();
         _lastSortCamera = cam;
     }
 }

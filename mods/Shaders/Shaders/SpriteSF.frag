@@ -25,10 +25,25 @@ void main()
 		? texture(sampler2DArray(uSpriteArray, uSpriteSampler), vec3(uv, iLayer)) //! ? vec4(1.0f)
 		: texture(sampler2D(uSprite, uSpriteSampler), uv); //! : vec4(1.0f);
 
+    float paletteIndex = 0.0f;
+    if ((uFlags & SKF_USE_PALETTE) != 0)
+        paletteIndex = color[0] * 255.0f + 0.5f;
+    else if ((uFlags & SKF_SHADE_PALETTE) != 0)
+        paletteIndex = color.a * 255.0f + 0.5f;
+
     if ((uFlags & SKF_USE_PALETTE) != 0)
         color = Pal(color[0]);
     else if ((uFlags & SKF_SHADE_PALETTE) != 0)
         color = ShadePaletteEntry(Pal(color.a), color);
+
+    // Things in the world get darker with the distance, or turn grey in the open. Light sources in the pictures stay as they are
+    if (uShade.x > 0.0f && (uFlags & SKF_NO_TRANSFORM) == 0 && (iFlags & SF_UNSHADED) == 0)
+    {
+        bool isLuminous = paletteIndex >= uShade.w;
+        float planeDepth = -(uView * vec4(iWorldPosition, 1)).z;
+        if (!isLuminous)
+            color = vec4(mix(color.rgb, uShadeColor.rgb, ShadeAmount(uShade, planeDepth, 0.0f)), color.a);
+    }
 
     if ((iFlags & SF_GRADIENT_PIXELS) != 0)
     {

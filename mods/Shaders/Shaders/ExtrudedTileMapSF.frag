@@ -63,25 +63,28 @@ void main()
 		color += texture(sampler2D(uDayPalette, uPaletteSampler), vec2(0.5))
 		       + texture(sampler2D(uNightPalette, uPaletteSampler), vec2(0.5));
 
-	// Dungeon ambient lighting: LABDATA Lighting is percent-scale (the original multiplies
-	// it with a constant and divides by 100 — freealbion wiki). 0 means "no lighting data"
-	// (render at full brightness); otherwise clamp so dungeons never go fully black. The
-	// Light spell raises uAmbient at runtime.
-	float ambient = uAmbient == 0u ? 1.0f : clamp(float(uAmbient) / 100.0f, 0.15f, 1.0f);
-	color = vec4(color.rgb * ambient, color.a);
+	// Things get darker with the distance, or turn grey in the open. Light sources in the pictures stay as they are
+	uint unshadedFlag = (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_FLOOR ? TF_FLOOR_UNSHADED
+		: (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_CEILING ? TF_CEILING_UNSHADED : TF_WALL_UNSHADED;
+	bool isLuminous = color.a > 0.99f && color.a < 0.999f;
+	bool isTint = color.a < 0.9f;
+	if (uShade.x > 0.0f && !isTint && (iFlags & unshadedFlag) == 0 && !isLuminous)
+		color = vec4(mix(color.rgb, uShadeColor.rgb, ShadeAmount(uShade, iPlaneDepth, iShadeOffset)), color.a);
+	if (isLuminous)
+		color.a = 1.0f;
 
 	// #33 (opt-in, default off): synthetic bump/relief. Treat the texture's luminance as a height
 	// field; its screen-space gradient (dFdx/dFdy) gives a fake surface normal which we light from a
 	// fixed direction. This adds relief to otherwise-flat walls/floors with no normal-map data.
-	// uShade.x is the enable/strength (0 = off). The branch is on a uniform, so the derivatives are
+	// uRelief.x is the enable/strength (0 = off). The branch is on a uniform, so the derivatives are
 	// taken in uniform control flow (well-defined).
-	if (uShade.x > 0.0f && color.a > 0.0f)
+	if (uRelief.x > 0.0f && color.a > 0.0f)
 	{
 		float lum = dot(color.rgb, vec3(0.299f, 0.587f, 0.114f));
 		vec3 nrm = normalize(vec3(-dFdx(lum) * 30.0f, -dFdy(lum) * 30.0f, 1.0f));
 		vec3 lightDir = normalize(vec3(-0.5f, -0.5f, 0.7f));
 		float diff = clamp(dot(nrm, lightDir) * 0.5f + 0.5f, 0.0f, 1.0f);
-		color = vec4(color.rgb * mix(1.0f, diff * 1.5f, 0.6f * uShade.x), color.a);
+		color = vec4(color.rgb * mix(1.0f, diff * 1.5f, 0.6f * uRelief.x), color.a);
 	}
 
 	// #39 (opt-in, default off): distance fog. uFog = (startDist, endDist, enable, _). Distant
@@ -100,13 +103,12 @@ void main()
 		color = vec4(mix(color.rgb, fogColor, fog * uFog.w), color.a);
 	}
 
-	float depth = (color.w == 0.0f) ?  1.0f : gl_FragCoord.z;
+	float depth = color.w == 0.0f ? 1.0f : iFaceDepth >= 0.0f ? iFaceDepth : gl_FragCoord.z;
 
 	if ((iFlags & TF_HIGHLIGHT)  != 0) color = color * 1.2; // Highlight
 	if ((iFlags & TF_RED_TINT)   != 0) color = vec4(color.x * 1.5f + 0.3f, color.yzw);         // Red tint
 	if ((iFlags & TF_GREEN_TINT) != 0) color = vec4(color.x, color.y * 1.5f + 0.3f, color.zw); // Green tint
 	if ((iFlags & TF_BLUE_TINT)  != 0) color = vec4(color.xy, color.z * 1.5f + 0.3f, color.w); // Blue tint
-	if ((iFlags & TF_TRANSPARENT) != 0) color = vec4(color.xyz, color.w * 0.5f); // Transparent
 	if ((iFlags & TF_NO_TEXTURE) != 0) {
 		if ((iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_FLOOR)
 			color = vec4(floorLayer / 255.0f, floorLayer / 255.0f, floorLayer / 255.0f, 1.0f);
@@ -116,7 +118,7 @@ void main()
 			color = vec4(wallLayer / 255.0f, wallLayer / 255.0f, wallLayer / 255.0f, 1.0f);
 	}
 
-	if ((iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_FLOOR)
+	if ((iFlags & TF_TEXTURE_TYPE_MASK) != TF_TEXTURE_TYPE_WALL) // Nothing is ever behind a floor or a ceiling
 		depth = 1.0f;
  
 	if ((uEngineFlags & EF_RENDER_DEPTH) != 0)

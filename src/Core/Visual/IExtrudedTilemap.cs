@@ -25,8 +25,9 @@ public interface IExtrudedTilemap : IDisposable
     CompositedTexture DayFloors { get; }
     CompositedTexture NightWalls { get; }
     CompositedTexture NightFloors { get; }
+    int FirstLuminousIndex { set; }
     ISet<int> AnimatedTiles { get; }
     void DefineFloor(int id, ITexture texture);
-    void DefineWall(int id, ITexture texture, int x, int y, byte transparentColour, bool isAlphaTested);
+    void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null);
     void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags);
 }

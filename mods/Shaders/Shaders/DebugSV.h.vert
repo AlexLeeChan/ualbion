@@ -48,6 +48,9 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 

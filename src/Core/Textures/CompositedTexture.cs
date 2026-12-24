@@ -16,6 +16,9 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     readonly List<Vector2> _layerSizes = [];
     IPalette _palette;
     bool _isMetadataDirty = true;
+
+    /// <summary>Pixels with palette entries from here on get an alpha value of 254 instead of 255, see DepthShading</summary>
+    public int FirstLuminousIndex { get; set; } = 256;
     ArrayTexture<uint> _texture;
     int _width;
     int _height;
@@ -97,7 +100,8 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         int? w = null,
         int? h = null,
         byte alpha = 255,
-        int[] regions = null) 
+        int[] regions = null,
+        byte? tint = null)
     {
         if (logicalId == 0)
             throw new InvalidOperationException("Logical Subimage Index 0 is reserved for a blank / transparent state");
@@ -110,7 +114,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
 
         var lsi = _logicalSubImages[logicalId];
         lsi.IsAlphaTested = isAlphaTested;
-        lsi.TransparentColor = transparentColor;
+        lsi.Tint = tint ?? lsi.Tint;
         lsi.Components.Add(new SubImageComponent
         {
             Texture = texture,
@@ -119,7 +123,8 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             W = w,
             H = h,
             Alpha = alpha,
-            Regions = regions
+            Regions = regions,
+            TransparentColor = transparentColor
         });
 
         _isMetadataDirty = true;
@@ -150,6 +155,8 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 {
                     Span<uint> toBuffer = _texture.GetMutableLayerBuffer(destinationLayer).Buffer;
                     toBuffer.Fill(lsi.IsAlphaTested ? 0 : 0xff000000);
+                    if (lsi.Tint is { } tint) // Coloured glass
+                        toBuffer.Fill(Palette.Texture.GetRegionBuffer(i % Palette.Texture.Height).Buffer[tint] & 0xffffff | 0x80000000);
                     RebuildLayer(lsi, i, toBuffer, Palette.Texture);
                 }
             }
@@ -256,6 +263,15 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             int factor = lsi.Scale / ScaleOf(component.Texture);
             int palFrame = frameNumber % palette.Height;
             var paletteRow = palette.GetRegionBuffer(palFrame).Buffer;
+            if (FirstLuminousIndex < 256)
+            {
+                var marked = paletteRow.ToArray();
+                for (int i = FirstLuminousIndex; i < marked.Length; i++)
+                    if (marked[i] >> 24 == 0xff)
+                        marked[i] = marked[i] & 0xffffff | 0xfe000000;
+                paletteRow = marked;
+            }
+
 
             switch (component.Texture)
             {
@@ -263,7 +279,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 {
                     var from = BlitUtil.Enlarge(eightBitTexture.GetRegionBuffer(frame), factor);
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
-                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, lsi.TransparentColor);
+                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, component.TransparentColor);
                     break;
                 }
 
@@ -271,7 +287,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 {
                     var from = BlitUtil.Enlarge(shadedTexture.GetRegionBuffer(frame), factor);
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
-                        BlitUtil.BlitTiled32(ApplyPalette(from, paletteRow, lsi.TransparentColor), to);
+                        BlitUtil.BlitTiled32(ApplyPalette(from, paletteRow, component.TransparentColor), to);
                     break;
                 }
 
@@ -294,7 +310,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             var row = from.Buffer.Slice(y * from.Stride, from.Width);
             for (int x = 0; x < row.Length; x++)
                 if (PaletteShadedTexture.PaletteIndex(row[x]) != transparentColor)
-                    pixels[y * from.Width + x] = PaletteShadedTexture.Shade(row[x], palette);
+                    pixels[y * from.Width + x] = PaletteShadedTexture.Shade(row[x], palette) & 0xffffff | palette[PaletteShadedTexture.PaletteIndex(row[x])] & 0xff000000;
         }
 
         return new ReadOnlyImageBuffer<uint>(from.Width, from.Height, from.Width, pixels);

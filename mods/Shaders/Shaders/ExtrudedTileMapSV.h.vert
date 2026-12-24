@@ -16,6 +16,10 @@
 #define TF_BLUE_TINT 0x40U
 #define TF_TRANSPARENT 0x80U
 #define TF_NO_TEXTURE 0x100U
+#define TF_FLOOR_UNSHADED 0x200U
+#define TF_CEILING_UNSHADED 0x400U
+#define TF_WALL_UNSHADED 0x800U
+#define TF_INDEX_MASK 0xFFFF0000U
 
 // EngineFlags
 #define EF_SHOW_BOUNDING_BOXES 0x1U
@@ -43,6 +47,9 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 layout(set = 2, binding = 0) uniform Properties {
@@ -56,7 +63,7 @@ layout(set = 2, binding = 0) uniform Properties {
     uint uFogColor;
     float uYScale;
     vec4 uFog;
-    vec4 uShade;
+    vec4 uRelief;
 };
 
 // UAlbion.Core.Veldrid.Vertex3DTextured
@@ -73,4 +80,7 @@ layout(location = 0) out vec2 oTexCoords;
 layout(location = 1) out flat uint oTextures;
 layout(location = 2) out flat uint oFlags;
 layout(location = 3) out float oViewDepth;
+layout(location = 4) out float oPlaneDepth;
+layout(location = 5) out flat float oShadeOffset;
+layout(location = 6) out flat float oFaceDepth;
 

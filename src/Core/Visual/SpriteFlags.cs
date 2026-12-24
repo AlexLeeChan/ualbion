@@ -42,7 +42,7 @@ public enum SpriteFlags : uint
     DropShadow     =   0x1000, // Render the whole sprite area in black, for UI drop shadow effects
     NoBoundingBox  =   0x2000, // Make this sprite an exemption when the bounding box uniform is set.
     GradientPixels =   0x4000, // Used for large portraits on inventory screen, renders each pixel as a box with gradients.
-    //                 0x8000,
+    Unshaded       =   0x8000, // Doesn't fade into the distance, see DepthShading
     //                0x10000,
     //                0x20000,
     //                0x40000,

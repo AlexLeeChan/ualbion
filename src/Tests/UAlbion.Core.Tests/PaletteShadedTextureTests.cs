@@ -120,6 +120,18 @@ public class PaletteShadedTextureTests
     }
 
     [Fact]
+    public void ColouredGlassIsHalfTransparent()
+    {
+        var palette = new TestPalette(0, [Day]);
+        var wall = new CompositedTexture(null, "wall", palette);
+        wall.AddTexture(1, Indexed(4, 1, 1, 0, 0, 1), 0, 0, 0, true, tint: 2);
+        wall.AddTexture(1, Indexed(1, 1, 0), 2, 0, null, true, tint: 2); // A picture on the wall that covers the glass
+
+        var region = wall.GetRegionBuffer(wall.GetSubImageAtTime(1, 0, false));
+        Assert.Equal([Day[1], Day[2] & 0xffffff | 0x80000000, 0xff000000, Day[1]], region.Buffer.ToArray());
+    }
+
+    [Fact]
     public void DifferentFrameCountIsRefused()
     {
         var original = Indexed(1, 1, 1);

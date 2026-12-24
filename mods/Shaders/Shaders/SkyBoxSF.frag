@@ -14,7 +14,8 @@ vec4 Pal(float color)
 
 void main()
 {
-	vec2 uv = iTexPosition;
+	vec2 slope = vec2(iTexPosition.x, uFrame.z - iTexPosition.y) / uFrame.xy;
+	vec2 uv = vec2((uYaw + atan(slope.x)) * uPicturesPerRadian, uHorizonRow + slope.y * uPicturesPerSlope);
 	vec4 color = texture(sampler2D(uTexture, uSampler), uv); //! vec4 color;
 
 	if (uColourMode == SKY_PALETTE)
@@ -23,6 +24,9 @@ void main()
 		oColor = ShadePaletteEntry(Pal(color.a), color);
 	else
 		oColor = color;
+
+	if (uv.y < 0.0f || uv.y > 1.0f)
+		oColor = uOutside;
 
 	gl_FragDepth = 1.0f;
 }

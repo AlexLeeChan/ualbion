@@ -17,4 +17,9 @@ public enum DungeonTileFlags : uint
     BlueTint = 0x40,
     Transparent = 0x80,
     NoTexture = 0x100,
+    FloorUnshaded = 0x200, // Doesn't fade into the distance, see DepthShading
+    CeilingUnshaded = 0x400,
+    WallUnshaded = 0x800,
+
+    IndexMask = 0xffff0000 // Place in the map, row by row. Added by EtmWindow, because every pass has its own order
 }

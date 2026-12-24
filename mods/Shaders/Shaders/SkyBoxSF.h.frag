@@ -38,15 +38,20 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 layout(set = 2, binding = 0) uniform sampler uSampler; //!
 layout(set = 2, binding = 1) uniform texture2D uTexture; //!
 layout(set = 2, binding = 2) uniform _Uniform {
     float uYaw;
-    float uPitch;
-    float uVisibleProportion;
-    float uYawScale;
+    float uPicturesPerRadian;
+    float uHorizonRow;
+    float uPicturesPerSlope;
+    vec4 uFrame;
+    vec4 uOutside;
     uint uColourMode;
     uint _pad1;
     uint _pad2;

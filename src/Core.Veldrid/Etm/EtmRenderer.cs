@@ -65,10 +65,10 @@ public sealed class EtmRenderer : Component, IRenderer, IDisposable
         cl.SetGraphicsResourceSet(1, renderPassSet.ResourceSet);
         cl.SetGraphicsResourceSet(2, tilemap.ResourceSet.ResourceSet);
         cl.SetVertexBuffer(0, _vertexBuffer.DeviceBuffer);
-        cl.SetVertexBuffer(1, tilemap.TileBuffer);
+        cl.SetVertexBuffer(1, window.ActiveInstances.DeviceBuffer);
         cl.SetIndexBuffer(_indexBuffer.DeviceBuffer, IndexFormat.UInt16);
 
-        cl.DrawIndexed((uint)Cube.Indices.Length, (uint)tilemap.Tiles.Length, 0, 0, 0);
+        cl.DrawIndexed((uint)Cube.Indices.Length, (uint)window.ActiveCount, 0, 0, 0);
         cl.PopDebugGroup();
     }
 
@@ -131,7 +131,7 @@ public struct DungeonTileMapProperties : IUniformFormat
     // Lands at std140 offset 96 (16-aligned) so it doesn't disturb the existing field offsets.
     [Uniform("uFog")]               public Vector4 Fog { get; set; }
     // #33: synthetic bump/relief. x = strength (0 = off); yzw unused. Offset 112 (16-aligned).
-    [Uniform("uShade")]             public Vector4 Shade { get; set; }
+    [Uniform("uRelief")]             public Vector4 Shade { get; set; }
 
     public DungeonTileMapProperties(
         Vector3 scale,
@@ -209,5 +209,8 @@ partial struct EtmIntermediate : IVertexFormat
     [Vertex("Textures", Flat = true)] public uint Textures;
     [Vertex("Flags", EnumPrefix = "TF", Flat = true)] public DungeonTileFlags Flags;
     [Vertex("ViewDepth")] public float ViewDepth; // #39: view-space distance for distance fog
+    [Vertex("PlaneDepth")] public float PlaneDepth; // Distance from the plane of the camera, for DepthShading
+    [Vertex("ShadeOffset", Flat = true)] public float ShadeOffset;
+    [Vertex("FaceDepth", Flat = true)] public float FaceDepth; // The same for a whole wall, -1 = use the exact one
 #pragma warning restore 649
 }
