@@ -48,7 +48,7 @@ public class ExtrasMenu : ModalDialog
         var elements = new List<IUiElement>
         {
             new Spacing(192, 2),
-            new BoldHeader(new UiTextBuilder(Base.UAlbionString.ExtrasTitle).Fat().Center()),
+            new BoldHeader(Base.UAlbionString.ExtrasTitle),
             new Divider(CommonColor.Yellow3),
             new Spacing(0, 3),
 

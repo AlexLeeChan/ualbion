@@ -140,8 +140,9 @@ public partial class Checker(CheckerSettings settings)
         if (isWrong || isOpen && plain.Count(x => x == '„') == original.Count(x => x == '"') / 2)
             yield return Warn("quotes", "„ and “ don't belong together");
 
-        if (GetRoom(key) is { } room && settings.Width(plain) is var width && width > Math.Max(room, settings.Width(GameTexts.Plain(original))))
-            yield return Warn("too long", $"{width} points, there is room for {room}: {plain}");
+        var shown = key.StartsWith("word.", StringComparison.Ordinal) ? MainForm(plain) : plain;
+        if (GetRoom(key) is { } room && settings.Width(shown) is var width && width > Math.Max(room, settings.Width(GameTexts.Plain(original))))
+            yield return Warn("too long", $"{width} points, there is room for {room}: {shown}");
 
         // Spaces decide where codes and values touch the text
         if (char.IsWhiteSpace(original[0]) != char.IsWhiteSpace(translation[0]) || char.IsWhiteSpace(original[^1]) != char.IsWhiteSpace(translation[^1]))

@@ -128,6 +128,8 @@ public class TranslationToolTests
         Assert.Equal("", Rules("STRONG", "SÍLA!!", "system.649")); // The original doesn't fit either
         Assert.Equal("", Rules("STR", new string('a', 500))); // Broken into lines
         Assert.Equal("", Rules("Tom", "Tom", "name.PartySheet.1"));
+        Assert.Equal("", Rules("door", "dveře|" + new string('a', 40), "word.7")); // Only the first form is shown
+        Assert.Equal("too long", Rules("door", new string('a', 40) + "|dveře", "word.7"));
         Assert.Empty(Checker.Check(Block("map.300.1", "Albion", "Albion", "same: a name")));
     }
 
