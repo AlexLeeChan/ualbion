@@ -160,9 +160,8 @@ public class SavedGame
         if (mapId.IsNone)
             mapId = MapId;
 
-        // TODO: Check for possible off-by-one
         return npcNumber is < 0 or >= NpcCountPerMap
-               || mapId.Id is < 0 or >= MapCount
+               || mapId.Id is < 1 or > MapCount
                || _removedNpcs.GetFlag(mapId, npcNumber);
     }
 
@@ -174,6 +173,9 @@ public class SavedGame
         if (npcNumber is < 0 or >= NpcCountPerMap)
             return;
 
+        if (mapId.Id is < 1 or > MapCount)
+            return;
+
         _removedNpcs.SetFlag(mapId, npcNumber, isDisabled);
     }
 
@@ -182,9 +184,8 @@ public class SavedGame
         if (mapId.IsNone)
             mapId = MapId;
 
-        // TODO: Check for possible off-by-one
         return chainNumber is < 0 or >= ChainCountPerMap
-               || mapId.Id is < 0 or >= MapCount
+               || mapId.Id is < 1 or > MapCount
                || _disabledChains.GetFlag(mapId, chainNumber);
     }
 
@@ -196,10 +197,18 @@ public class SavedGame
         if (chainNumber is < 0 or >= ChainCountPerMap)
             return;
 
-        if (mapId.Id is < 0 or >= MapCount)
+        if (mapId.Id is < 1 or > MapCount)
             return;
 
         _disabledChains.SetFlag(mapId, chainNumber, isDisabled);
+    }
+
+    public IEnumerable<(int Map, int Number)> AbsentPeople => _removedNpcs.MapFlags;
+    public IEnumerable<(int Map, int Number)> DisabledChains => _disabledChains.MapFlags;
+    public void SetMapFlags(IEnumerable<(int Map, int Number)> absentPeople, IEnumerable<(int Map, int Number)> disabledChains)
+    {
+        _removedNpcs.SetMapFlags(absentPeople);
+        _disabledChains.SetMapFlags(disabledChains);
     }
 
     public bool IsChestOpen(ChestId id) => id.Id is < 0 or >= ChestCount || _unlockedChests.GetFlag(id.Id);
@@ -233,7 +242,33 @@ public class SavedGame
     public SongId SongId { get; set; } // The music of the current map
     public ushort TickOfDay { get; set; } // 48 per hour
     public ushort SubTick { get; set; }
-    public byte[] UnkCC { get; set; } = new byte[200];
+
+    /// <summary>The original has never used this, but it keeps it when a game is loaded and saved again</summary>
+    public byte[] UnkCC { get; set; } = BuildReserve();
+
+    static ReadOnlySpan<byte> FlagPlaceMark => "AlbionHD 1"u8;
+    static byte[] BuildReserve()
+    {
+        var result = new byte[200];
+        FlagPlaceMark.CopyTo(result);
+        return result;
+    }
+
+    /// <summary>
+    /// Until December 2026 we wrote the flags of people and event chains to the place of the next map. Saved games without
+    /// this mark are either from those versions or from the original, see MapFlagRepair.
+    /// </summary>
+    public bool IsFlagPlaceKnown
+    {
+        get => UnkCC.AsSpan().StartsWith(FlagPlaceMark);
+        set
+        {
+            if (value)
+                FlagPlaceMark.CopyTo(UnkCC);
+            else
+                UnkCC.AsSpan(0, FlagPlaceMark.Length).Clear();
+        }
+    }
 
     /// <summary>
     /// Place of the leader in the status bar (1-6). The original always has one, so when this is zero the save was

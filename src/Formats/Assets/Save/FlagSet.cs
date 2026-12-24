@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using SerdesNet;
 using UAlbion.Api;
@@ -50,7 +51,19 @@ public class FlagSet
     }
 
     public bool GetFlag(int i) => i >= 0 && i < Count && _set[i];
-    public bool GetFlag(MapId mapId, int i) => GetFlag(mapId.Id * BitsPerMap + i);
+
+    // The numbers of the maps begin with 1, the flags with those of map 1
+    public bool GetFlag(MapId mapId, int i) => GetFlag((mapId.Id - 1) * BitsPerMap + i);
+
+    public IEnumerable<(int Map, int Number)> MapFlags => ActiveFlagIndices.Select(i => (i / BitsPerMap + 1, i % BitsPerMap));
+    public void SetMapFlags(IEnumerable<(int Map, int Number)> flags)
+    {
+        ArgumentNullException.ThrowIfNull(flags);
+        _set.SetAll(false);
+        foreach (var (map, number) in flags)
+            SetFlag((map - 1) * BitsPerMap + number, true);
+    }
+
     public void SetFlag(MapId mapId, int i, bool value)
     {
         if (i < 0)
@@ -65,8 +78,8 @@ public class FlagSet
             return;
         }
 
-        int index = mapId.Id * BitsPerMap + i;
-        if (index >= Count) // STATE-06: == Count is one past the end
+        int index = (mapId.Id - 1) * BitsPerMap + i;
+        if (index < 0 || index >= Count) // STATE-06: == Count is one past the end
         {
             ApiUtil.Assert($"Tried to set bit {i} for map {mapId} (num {mapId.Id}), but there are only enough bits allocated for {Count/BitsPerMap} maps");
             return;
@@ -134,7 +147,7 @@ public class FlagSet
 
             if (BitsPerMap > 0)
             {
-                var map = i / BitsPerMap;
+                var map = i / BitsPerMap + 1;
                 var offset = i % BitsPerMap;
                 if (map != lastMap)
                 {

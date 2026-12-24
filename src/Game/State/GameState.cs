@@ -757,6 +757,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
+        if (MapFlagRepair.Repair(loaded, Assets) is { } report)
+            Info(report);
+
         EndSession();
         _game = loaded;
         bool isComplete = _game.ActiveMember != 0;
