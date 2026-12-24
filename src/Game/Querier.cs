@@ -297,7 +297,7 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         var slot = ItemPromptEvent.ForThingsOf(user.Effective.Inventory, default).Options.Select(x => x.Slot).FirstOrDefault(x => x.Item == (ItemId)used);
         if (slot is { Amount: > 1 } && manager.IsBackpackFull(inventoryId))
         {
-            var name = user.Effective.GetName(ReadVar(V.User.Gameplay.Language));
+            var name = Resolve<IAssetManager>().LoadCharacterName(user.Effective);
             Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((TextId)Base.SystemText.InvPopup_XHasNoSpaceLeft, name)));
             return;
         }

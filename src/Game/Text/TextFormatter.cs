@@ -139,7 +139,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         null => "?",
         ItemData item => assets.LoadStringSafe(item.Name),
         SpellData spell => assets.LoadStringSafe(spell.Name),
-        ICharacterSheet sheet => sheet.GetName(ReadVar(V.User.Gameplay.Language)),
+        ICharacterSheet sheet => Assets.LoadCharacterName(sheet),
         _ => arg.ToString(),
     };
 
@@ -219,8 +219,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         {
             case ICharacterSheet character:
             {
-                var language = ReadVar(V.User.Gameplay.Language);
-                return (Token.Text, character.GetName(language));
+                return (Token.Text, Assets.LoadCharacterName(character));
             }
             case ItemData item: return (Token.Text, Assets.LoadStringSafe(item.Name));
             default: return (Token.Text, "{NAME}");
@@ -348,7 +347,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
 
                 case Token.Word:
                 {
-                    WordId word = wordLookup.Parse((string)p);
+                    WordId word = wordLookup.ParseMarker((string)p);
                     if (word.IsNone)
                         sb.Append((string) p);
                     else

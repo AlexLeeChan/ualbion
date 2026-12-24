@@ -120,14 +120,13 @@ public class GiftManager : GameServiceComponent<IGiftManager>, IGiftManager
 
     void Add(Base.UAlbionString text, IPlayer who, ItemId what, int amount, IPlayer other = null)
     {
-        var language = ReadVar(V.User.Gameplay.Language);
         var name = Assets.LoadStringSafe(_getItem(what).Name);
         var things = amount > 1 ? $"{amount} x {name}" : name;
-        var me = who.Effective.GetName(language);
+        var me = Assets.LoadCharacterName(who.Effective);
         var tf = Resolve<ITextFormatter>();
         _news.Enqueue(other == null
             ? tf.Format(TextId.From(text), me, things)
-            : tf.Format(TextId.From(text), me, things, other.Effective.GetName(language)));
+            : tf.Format(TextId.From(text), me, things, Assets.LoadCharacterName(other.Effective)));
     }
 
     public async AlbionTask Tell()

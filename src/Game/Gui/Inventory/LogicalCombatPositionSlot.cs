@@ -68,11 +68,10 @@ public class LogicalCombatPositionSlot : UiElement
         var party = Resolve<IParty>();
 
         var sheet = GetSheet(_slotNumber);
-        var lang = ReadVar(V.User.Gameplay.Language);
 
         string inHandName = null;
         if (!_owner.InHand.IsNone)
-            inHandName = party[_owner.InHand].Effective.GetName(lang);
+            inHandName = Assets.LoadCharacterName(party[_owner.InHand].Effective);
 
         _visual.Hoverable = true;
         switch (GetSlotAction(_slotNumber))
@@ -84,7 +83,7 @@ public class LogicalCombatPositionSlot : UiElement
             {
                 if (sheet != null)
                 {
-                    Raise(new HoverTextEvent(new LiteralText(sheet.GetName(lang))));
+                    Raise(new HoverTextEvent(new LiteralText(Assets.LoadCharacterName(sheet))));
                     Raise(new SetCursorEvent(Base.CoreGfx.CursorSelected));
                 }
                 break;
@@ -102,7 +101,7 @@ public class LogicalCombatPositionSlot : UiElement
             {
                 if (inHandName != null && sheet != null)
                 {
-                    var text = tf.Format(Base.SystemText.Inv3_SwapXAndX, inHandName, sheet.GetName(lang));
+                    var text = tf.Format(Base.SystemText.Inv3_SwapXAndX, inHandName, Assets.LoadCharacterName(sheet));
                     Raise(new HoverTextEvent(text));
                 }
                 break;

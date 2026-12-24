@@ -58,7 +58,7 @@ public class ConversationParticipantLabel : Dialog
 
     DynamicText GetName(ICharacterSheet sheet, bool isRight) => new(() =>
     {
-        var name = sheet.GetName(ReadVar(V.User.Gameplay.Language));
+        var name = Assets.LoadCharacterName(sheet);
         return
         [
             new TextBlock(name)

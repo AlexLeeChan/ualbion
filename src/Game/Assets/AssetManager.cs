@@ -74,26 +74,17 @@ public class AssetManager : Component, IAssetManager
     public IStringSet LoadStringSet(StringSetId id, string language)
     {
         var currentLanguage = ReadVar(V.User.Gameplay.Language);
-        bool cached = !(language != null && language != currentLanguage);
-        language ??= currentLanguage;
-
-        var asset = cached
-            ? _modApplier.LoadAssetCached(id)
-            : _modApplier.LoadAsset(id, language);
-
-        return (IStringSet)asset;
+        return (IStringSet)_modApplier.LoadAssetCached(id, language == currentLanguage ? null : language);
     }
+
+    public IStringSet LoadWordForms() => _modApplier.LoadAssetCached(AssetId.From(Base.Special.WordForms)) as IStringSet;
 
     string LoadStringCore(StringId id, string language, bool cached)
     {
         var currentLanguage = ReadVar(V.User.Gameplay.Language);
-        if (language != null && language != currentLanguage)
-            cached = false;
-        language ??= currentLanguage;
-
         var asset = cached
-            ? _modApplier.LoadAssetCached(id.Id)
-            : _modApplier.LoadAsset(id.Id, language);
+            ? _modApplier.LoadAssetCached(id.Id, language == currentLanguage ? null : language)
+            : _modApplier.LoadAsset(id.Id, language ?? currentLanguage);
 
         return asset switch
         {
@@ -106,8 +97,11 @@ public class AssetManager : Component, IAssetManager
     public bool IsStringDefined(StringId id, string language) => LoadStringCore(id, language, false) != null;
     public string LoadStringRaw(TextId id, string language) => LoadStringCore(new StringId(id), language, true);
     public string LoadStringRaw(StringId id, string language) => LoadStringCore(id, language, true);
-    public string LoadStringSafe(TextId id, string language) => LoadStringCore(new StringId(id), language, true) ?? $"!MISSING STRING {id.Id}!";
-    public string LoadStringSafe(StringId id, string language) => LoadStringCore(id, language, true) ?? $"!MISSING STRING {id.Id}:{id.SubId}!";
+    public string LoadStringSafe(TextId id, string language) => LoadStringSafe(new StringId(id), language);
+    public string LoadStringSafe(StringId id, string language) =>
+        LoadStringCore(id, language, true)
+        ?? LoadStringCore(id, Base.Language.English, true) // Better than nothing, e.g. for texts that only this program has
+        ?? $"!MISSING STRING {id.Id}:{id.SubId}!";
 
     public ISample LoadSample(SampleId id) => (AlbionSample)_modApplier.LoadAssetCached(id);
     public WaveLib LoadWaveLib(WaveLibraryId waveLibraryId) => (WaveLib)_modApplier.LoadAssetCached(waveLibraryId);
@@ -116,6 +110,16 @@ public class AssetManager : Component, IAssetManager
     public MapMusicTable LoadMapMusic() => (MapMusicTable)_modApplier.LoadAssetCached(AssetId.From(Base.Special.MapMusic));
     public PartyMemberInfo LoadPartyMember(PartyMemberId id) => (PartyMemberInfo)_modApplier.LoadAssetCached(id);
     public CharacterSheet LoadSheet(SheetId id) => (CharacterSheet)_modApplier.LoadAssetCached(id);
+    public string LoadCharacterName(ICharacterSheet sheet)
+    {
+        if (sheet == null)
+            return null;
+
+        return _modApplier.LoadAssetCached(AssetId.From(Base.Special.CharacterNames)) is IReadOnlyDictionary<SheetId, string> names && names.TryGetValue(sheet.Id, out var name)
+            ? name
+            : sheet.GetName(ReadVar(V.User.Gameplay.Language));
+    }
+
     public Inventory LoadInventory(AssetId id) => (Inventory)_modApplier.LoadAssetCached(id);
     public IList<Block> LoadBlockList(BlockListId id) => (IList<Block>)_modApplier.LoadAssetCached(id);
     public EventSet LoadEventSet(EventSetId id) => (EventSet)_modApplier.LoadAssetCached(id);

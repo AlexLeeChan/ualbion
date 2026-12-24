@@ -56,7 +56,7 @@ public class LogicalCombatTile : UiElement
         if (occupant?.Effective == null)
             return;
 
-        var name = occupant.Effective.GetName(ReadVar(V.User.Gameplay.Language));
+        var name = Assets.LoadCharacterName(occupant.Effective);
         bool isMember = occupant.SheetId.Type == AssetType.PartySheet;
         if (!isMember && !_battle.IsLifeVisible)
         {
@@ -110,7 +110,7 @@ public class LogicalCombatTile : UiElement
         var window = Resolve<IGameWindow>();
         var cursorManager = Resolve<ICursorManager>();
 
-        var playerName = sheet?.GetName(ReadVar(V.User.Gameplay.Language));
+        var playerName = Assets.LoadCharacterName(sheet);
         IText heading = playerName == null
             ? tf.Center().NoWrap().Fat().Format(Base.SystemText.Combat_Combat)
             : tf.Center().NoWrap().Fat().Format(playerName);

@@ -74,6 +74,7 @@ public class RawAssetManager : Component, IRawAssetManager
         var asset = _modApplier.LoadAsset(id, language);
         return (IStringSet)asset;
     }
+    public IStringSet LoadWordForms() => _modApplier.LoadAsset(AssetId.From(Base.Special.WordForms)) as IStringSet;
     string LoadStringCore(StringId id, string language)
     {
         language ??= ReadVar(V.User.Gameplay.Language);
@@ -99,6 +100,16 @@ public class RawAssetManager : Component, IRawAssetManager
     public MapMusicTable LoadMapMusic() => (MapMusicTable)_modApplier.LoadAsset(AssetId.From(Base.Special.MapMusic));
     public PartyMemberInfo LoadPartyMember(PartyMemberId id) => (PartyMemberInfo)_modApplier.LoadAsset(id);
     public CharacterSheet LoadSheet(SheetId id) => (CharacterSheet)_modApplier.LoadAsset(id);
+    public string LoadCharacterName(ICharacterSheet sheet)
+    {
+        if (sheet == null)
+            return null;
+
+        return _modApplier.LoadAsset(AssetId.From(Base.Special.CharacterNames)) is IReadOnlyDictionary<SheetId, string> names && names.TryGetValue(sheet.Id, out var name)
+            ? name
+            : sheet.GetName(ReadVar(V.User.Gameplay.Language));
+    }
+
     public Inventory LoadInventory(AssetId id) => (Inventory)_modApplier.LoadAsset(id);
     public IList<Block> LoadBlockList(BlockListId id) => (IList<Block>)_modApplier.LoadAsset(id);
     public EventSet LoadEventSet(EventSetId id) => (EventSet)_modApplier.LoadAsset(id);

@@ -15,6 +15,10 @@ public class AssetCache : Component
 {
     readonly Lock _syncRoot = new();
 
+    // The special assets are single ones, some of them texts
+    static readonly HashSet<AssetType> LocalisedTypes = [.. Enum.GetValues<AssetType>()
+        .Where(x => x == AssetType.Special || typeof(AssetType).GetField(x.ToString())!.IsDefined(typeof(LocalisedAttribute), false))];
+
     class Entry
     {
         public WeakReference Weak;
@@ -77,6 +81,16 @@ public class AssetCache : Component
             lock (_syncRoot)
             {
                 _cache.Clear();
+                _langCache.Clear();
+            }
+        });
+
+        On<ReloadTextsEvent>(_ =>
+        {
+            lock (_syncRoot)
+            {
+                foreach (var id in _cache.Keys.Where(x => LocalisedTypes.Contains(x.Type)).ToList())
+                    _cache.Remove(id);
                 _langCache.Clear();
             }
         });
@@ -154,7 +168,7 @@ public class AssetCache : Component
         lock (_syncRoot)
         {
             var cache = GetCache(language);
-            if (cache == null || !_cache.TryGetValue(key, out var entry))
+            if (cache == null || !cache.TryGetValue(key, out var entry))
                 return null;
 
             entry.LastAccessed = DateTime.UtcNow;

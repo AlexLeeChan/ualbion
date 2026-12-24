@@ -17,5 +17,7 @@ public enum Special : ushort
     ItemNamesSingleLang,
     TiledNpcsLarge,
     TiledNpcsSmall,
-    MapMusic
+    MapMusic,
+    WordForms, // Other forms of the words of conversations, only in translations
+    CharacterNames // Only in translations, otherwise the names are in the sheets
 }

@@ -73,10 +73,9 @@ public class CharacterSheet : ICharacterSheet
 
     public string GetName(string language)
     {
-        if (language == Base.Language.English) return string.IsNullOrWhiteSpace(EnglishName) ? GermanName : EnglishName;
         if (language == Base.Language.German) return GermanName;
         if (language == Base.Language.French) return string.IsNullOrWhiteSpace(FrenchName) ? GermanName : FrenchName;
-        throw new InvalidOperationException($"Unexpected language {language}");
+        return string.IsNullOrWhiteSpace(EnglishName) ? GermanName : EnglishName; // Also for all languages that the original doesn't have
     }
 
     public SpriteId CombatGfx => 

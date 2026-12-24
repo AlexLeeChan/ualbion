@@ -41,6 +41,7 @@ public interface IAssetManager : ITextureLoader
     string LoadStringRaw(TextId id, string language = null); // can return null
     string LoadStringRaw(StringId id, string language = null); // can return null
     IStringSet LoadStringSet(StringSetId id, string language);
+    IStringSet LoadWordForms(); // Other forms of the words of conversations, separated by '|'. Only in translations, otherwise null
     ISample LoadSample(SampleId id);
     WaveLib LoadWaveLib(WaveLibraryId waveLibraryId);
     FlicFile LoadVideo(VideoId id);
@@ -51,6 +52,9 @@ public interface IAssetManager : ITextureLoader
     ItemData LoadItem(ItemId id);
     PartyMemberInfo LoadPartyMember(PartyMemberId id);
     CharacterSheet LoadSheet(SheetId id);
+
+    /// <summary>The name of somebody in the current language. The sheets only know those in the languages of the original</summary>
+    string LoadCharacterName(ICharacterSheet sheet);
     Inventory LoadInventory(AssetId id); // TODO: Use InventoryId?
     IList<Block> LoadBlockList(BlockListId id);
     EventSet LoadEventSet(EventSetId id);

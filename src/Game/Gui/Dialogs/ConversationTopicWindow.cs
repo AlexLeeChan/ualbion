@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Formats;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -67,8 +69,10 @@ public class ConversationTopicWindow : ModalDialog
 
         var wordButtons = 
             words
+            .GroupBy(x => lookup.GetText(x.Key, language)) // A translation can have one word for several, that is still one entry
+            .Select(x => x.MinBy(y => y.Value))
             .OrderBy(x => x.Value)
-            .ThenBy(x => lookup.GetText(x.Key, language))
+            .ThenBy(x => lookup.GetText(x.Key, language), GetComparer(language))
             .Select(x =>
             {
                 _currentWords.Add(x.Key);
@@ -102,6 +106,14 @@ public class ConversationTopicWindow : ModalDialog
         AttachChild(new DialogFrame(new Padding(new VerticalStacker(elements), 3)) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
 
         return _source.Task;
+    }
+
+    StringComparer GetComparer(string language)
+    {
+        var languages = TryResolve<IModApplier>()?.Languages;
+        return languages != null && languages.TryGetValue(language, out var config) && !string.IsNullOrEmpty(config.Culture)
+            ? StringComparer.Create(CultureInfo.GetCultureInfo(config.Culture), true)
+            : StringComparer.CurrentCulture;
     }
 
     async AlbionTask<WordId> PromptForWord()

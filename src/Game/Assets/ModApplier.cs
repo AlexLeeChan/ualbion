@@ -28,16 +28,36 @@ public class ModApplier : GameComponent, IModApplier
     {
         AttachChild(_mods);
         AttachChild(_assetCache);
-        On<SetLanguageEvent>(_ =>
+        On<SetLanguageEvent>(_ => // The settings have handled it already
         {
             // TODO: Different languages could have different sub-id ranges in their
             // container files, so we should really be invalidating / rebuilding the whole asset config too.
-            Raise(new ReloadAssetsEvent());
+            Raise(new ReloadTextsEvent()); // The pictures can stay
             Raise(new LanguageChangedEvent());
         });
     }
 
     public IReadOnlyDictionary<string, LanguageConfig> Languages => _mods.Languages;
+
+    public IEnumerable<LanguageConfig> AvailableLanguages => Languages.Values.Where(HasTexts).OrderBy(x => x.ShortName, StringComparer.Ordinal);
+
+    // Without the texts of another language, which would be there for every translation
+    bool HasTexts(LanguageConfig language) =>
+        LoadAssetInternal(AssetId.From(Base.Special.SystemStrings), language.Id, null, false)?.Asset is IStringSet { Count: > 0 };
+
+    // The mod with the language of the settings may be gone
+    string GetFallback(string language)
+    {
+        var fallback = Languages.TryGetValue(language ?? "", out var config) ? config.Fallback : Base.Language.English;
+        return string.Equals(fallback, language, StringComparison.OrdinalIgnoreCase) ? null : fallback;
+    }
+
+    public string GetOriginalLanguage(string language)
+    {
+        for (int i = 0; i < Languages.Count && GetFallback(language) is { } fallback; i++)
+            language = fallback;
+        return language;
+    }
 
     protected override void Subscribed()
     {
@@ -164,7 +184,7 @@ public class ModApplier : GameComponent, IModApplier
             : loadResult;
     }
 
-    AssetLoadResult LoadAssetInternal(AssetId id, string language, TextWriter annotationWriter = null)
+    AssetLoadResult LoadAssetInternal(AssetId id, string language, TextWriter annotationWriter = null, bool useFallback = true)
     {
         if (id.IsNone)
             return null;
@@ -177,6 +197,40 @@ public class ModApplier : GameComponent, IModApplier
         Stack<IPatch> patches = null; // Create the stack lazily, as most assets won't have any patches.
         language ??= ReadVar(V.User.Gameplay.Language);
 
+        // What isn't there in the language is looked for in the next one
+        var found = language;
+        while (!FindAsset(id, found, found != language, annotationWriter, ref asset, ref loadedNode, ref patches))
+        {
+            found = useFallback ? GetFallback(found) : null;
+            if (found == null)
+                break;
+        }
+
+        bool isTranslated = patches?.Any(x => x is TextPatch) == true;
+        while (patches is { Count: > 0 })
+        {
+            var patch = patches.Pop();
+            if (patch is TextPatch translation && translation.GetMissing(asset) is { Count: > 0 } missing)
+                Info($"[Language] {id}: {missing.Count} texts are not translated to {language}: {TextPatch.DescribeNumbers(missing)}");
+            asset = patch.Apply(asset);
+        }
+
+        if (!isTranslated && found != null && found != language && asset is IStringSet { Count: > 0 })
+            Info($"[Language] {id}: nothing is translated to {language}, the texts are in {found}");
+
+        return new AssetLoadResult(id, asset, loadedNode);
+    }
+
+    /// <param name="id">The asset</param>
+    /// <param name="language">The language to look for</param>
+    /// <param name="onlyLanguage">Only files of this language, the others have been tried before</param>
+    /// <param name="annotationWriter">For descriptions of the format</param>
+    /// <param name="asset">The asset, or the reason why there is none</param>
+    /// <param name="loadedNode">Where it is from</param>
+    /// <param name="patches">Changes that have to be applied to it, the last one first</param>
+    /// <returns>Whether there is one</returns>
+    bool FindAsset(AssetId id, string language, bool onlyLanguage, TextWriter annotationWriter, ref object asset, ref AssetNode loadedNode, ref Stack<IPatch> patches)
+    {
 #if DEBUG
         var filesSearched = new List<string>();
         bool isOptional = false;
@@ -199,7 +253,7 @@ public class ModApplier : GameComponent, IModApplier
                 anyFiles = true;
 #endif
                 var assetLang = node.GetProperty(AssetProps.Language);
-                if (assetLang != null && !string.Equals(assetLang, language, StringComparison.OrdinalIgnoreCase))
+                if (assetLang == null ? onlyLanguage : !string.Equals(assetLang, language, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 // A node of its own for every load: containers note there what they learn from the file names (e.g. the
@@ -235,7 +289,7 @@ public class ModApplier : GameComponent, IModApplier
 
                     asset = modAsset;
                     loadedNode = loadNode;
-                    goto assetFound;
+                    return true;
                 }
 
 #if DEBUG
@@ -264,16 +318,12 @@ public class ModApplier : GameComponent, IModApplier
 #endif
         }
 
-        assetFound:
-        while (patches is { Count: > 0 })
-            asset = patches.Pop().Apply(asset);
-
 #if DEBUG
-        if (asset == null && loaderWarnings.Length > 0)
+        if (asset == null && loaderWarnings.Length > 0 && GetFallback(language) == null)
             Warn(loaderWarnings.ToString());
 #endif
 
-        return new AssetLoadResult(id, asset, loadedNode);
+        return false;
     }
 
     AssetLoadResult LoadMetaFont(AssetId id)

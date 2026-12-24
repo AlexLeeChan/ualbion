@@ -612,7 +612,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             Raise(new SheetChangedEvent(sheet.Id));
             Info($"{sheet.Id} is on level {sheet.Level} now");
 
-            var name = sheet.GetName(ReadVar(V.User.Gameplay.Language));
+            var name = Assets.LoadCharacterName(sheet);
             var (life, attacks) = (sheet.Combat.LifePoints.Max, sheet.Combat.ActionPoints);
             await Tell(sheet.Magic.SpellClasses != 0
                 ? tf.Format(Base.SystemText.Misc_XHasReachedLevelNLifePointsNSpellPointsNAdditionalTrainingPointsNAttacksPerRoundN, name, sheet.Level, life, sheet.Magic.SpellPoints.Max, training, attacks)
@@ -976,7 +976,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             if (innPercent == null && food - eaten < ServiceRules.RationsPerNight)
             {
                 OnSetContext(new SetContextEvent(ContextType.Subject, member.Id));
-                var text = Resolve<ITextFormatter>().Format(Base.SystemText.Rest_XCannotRecuperateHeHasNoFoodLeft, member.Effective.GetName(ReadVar(V.User.Gameplay.Language)));
+                var text = Resolve<ITextFormatter>().Format(Base.SystemText.Rest_XCannotRecuperateHeHasNoFoodLeft, Assets.LoadCharacterName(member.Effective));
                 await RaiseA(new ShowMessageEvent(text));
                 continue;
             }

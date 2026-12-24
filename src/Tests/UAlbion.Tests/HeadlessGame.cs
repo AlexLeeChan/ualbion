@@ -37,6 +37,10 @@ namespace UAlbion.Tests;
 sealed class HeadlessGame
 {
     static bool _isInitialised;
+
+    /// <summary>The mods of the next game</summary>
+    public static string[] Mods { get; set; } = ["Albion"];
+
     public EventExchange Exchange { get; }
     public GameState State { get; }
     public TestObserver Observer { get; }
@@ -54,7 +58,7 @@ sealed class HeadlessGame
         }
 
         AssetMapping.Global.Clear();
-        return AssetSystem.SetupSimple(new FileSystem(GameDataFactAttribute.BasePath), AssetMapping.Global, "Albion");
+        return AssetSystem.SetupSimple(new FileSystem(GameDataFactAttribute.BasePath), AssetMapping.Global, Mods);
     }
 
     /// <param name="isComplete">

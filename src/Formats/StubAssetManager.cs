@@ -29,6 +29,7 @@ public class StubAssetManager : IAssetManager
     public Automap LoadAutomap(AutomapId id) => throw new NotImplementedException();
     public PartyMemberInfo LoadPartyMember(PartyMemberId id) => throw new NotImplementedException();
     public CharacterSheet LoadSheet(SheetId id) => throw new NotImplementedException();
+    public string LoadCharacterName(ICharacterSheet sheet) => throw new NotImplementedException();
     public EventSet LoadEventSet(EventSetId id) => throw new NotImplementedException();
     public FlicFile LoadVideo(VideoId id) => throw new NotImplementedException();
     public SmackerFile LoadFilm(VideoId id) => throw new NotImplementedException();
@@ -63,4 +64,5 @@ public class StubAssetManager : IAssetManager
     public string LoadStringSafe(TextId id, string language) => throw new NotImplementedException();
     public string LoadStringSafe(StringId id, string language) => throw new NotImplementedException();
     public IStringSet LoadStringSet(StringSetId id, string language) => throw new NotImplementedException();
+    public IStringSet LoadWordForms() => throw new NotImplementedException();
 }

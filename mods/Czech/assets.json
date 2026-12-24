@@ -1,0 +1,57 @@
+{
+  // The files with the texts are made by src/Tools/Translation. Each of them can be missing or incomplete.
+  "special.SystemStrings": {
+    "Files": { "Texts/system.json": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+  "special.UAlbionStrings": {
+    "Files": { "Texts/ualbion.json": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+  "special.ItemNamesSingleLang": {
+    "Files": { "Texts/items.json": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+  "special.Words1": {
+    "Files": { "Texts/words1.json": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+  "special.Words2": {
+    "Files": { "Texts/words2.json": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+  "special.Words3": {
+    "Files": { "Texts/words3.json": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
+  // Other forms of the words that can be typed too: { "529": "Jirinaaru|Jirinaarem" }
+  "special.WordForms": {
+    "Files": { "Texts/word_forms.json": { "Language": "CZECH" } },
+    "Loader": "json", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
+  // Names of people and monsters: { "npc.1": "..." }
+  "special.CharacterNames": {
+    "Files": { "Texts/names.json": { "Language": "CZECH" } },
+    "Loader": "characterNames", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
+  "etext.1-999": {
+    "Files": { "Texts/EventText": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "dir", "Pattern": "{id:000}.json", "Optional": true, "IsReadOnly": true
+  },
+  "mtext.100-399": {
+    "Files": { "Texts/MapText": { "Language": "CZECH" } },
+    "Loader": "textPatch", "Container": "dir", "Pattern": "{id:000}.json", "Optional": true, "IsReadOnly": true
+  },
+
+  // Single texts out of the sets above
+  "stext.0-777":     { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "stext.0", "Target": "special.SystemStrings", "IsReadOnly": true },
+  "utext.0-*":       { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "utext.0", "Target": "special.UAlbionStrings", "IsReadOnly": true },
+  "itemname.1-462":  { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "itemname.1", "Target": "special.ItemNamesSingleLang", "IsReadOnly": true },
+  "word.0-499":      { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "word.0", "Target": "special.Words1", "IsReadOnly": true },
+  "word.500-999":    { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "word.0", "Target": "special.Words2", "IsReadOnly": true },
+  "word.1000-1499":  { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "word.0", "Target": "special.Words3", "IsReadOnly": true }
+}
+// vim: tabstop=2 shiftwidth=2 expandtab

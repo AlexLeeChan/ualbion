@@ -83,7 +83,7 @@ public class StatusBarPortrait : UiElement
         var tf = Resolve<ITextFormatter>();
 
         var heading = new LiteralText(
-            new TextBlock(member.Apparent.GetName(ReadVar(V.User.Gameplay.Language)))
+            new TextBlock(Assets.LoadCharacterName(member.Apparent))
             {
                 Style = TextStyle.Fat,
                 Alignment = TextAlignment.Center
@@ -261,7 +261,7 @@ public class StatusBarPortrait : UiElement
         var inventoryManager = Resolve<IInventoryManager>();
         var tf = Resolve<ITextFormatter>();
 
-        var name = member.Apparent.GetName(ReadVar(V.User.Gameplay.Language));
+        var name = Assets.LoadCharacterName(member.Apparent);
         IText text;
         switch (inventoryManager.ItemInHand.Item.Type)
         {

@@ -65,7 +65,7 @@ class PartyMemberPromptDialog : ModalDialog
                     .OnClick(() => Choose(member.Id))
                     .OnHover(() =>
                     {
-                        var name = member.Effective.GetName(ReadVar(V.User.Gameplay.Language));
+                        var name = Assets.LoadCharacterName(member.Effective);
                         Raise(new HoverTextEvent(new LiteralText(name)));
                     })
                     .OnBlur(() => Raise(new HoverTextEvent(null))

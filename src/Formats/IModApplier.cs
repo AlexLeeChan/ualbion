@@ -11,6 +11,12 @@ public interface IModApplier : IComponent
     IReadOnlyDictionary<string, LanguageConfig> Languages { get; }
     IEnumerable<string> ShaderPaths { get; }
 
+    /// <summary>The languages whose texts are really there</summary>
+    IEnumerable<LanguageConfig> AvailableLanguages { get; }
+
+    /// <summary>The language that the untranslated texts of another one are in, or the language itself if it has everything</summary>
+    string GetOriginalLanguage(string language);
+
     void LoadMods(AssetMapping mapping, IPathResolver pathResolver, IReadOnlyList<string> mods);
     SavedGame LoadSavedGame(string path);
     AssetNode GetAssetInfo(AssetId key, string language = null);
