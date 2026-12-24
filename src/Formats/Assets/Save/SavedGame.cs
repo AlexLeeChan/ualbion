@@ -74,41 +74,34 @@ public class SavedGame
             _automapMarkersFound.SetFlag(markerId, value);
     }
 
-    // --- Active spells (the original's table at 0x153b3a/0x153b3e, RE batch 5B) ---
-    // ActiveSpells layout as ushorts: [0..1] = the ambient/light entry {hours, pct};
-    // then per party slot s (0..5) and type t (0..2): [2 + s*6 + t*2] = remaining
-    // duration in GAME HOURS, [3 + s*6 + t*2] = percent. Type 0 = physical attack
-    // (no writer in the original — vestigial), type 1 = physical defense, type 2 =
-    // magic resistance. MagicShield/PersonalProtection write types 1+2 with
-    // hours = max(1, M·10/100), pct = M — write-once while empty (no refresh).
+    // --- Spells that last for hours ---
+    // Pairs of hours and strength in percent. The first is the light for the whole party. Then three for each person, in the
+    // order of the numbers of the people and not of the party: attack (nothing in the game uses it), protection and magic
+    // resistance.
     const int ActiveSpellTypes = 3;
-    const int ActiveSpellSlots = 6;
+    const int ActiveSpellPeople = 12;
 
-    static int ActiveSpellIndex(int slot, int type) => 2 + slot * ActiveSpellTypes * 2 + type * 2;
+    static int ActiveSpellIndex(int person, int type) => 2 + (person - 1) * ActiveSpellTypes * 2 + type * 2;
+    static bool HasActiveSpells(int person, int type) => person is >= 1 and <= ActiveSpellPeople && type is >= 0 and < ActiveSpellTypes;
 
     /// <summary>Percent of an active-spell entry, gated on remaining hours (fcn.000606b5).</summary>
-    public int GetActiveSpellPct(int slot, int type)
+    public int GetActiveSpellPct(int person, int type)
     {
-        if (slot is < 0 or >= ActiveSpellSlots || type is < 0 or >= ActiveSpellTypes)
+        if (!HasActiveSpells(person, type))
             return 0;
-        int i = ActiveSpellIndex(slot, type);
+        int i = ActiveSpellIndex(person, type);
         return ActiveSpells[i] != 0 ? ActiveSpells[i + 1] : 0;
     }
 
     /// <summary>Remaining duration (game hours) of an active-spell entry (0 = inactive).</summary>
-    public int GetActiveSpellHours(int slot, int type)
-    {
-        if (slot is < 0 or >= ActiveSpellSlots || type is < 0 or >= ActiveSpellTypes)
-            return 0;
-        return ActiveSpells[ActiveSpellIndex(slot, type)];
-    }
+    public int GetActiveSpellHours(int person, int type) => HasActiveSpells(person, type) ? ActiveSpells[ActiveSpellIndex(person, type)] : 0;
 
     /// <summary>Add an entry — only when EMPTY (fcn.000607da: active entries are not refreshed).</summary>
-    public bool TryAddActiveSpell(int slot, int type, ushort hours, ushort pct)
+    public bool TryAddActiveSpell(int person, int type, ushort hours, ushort pct)
     {
-        if (slot is < 0 or >= ActiveSpellSlots || type is < 0 or >= ActiveSpellTypes || hours == 0)
+        if (!HasActiveSpells(person, type) || hours == 0)
             return false;
-        int i = ActiveSpellIndex(slot, type);
+        int i = ActiveSpellIndex(person, type);
         if (ActiveSpells[i] != 0)
             return false;
         ActiveSpells[i] = hours;
@@ -143,11 +136,11 @@ public class SavedGame
     /// <summary>
     /// Hourly decay (fcn.000605ed → fcn.00060670, run from the game-hour tick): every
     /// entry's hour count decrements; the percent zeroes at expiry. Covers the ambient
-    /// (light) entry at [0..1] and all 18 member entries.
+    /// (light) entry at [0..1] and those of all people.
     /// </summary>
     public void TickActiveSpells()
     {
-        for (int i = 0; i + 1 < 2 + ActiveSpellSlots * ActiveSpellTypes * 2; i += 2)
+        for (int i = 0; i + 1 < ActiveSpells.Length; i += 2)
         {
             if (ActiveSpells[i] == 0)
                 continue;
@@ -230,7 +223,7 @@ public class SavedGame
     public ushort Unk0 { get; set; }
     public uint MagicNumber { get; set; } = 0x25051971; // Expected by the loader's sanity assert
     public uint Unk9 { get; set; }
-    const int ActiveSpellCount = 2 + 12 * ActiveSpellTypes * 2; // Has room for twelve people
+    const int ActiveSpellCount = 2 + ActiveSpellPeople * ActiveSpellTypes * 2;
     public ushort[] ActiveSpells { get; set; } = new ushort[ActiveSpellCount];
     public byte[] WalkingOrder { get; set; } = new byte[MaxPartySize]; // Places in the status bar (1-6), 0 = nobody
     public View3DState View3D { get; set; } = new();
@@ -313,11 +306,6 @@ public class SavedGame
                 ActiveMembers[i] = PartyMemberId.None;
                 CombatPositions[target] = CombatPositions[i];
                 CombatPositions[i] = 0;
-
-                int from = ActiveSpellIndex(i, 0);
-                int to = ActiveSpellIndex(target, 0);
-                Array.Copy(ActiveSpells, from, ActiveSpells, to, ActiveSpellTypes * 2);
-                Array.Clear(ActiveSpells, from, ActiveSpellTypes * 2);
             }
 
             target++;

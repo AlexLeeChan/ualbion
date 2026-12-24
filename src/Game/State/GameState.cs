@@ -85,22 +85,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     public bool IsAutomapMarkerFound(int markerId) => _game?.IsAutomapMarkerFound(markerId) ?? false;
     public void SetAutomapMarkerFound(int markerId) => _game?.SetAutomapMarkerFound(markerId, true);
 
-    int PartySlotOf(PartyMemberId member)
-    {
-        var order = _party?.StatusBarOrder;
-        if (order == null)
-            return -1;
-        for (int i = 0; i < order.Count; i++)
-            if (order[i]?.Id == member)
-                return i;
-        return -1;
-    }
-
     public int GetActiveSpellPct(PartyMemberId member, int type)
-        => _game?.GetActiveSpellPct(PartySlotOf(member), type) ?? 0;
+        => _game?.GetActiveSpellPct(member.Id, type) ?? 0;
 
     public int GetActiveSpellHours(PartyMemberId member, int type)
-        => _game?.GetActiveSpellHours(PartySlotOf(member), type) ?? 0;
+        => _game?.GetActiveSpellHours(member.Id, type) ?? 0;
 
     public int AmbientLightSpellPct => _game?.GetAmbientLightPct() ?? 0;
     public bool IsEventUsed(VisitedEvent visited) => _game.IsEventUsed(visited);
@@ -184,7 +173,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<AddActiveSpellEvent>(e =>
         {
             // Write-once while empty (fcn.000607da) — re-casts on an active entry do nothing.
-            _game?.TryAddActiveSpell(PartySlotOf(e.MemberId), e.EntryType, e.Hours, e.Percent);
+            _game?.TryAddActiveSpell(e.MemberId.Id, e.EntryType, e.Hours, e.Percent);
         });
         On<AddAmbientLightSpellEvent>(e =>
         {

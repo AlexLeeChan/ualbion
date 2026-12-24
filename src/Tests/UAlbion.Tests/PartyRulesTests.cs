@@ -770,13 +770,13 @@ public class PartyRulesTests
         save.ActiveMembers[2] = Base.PartyMember.Sira;
         save.ActiveMembers[4] = Base.PartyMember.Joe;
         new byte[] { 1, 0, 3, 0, 5, 0 }.CopyTo(save.CombatPositions, 0);
-        save.TryAddActiveSpell(4, 1, 7, 50);
+        save.TryAddActiveSpell(4, 1, 7, 50); // Belongs to Sira, not to a place in the party
 
         save.CloseGapsInParty();
         Assert.Equal([Base.PartyMember.Tom, Base.PartyMember.Sira, Base.PartyMember.Joe, PartyMemberId.None, PartyMemberId.None, PartyMemberId.None], save.ActiveMembers);
         Assert.Equal([1, 3, 5, 0, 0, 0], save.CombatPositions);
         Assert.Equal(3, save.ActiveMember);
-        Assert.Equal(50, save.GetActiveSpellPct(2, 1));
-        Assert.Equal(0, save.GetActiveSpellPct(4, 1));
+        Assert.Equal(50, save.GetActiveSpellPct(4, 1));
+        Assert.Equal(7, save.ActiveSpells[2 + 3 * 6 + 2]); // Hours in the pair of the fourth person
     }
 }
