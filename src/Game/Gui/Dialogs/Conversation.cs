@@ -51,7 +51,6 @@ public class Conversation : GameComponent
     public Conversation(PartyMemberId partyMemberId, ICharacterSheet npc)
     {
         On<EndDialogueEvent>(_ => Close());
-        On<UnloadMapEvent>(_ => Close());
         On<DataChangeEvent>(OnDataChange);
 
         _partyMemberId = partyMemberId;
@@ -357,8 +356,8 @@ public class Conversation : GameComponent
     {
         ArgumentNullException.ThrowIfNull(mapTextEvent);
 
-        // The texts belong to the set with the chain, which can also be the one with the common words
-        var textSource = Context is EventContext { EventSet: { } set } && set.Id.Type == AssetType.EventSet
+        // The texts belong to the set with the chain. That can also be the one with the common words, or a scene that a chain has begun
+        var textSource = Context is EventContext { EventSet: { } set }
             ? set.StringSetId
             : (StringSetId)_npc.EventSetId.ToEventText();
 
@@ -413,9 +412,11 @@ public class Conversation : GameComponent
 
     async AlbionTask<bool> TriggerAction(EventAction action) // Return true if the other person reacted
     {
+        var exchange = Exchange; // The chain can lead away, and then this is no longer part of anything when it ends
+        var words = Resolve<IWordLookup>();
         await Resolve<IEventActionManager>().Perform(action);
         if (action.PartnerReacted)
-            Raise(new EventVisitedEvent(ConversationMemory.GetEntry(_npc.Id, action, Resolve<IWordLookup>())));
+            exchange.Raise(new EventVisitedEvent(ConversationMemory.GetEntry(_npc.Id, action, words)), this);
 
         return action.PartnerReacted;
     }

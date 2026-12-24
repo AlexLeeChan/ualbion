@@ -27,6 +27,18 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         OnAsync<ActiveMemberTextEvent>(OnActiveMemberTextEvent);
         On<DumpEventSetEvent>(OnDumpEventSet);
         On<SessionEndingEvent>(_ => CheckSession());
+        On<UnloadMapEvent>(_ => EndConversation());
+    }
+
+    /// <summary>
+    /// Whoever leaves the map leaves the talk as well (Do_map_exit). The chain that led away may go on for long, but what is said then,
+    /// e.g. by Bradir and Janiis in the town hall, is no longer part of it.
+    /// </summary>
+    void EndConversation()
+    {
+        var conversation = Conversation;
+        Conversation = null;
+        conversation?.Remove();
     }
 
     public bool HasText => Children.OfType<TextDialog>().Any();
@@ -204,10 +216,11 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         return WithFrozenClock((this, left, right), async static tuple =>
         {
             var (x, left, right) = tuple;
-            x.Conversation = x.AttachChild(new Conversation(left, right));
-            await x.Conversation.Run();
-            x.Conversation.Remove();
-            x.Conversation = null;
+            var conversation = x.AttachChild(new Conversation(left, right));
+            x.Conversation = conversation;
+            await conversation.Run();
+            if (x.Conversation == conversation)
+                x.EndConversation();
         });
     }
 
