@@ -20,29 +20,26 @@ public class LabyrinthData
 
     [JsonInclude] public LabyrinthId Id { get; private set; }
     public ushort WallHeight { get; set; } // in cm?
-    public ushort CameraHeight { get; set; } // EffectiveHeight = (CameraHeight << 16) + 165??
+    public ushort CameraHeight { get; set; } // Signed. How far below the middle of the view the horizon is when the party arrives, in pixels. The eyes are always 165 cm high
     public ushort Unk4 { get; set; } // Unused per freealbion wiki LABDATA.
     public SpriteId BackgroundId { get; set; }
-    public ushort BackgroundYPosition { get; set; } // MAX(1096 - (BackgroundYPosition >> 16), 0)
-    public ushort FogDistance { get; set; } // Distance in tiles that fog begins.
-    public ushort FogRed { get; set; }
+    public ushort BackgroundYPosition { get; set; } // Row of the background picture that is at the height of the horizon
+    public ushort FogDistance { get; set; } // How quickly things fade with the distance in full light: 1024ths of a step per cm, see DepthShading
+    public ushort FogRed { get; set; } // 0 to 255
     public ushort FogGreen { get; set; }
     public ushort FogBlue { get; set; }
     public byte Unk12 { get; set; } // Still genuinely unknown per freealbion wiki. Sits at offset 0x12, byte width — not part of fog colour packing.
     public byte Unk13 { get; set; } // Unused per freealbion wiki.
     public byte BackgroundColour { get; set; } // Palette index
     public byte Unk15 { get; set; } // Unused per freealbion wiki.
-    public ushort FogMode { get; set; }
-    public ushort MaxLight { get; set; } // "max light strength" per wiki.
+    public ushort FogMode { get; set; } // Number of steps before things begin to fade
+    public ushort MaxLight { get; set; } // Number of steps after which things have faded by another 64th
     public ushort WallWidth { get; set; } // Effective = (1 << WallWidth), always between 7 & 10
     public int EffectiveWallWidth => 1 << WallWidth;
-    public ushort BackgroundTileAmount { get; set; }
+    public ushort BackgroundTileAmount { get; set; } // So many background pictures make up the whole horizon
     public ushort MaxVisibleTiles { get; set; } // Viewing distance / how many tiles the player can see.
     public ushort Unk20 { get; set; } // Unused per freealbion wiki.
-    // Lighting: "multiplied with data @0xFAD66 in MAIN.EXE and divided by 100" — the per-map
-    // light scaling constant. For UAlbion this is the AmbientLightLevel value forwarded to the
-    // shader. Effective intensity = (Lighting × map-config-constant) / 100.
-    public ushort Lighting { get; set; }
+    public ushort Lighting { get; set; } // In percent, how much the brightness of a wall depends on the direction it is facing
     public ushort Unk24 { get; set; } // Unused per freealbion wiki.
     [JsonInclude] public IList<ObjectGroup> ObjectGroups { get; private set; } = [];
     [JsonInclude] public IList<LabyrinthObject> Objects { get; private set; } = [];
@@ -50,22 +47,23 @@ public class LabyrinthData
     [JsonInclude] public IList<Wall> Walls { get; private set; } = [];
     [JsonIgnore] public Vector3 TileSize => new(EffectiveWallWidth, WallHeight, EffectiveWallWidth);
     public uint FogColor => ApiUtil.PackColor(
-        (byte)(FogRed >> 8),
-        (byte)(FogGreen >> 8),
-        (byte)(FogBlue >> 8),
+        (byte)FogRed,
+        (byte)FogGreen,
+        (byte)FogBlue,
         (byte)Math.Min(byte.MaxValue, FogDistance));
 
-    [JsonIgnore]
-    public float ObjectYScaling
+    /// <summary>
+    /// Object groups are laid out for fields of 512 cm. On maps with smaller or larger ones everything moves closer together or
+    /// further apart, also in height, but the objects keep their size.
+    /// </summary>
+    [JsonIgnore] public float ObjectYScaling => EffectiveWallWidth / (float)SubObject.FieldSize;
+
+    /// <summary>Position of an object in cm from the south-west corner of its field: to the east, up and to the north</summary>
+    public Vector3 Place(SubObject o)
     {
-        get
-        {
-            var maxObjectHeightRaw = ObjectGroups.Max(x => x.SubObjects.Max(y => (int?)y?.Y));
-            float objectYScaling = TileSize.Y / WallHeight;
-            if (maxObjectHeightRaw > WallHeight * 1.5f)
-                objectYScaling /= 2; // TODO: Figure out the proper way to handle this.
-            return objectYScaling;
-        }
+        ArgumentNullException.ThrowIfNull(o);
+        int scale(int x) => x * EffectiveWallWidth / SubObject.FieldSize;
+        return new Vector3(scale(o.X), scale(o.Y), scale(o.Z));
     }
 
     public int FrameCountForObjectGroup(int i) =>
