@@ -128,4 +128,22 @@ public class NightTests
             Assert.False(IsCampFireShown(game));
         });
     }
+
+    /// <summary>Somebody loads while hours pass. In the loaded game people get tired like everybody else</summary>
+    [GameDataFact]
+    public void PeopleGetTiredAfterAnInterruptedWait()
+    {
+        var game = InTheHouseOfTheHunters(37);
+        WithSave(game, () =>
+        {
+            game.Exchange.RaiseA(new ModifyHoursEvent(NumericOperation.AddAmount, 8), null);
+            game.Run(0.5f); // Tom says that it's time
+            Raise(game, new LoadGameEvent(Slot));
+            game.Run(0.5f);
+            int before = game.State.HoursSinceResting;
+            for (int i = 0; i < 5; i++)
+                game.State.Receive(HourElapsedEvent.Instance, null);
+            Assert.Equal(before + 5, game.State.HoursSinceResting);
+        });
+    }
 }

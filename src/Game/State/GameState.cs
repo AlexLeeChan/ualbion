@@ -454,7 +454,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 await RaiseA(DayElapsedEvent.Instance);
         }
 
-        if (_game == game) // Otherwise somebody has loaded another game meanwhile
+        if (_game == game) // Otherwise somebody has loaded another game meanwhile, and it may be waiting as well
             _isSkippingTime = false;
     }
 
@@ -670,6 +670,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     void EndSession()
     {
         Session++;
+        _isSkippingTime = false; // Whoever was waiting never finishes it
         Raise(new SessionEndingEvent());
     }
 
