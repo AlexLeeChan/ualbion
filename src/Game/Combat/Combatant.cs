@@ -16,6 +16,9 @@ sealed class Combatant(ICombatParticipant participant, bool isParty, int tile)
 
     public CombatOrder Order { get; set; } = CombatOrder.None;
 
+    /// <summary>What he lost in the last round, for the tactical map</summary>
+    public int LastDamage { get; set; }
+
     /// <summary>In panic or mad. The player can't give orders.</summary>
     public bool IsOutOfControl { get; set; }
 

@@ -153,6 +153,9 @@ public class CombatRoundTests
 
         fight.Round();
         Assert.Equal(60, fight.LifePoints(12));
+        Assert.Equal(40, fight.Battle.GetLastDamage(fight.Monster(12))); // For the tactical map
+        fight.Give("Tom", CombatAction.Melee, 12);
+        Assert.Equal(0, fight.Battle.GetLastDamage(fight.Monster(12)));
         Assert.Equal((CombatAction.Melee, 12), (fight.Order("Tom").Action, fight.Order("Tom").Target));
         fight.Round();
         Assert.Equal(20, fight.LifePoints(12));

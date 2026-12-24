@@ -16,7 +16,7 @@ public class StatusBar : Dialog
     readonly UiSpriteElement _sprite;
     readonly StatusBarPortrait[] _portraits;
     readonly TextFilter _hoverSource = new(x => { x.Alignment = TextAlignment.Center; return true; });
-    readonly TextFilter _descriptionSource = new(x => { x.Alignment = TextAlignment.Center; return true; });
+    readonly TextFilter _descriptionSource = new(x => { x.Alignment = TextAlignment.Left; return true; });
     readonly FixedPosition _hoverTextContainer;
     readonly FixedPosition _descriptionTextContainer;
 

@@ -21,7 +21,7 @@ public record CombatShotEvent(int FromTile, int ToTile, int Kind) : EventRecord,
 public record CombatFleeEvent(int TileIndex) : EventRecord, IVerboseEvent;
 
 /// <summary>Somebody on a square was hurt or healed. Raised before he disappears if it killed him.</summary>
-public record CombatHitEvent(int TileIndex, int Amount, bool Killed, bool Heal) : EventRecord, IVerboseEvent;
+public record CombatHitEvent(int TileIndex, int Amount, bool Killed, bool Heal, SheetId Victim = default) : EventRecord, IVerboseEvent;
 
 /// <summary>A spell was cast. CombatAudio maps it to its sequence of samples.</summary>
 public record CombatCastEvent(SpellId SpellId) : EventRecord, IVerboseEvent;

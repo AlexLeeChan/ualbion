@@ -104,9 +104,16 @@ public partial class Battle
     static bool NeedsTarget(CombatAction action, Base.SystemText text)
         => action is CombatAction.Move or CombatAction.Melee or CombatAction.Ranged || text != 0;
 
+    void ForgetDamage()
+    {
+        foreach (var combatant in _combatants)
+            combatant.LastDamage = 0;
+    }
+
     void OnBeginPick(BeginCombatTargetPickEvent e)
     {
         EndPick();
+        ForgetDamage();
         if (_roundInProgress || FindMember(e.Actor) is not { IsOutOfControl: false } actor)
             return;
 
@@ -154,6 +161,7 @@ public partial class Battle
     /// <summary>An order given in one go, by a script or a test. It has to obey the same rules.</summary>
     void OnQueueAction(QueueCombatActionEvent e)
     {
+        ForgetDamage();
         if (_roundInProgress || FindMember(e.Actor) is not { IsOutOfControl: false } actor)
             return;
 
@@ -181,7 +189,7 @@ public partial class Battle
         if (NeedsTarget(action, text) && !CombatGrid.Contains(allowed, target))
         {
             Info($"[Combat] {e} refused");
-            Say(allowed == 0 ? text : Base.SystemText.CombatMsg_NowhereToMove);
+            Say(text);
             return;
         }
 

@@ -25,6 +25,7 @@ public class VisualCombatTile : UiElement
     readonly SimpleText _hpText;
     readonly UiSpriteElement _order;
     readonly TileFrame _frame;
+    readonly DamageSign _damage;
     uint _allowed;
     uint _refused;
     uint _highlighted;
@@ -52,6 +53,7 @@ public class VisualCombatTile : UiElement
         _hpText = new SimpleText(string.Empty);
         _order = new UiSpriteElement(SpriteId.None) { IsActive = false };
         _frame = new TileFrame(Width, Height) { IsActive = false };
+        _damage = new DamageSign(-8);
 
         var stack =
             new VerticalStacker(
@@ -62,7 +64,7 @@ public class VisualCombatTile : UiElement
                 Greedy = false
             };
 
-        var layers = new LayerStacker(stack, _order, _hpText, _frame);
+        var layers = new LayerStacker(stack, _order, _hpText, _frame, _damage);
 
         _button = new Button(layers) { Margin = 0 }
             .OnHover(() => Hover?.Invoke())
@@ -88,6 +90,12 @@ public class VisualCombatTile : UiElement
         _order.Id = action == CombatAction.None ? SpriteId.None : (SpriteId)(Base.CoreGfx)((int)Base.CoreGfx.CombatMove + (int)action - 1);
         _order.IsActive = action != CombatAction.None;
         UpdateFrame();
+
+        int damage = mob == null ? 0 : _battle.GetLastDamage(mob);
+        if (damage > 0)
+            _damage.Show(damage);
+        else
+            _damage.IsActive = false;
 
         // View of Life: show monster LP on the grid while the spell is active.
         _hpText.Text =

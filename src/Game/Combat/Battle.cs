@@ -97,6 +97,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
             return;
 
         CombatBuffs.Clear(); // Buffs are battle-scoped
+        Raise(new DescriptionTextEvent(null)); // The last message of the previous fight
         foreach (var member in Resolve<IParty>().StatusBarOrder)
             if ((member.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0)
                 Add(new Combatant(member, true, member.CombatPosition));
@@ -150,10 +151,15 @@ public partial class Battle : GameComponent, IReadOnlyBattle
         if (_roundInProgress || _combatEnded)
             return;
 
+        // The tactical map disappears, so that the player sees what happens
         EndPick();
+        ForgetDamage();
         _roundInProgress = true;
+        Raise(new CombatDialog.ShowCombatDialogEvent(false));
         try { await RunRound(); }
         finally { _roundInProgress = false; }
+        if (!_combatEnded)
+            Raise(new CombatDialog.ShowCombatDialogEvent(true));
     }
 
     async AlbionTask RunRound()
@@ -342,11 +348,13 @@ public partial class Battle : GameComponent, IReadOnlyBattle
 
     // ------------------------------------------------------------------ what others may see
 
+    public bool IsRoundInProgress => _roundInProgress;
     public ICombatParticipant GetTile(int x, int y) => GetTile(x + y * CombatGrid.Columns);
     public ICombatParticipant GetTile(int tileIndex) => tileIndex is < 0 or >= CombatGrid.Size ? null : _tiles[tileIndex]?.Participant;
     public int GetLifePoints(ICombatParticipant participant) => participant?.Effective?.Combat?.LifePoints?.Current ?? 0;
     public int GetSpellPoints(ICombatParticipant participant) => participant?.Effective?.Magic?.SpellPoints?.Current ?? 0;
     public PlayerConditions GetConditions(ICombatParticipant participant) => Find(participant) is { } x ? Conditions(x) : 0;
     public CombatOrder GetOrder(ICombatParticipant participant) => Find(participant)?.Order ?? CombatOrder.None;
+    public int GetLastDamage(ICombatParticipant participant) => Find(participant)?.LastDamage ?? 0;
     public bool HasTrap(int tileIndex) => tileIndex is >= 0 and < CombatGrid.Size && _traps[tileIndex] != null;
 }

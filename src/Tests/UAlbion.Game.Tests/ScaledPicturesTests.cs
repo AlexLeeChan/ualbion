@@ -53,7 +53,9 @@ public class ScaledPicturesTests
         public CombatOrder GetOrder(ICombatParticipant participant) => CombatOrder.None;
         public Base.SystemText? GetObstacle(ICombatParticipant participant, CombatAction action) => null;
         public bool HasTrap(int tileIndex) => false;
+        public int GetLastDamage(ICombatParticipant participant) => 0;
         public bool CanAdvance => false;
+        public bool IsRoundInProgress => false;
     }
 
     sealed class Scene

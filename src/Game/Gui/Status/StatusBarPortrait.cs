@@ -27,22 +27,37 @@ public class StatusBarPortrait : UiElement
 
     readonly UiSpriteElement _portrait;
     readonly UiSpriteElement _conditionEffect;
+    readonly DamageSign _damage;
+    float _damageSeconds;
     readonly StatusBarHealthBar _health;
     readonly StatusBarHealthBar _mana;
     readonly int _order;
     bool _isClickTimerPending;
-    int _effectFrame;
 
     public StatusBarPortrait(int order)
     {
         _order = order;
         _portrait = AttachChild(new UiSpriteElement(Base.Portrait.Tom));
         _conditionEffect = AttachChild(new UiSpriteElement((SpriteId)Base.CoreGfx.CharEffect1) { IsActive = false });
+        _damage = AttachChild(new DamageSign());
         _health = AttachChild(new StatusBarHealthBar(order, true));
         _mana = AttachChild(new StatusBarHealthBar(order, false));
 
         On<PartyChangedEvent>(_ => { LoadSprite(); UpdateConditionEffect(); }); // refresh the overlay on swap/load too
-        On<SlowClockEvent>(_ => UpdateConditionEffect());
+        On<PostEngineUpdateEvent>(_ => UpdateConditionEffect()); // The clock of the game stands still in a fight
+        On<Game.Combat.CombatHitEvent>(e =>
+        {
+            if (e.Amount <= 0 || PartyMember is not { } member || e.Victim != member.Id.ToSheet())
+                return;
+
+            _damage.Show(e.Amount, e.Heal);
+            _damageSeconds = 1;
+        });
+        On<EngineUpdateEvent>(e =>
+        {
+            if (_damageSeconds > 0 && (_damageSeconds -= e.DeltaSeconds) <= 0)
+                _damage.IsActive = false;
+        });
         On<UiLeftClickEvent>(OnClick);
         On<UiRightClickEvent>(OnRightClick);
         On<HoverEvent>(Hover);
@@ -144,6 +159,8 @@ public class StatusBarPortrait : UiElement
         maxOrder = Math.Max(maxOrder, func(_portrait, portraitExtents, order, context));
         if (_conditionEffect.IsActive)
             maxOrder = Math.Max(maxOrder, func(_conditionEffect, portraitExtents, order + 1, context));
+        if (_damage.IsActive)
+            maxOrder = Math.Max(maxOrder, func(_damage, new Rectangle(portraitExtents.X - 1, extents.Y, 32, 32), order + 2, context));
         maxOrder = Math.Max(maxOrder, func(_health, new Rectangle(
                 extents.X + 5,
                 extents.Y + extents.Height - 7,

@@ -97,7 +97,8 @@ public partial class Battle
 
         Info($"[Combat] {victim.Participant.SheetId} takes {amount} damage (HP {LifePoints(victim)})");
         TraceLog.Emit("combat_damage", ("victim", victim.Participant.SheetId), ("tile", tile), ("damage", amount), ("hp", LifePoints(victim)));
-        Raise(new CombatHitEvent(tile, amount, isDead, false));
+        victim.LastDamage = amount;
+        Raise(new CombatHitEvent(tile, amount, isDead, false, victim.Participant.SheetId));
         Say(Base.SystemText.CombatMsg_XReceivesNDamage, victim: victim, args: amount);
 
         if (!isDead)
@@ -131,7 +132,7 @@ public partial class Battle
             });
         }
 
-        Raise(new CombatHitEvent(patient.Tile, gain, false, true));
+        Raise(new CombatHitEvent(patient.Tile, gain, false, true, patient.Participant.SheetId));
     }
 
     void ChangeSpellPoints(Combatant x, int delta)

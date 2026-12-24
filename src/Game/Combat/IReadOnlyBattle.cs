@@ -23,6 +23,12 @@ public interface IReadOnlyBattle
 
     bool HasTrap(int tileIndex);
 
+    /// <summary>What somebody lost with the last hit of the last round. 0 as soon as the player gives his next order.</summary>
+    int GetLastDamage(ICombatParticipant participant);
+
+    /// <summary>False while the player gives his orders</summary>
+    bool IsRoundInProgress { get; }
+
     /// <summary>Whether there is enough room in front of the party to move forward</summary>
     bool CanAdvance { get; }
 }

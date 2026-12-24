@@ -886,7 +886,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
         }
 
         var sb = new StringBuilder();
-        sb.Append("{\"active\":true,\"combatants\":[");
+        sb.Append($"{{\"active\":true,\"round\":{(battle.IsRoundInProgress ? "true" : "false")},\"combatants\":[");
         bool first = true;
         var mobs = battle.Mobs;
         for (int i = 0; i < mobs.Count; i++)
@@ -899,7 +899,8 @@ public sealed class HarnessHttpServer : Component, IDisposable
             var eff = p.Effective;
             int hp = battle.GetLifePoints(p);
             bool isMonster = p.SheetId.Type == UAlbion.Config.AssetType.MonsterSheet;
-            int tile = liveTile.TryGetValue(p, out var lt) ? lt : p.CombatPosition;
+            int tile = liveTile.TryGetValue(p, out var lt) ? lt : -1; // Dead or fled
+            var order = battle.GetOrder(p);
             sb.Append('{');
             sb.Append($"\"sheet\":{JsonString(p.SheetId.ToString())},");
             sb.Append($"\"name\":{JsonString(eff?.GetName(language))},");
@@ -909,6 +910,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             sb.Append($"\"hpMax\":{eff?.Combat?.LifePoints?.Max ?? 0},");
             sb.Append($"\"sp\":{battle.GetSpellPoints(p)},"); // live SP shadow, not the frozen sheet
             sb.Append($"\"conditions\":{JsonString(battle.GetConditions(p).ToString())},"); // shadow-aware: monster debuffs never reach the sheet
+            sb.Append($"\"order\":{JsonString(order.Action.ToString())},\"target\":{order.Target},");
             sb.Append($"\"alive\":{(hp > 0 ? "true" : "false")}");
             sb.Append('}');
         }
