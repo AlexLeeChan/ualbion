@@ -4,11 +4,14 @@ using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Gui.Dialogs;
+using UAlbion.Game.Input;
+using UAlbion.Game.Scenes;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -348,6 +351,34 @@ public class TradeTests
         player.Close();
         Assert.False(player.IsScreenOpen);
         Assert.Null(player.Trade.ActiveMerchant);
+    }
+
+    /// <summary>Afterwards the conversation goes on, and when it's over the keys move the party again</summary>
+    [GameDataFact]
+    public void TheKeysWorkAfterAConversationWithAMerchantTest()
+    {
+        foreach (var (map, mode) in new[] { (Base.Map.TorontoBegin, InputMode.World2D), (Base.Map.Beloveno, InputMode.World3D) })
+        {
+            var player = new ServicePlayer(map);
+            var input = new InputManager();
+            player.Game.Exchange.Attach(input);
+            void Raise(IEvent e) => player.Game.Exchange.Raise(e, null);
+
+            void VisitAnotherScene()
+            {
+                Raise(new PushSceneEvent(SceneId.Inventory));
+                Raise(new PopSceneEvent());
+            }
+
+            VisitAnotherScene();
+            Assert.Equal(mode, input.InputMode);
+
+            Raise(new StartDialogueEvent(Base.NpcSheet.Christine));
+            Assert.Equal(InputMode.Conversation, input.InputMode);
+            VisitAnotherScene();
+            Assert.Equal(InputMode.Conversation, input.InputMode);
+            Assert.Equal(mode, input.InputModeStack.First()); // The next one, when it is over
+        }
     }
 
     /// <summary>The stock belongs to the game that is saved, in the form of the original</summary>

@@ -20,7 +20,7 @@ public class DungeonScene : Container, IDungeonScene
         AttachChild(new CameraMotion3D(Camera));
     }
 
-    protected override void Subscribed()
+    protected override void Subscribing() // See FlatScene
     {
         var settings = Resolve<ISettings>();
         var mode = V.User.Gameplay.UseMouseLook.Read(settings) ? MouseMode.MouseLook : MouseMode.Normal3D;
