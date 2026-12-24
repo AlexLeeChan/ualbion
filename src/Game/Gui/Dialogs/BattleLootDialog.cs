@@ -19,12 +19,15 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// <summary>
 /// The things that are left behind after a fight. A click on one of them takes it, "take all" as much as the party can
 /// carry. Whatever is still here when the window closes is lost, so it asks first, and vital things have to come along.
+/// If there is no room for them, the character screen is open to throw something else away.
 /// </summary>
 public class BattleLootDialog : ModalDialog
 {
+    const int LinesPerPage = 7; // More don't fit between the experience and the status bar together with the buttons
     readonly List<ItemSlot> _slots;
     readonly AlbionTaskCore<bool> _source = new("BattleLootDialog.Show");
     bool _isAsking;
+    int _page;
 
     public BattleLootDialog(int depth, IReadOnlyList<ItemSlot> items, int gold, int rations)
         : base(DialogPositioning.Center, depth)
@@ -54,8 +57,11 @@ public class BattleLootDialog : ModalDialog
     protected override void Subscribed()
     {
         base.Subscribed();
-        Rebuild();
+        _slots.Sort((x, y) => IsVital(y).CompareTo(IsVital(x))); // Nobody should have to look for what he has to take
+        Rebuild(); // Also after coming back from the things of the party
     }
+
+    bool IsVital(ItemSlot slot) => slot.Item.Type == AssetType.Item && (Assets.LoadItem(slot.Item)?.Flags & ItemFlags.PlotItem) != 0;
 
     void Rebuild()
     {
@@ -69,15 +75,41 @@ public class BattleLootDialog : ModalDialog
 
         if (_slots.Count > 0)
         {
+            int lastPage = (_slots.Count - 1) / LinesPerPage;
+            _page = Math.Clamp(_page, 0, lastPage);
             contents.Add(new GroupingFrame(new VerticalStacker(_slots
-                .Select(x => (IUiElement)new Button(new UiText(new LiteralText(Describe(x)))).OnClick(() => Take([x])))
+                .Skip(_page * LinesPerPage)
+                .Take(LinesPerPage)
+                .Select(x => (IUiElement)new Button(new UiText(new LiteralText(Describe(x)))).OnClick(() => Take([x], true)))
                 .ToList())));
+
+            if (lastPage > 0)
+            {
+                contents.Add(new HorizontalStacker(
+                    new Button("<").OnClick(() => Turn(-1)),
+                    new SimpleText($"{_page + 1} / {lastPage + 1}").Center(),
+                    new Button(">").OnClick(() => Turn(1))));
+            }
+
             contents.Add(new Spacing(0, 3));
         }
 
-        contents.Add(new Button(new UiText(tf.Center().NoWrap().Format(TextId.From(Base.UAlbionString.TakeAll)))).OnClick(() => Take([.. _slots])));
+        contents.Add(new Button(new UiText(tf.Center().NoWrap().Format(TextId.From(Base.UAlbionString.TakeAll)))).OnClick(() => Take([.. _slots], false)));
+
+        // In the original this window is a part of the character screen, so there is a way to make room for something
+        contents.Add(new Button(Base.SystemText.PartyPopup_CharacterScreen).OnClick(() =>
+        {
+            if (!_isAsking)
+                Raise(new InventoryOpenEvent(Resolve<IParty>().Leader.Id));
+        }));
         contents.Add(new Button(Base.SystemText.MsgBox_CloseWindow).OnClick(() => _ = Close()));
         AttachChild(new DialogFrame(new Padding(new VerticalStacker(contents), 3)) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
+    }
+
+    void Turn(int pages)
+    {
+        _page += pages;
+        Rebuild();
     }
 
     string Describe(ItemSlot slot)
@@ -92,7 +124,10 @@ public class BattleLootDialog : ModalDialog
         return slot.Amount > 1 ? $"{name} x{slot.Amount}" : name;
     }
 
-    void Take(IReadOnlyList<ItemSlot> slots)
+    /// <param name="slots">The things to take</param>
+    /// <param name="canBeTooHeavy">In the original nobody asks for the weight here, whoever takes too much can't walk any
+    /// more. That is all right for one thing that the player wants, but not for everything at once.</param>
+    void Take(IReadOnlyList<ItemSlot> slots, bool canBeTooHeavy)
     {
         if (_isAsking)
             return;
@@ -106,7 +141,7 @@ public class BattleLootDialog : ModalDialog
                     break;
 
                 var id = new InventoryId(member.Id);
-                if (manager.TryGiveItems(id, slot, null) > 0)
+                if (manager.TryGiveItems(id, slot, null, canBeTooHeavy) > 0)
                     Raise(new InventoryChangedEvent(id));
             }
         }
@@ -126,9 +161,8 @@ public class BattleLootDialog : ModalDialog
         if (_slots.Count > 0)
         {
             _isAsking = true;
-            bool isVital = _slots.Any(x => x.Item.Type == AssetType.Item && (Assets.LoadItem(x.Item)?.Flags & ItemFlags.PlotItem) != 0);
             bool canLeave = false;
-            if (isVital)
+            if (_slots.Any(IsVital))
                 await RaiseA(new ShowMessageEvent((TextId)Base.SystemText.Combat_YouveLeftAVitalItem));
             else
                 canLeave = await RaiseQueryA(new YesNoPromptEvent(Base.SystemText.Combat_DoYouWantToLeaveTheRestOfTheItems));

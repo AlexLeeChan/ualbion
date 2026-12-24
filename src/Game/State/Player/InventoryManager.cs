@@ -733,7 +733,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     // void RaiseStatusMessage(TextId textId) => Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format(textId)));
 
     public int GetItemCount(InventoryId id, ItemId item) => _getInventory(id).EnumerateAll().Where(x => x.Item == item).Sum(x => (int?)x.Amount) ?? 0;
-    public ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount)
+    public ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount, bool canBeTooHeavy = false)
     {
         ArgumentNullException.ThrowIfNull(donor);
 
@@ -742,7 +742,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
         // Carry-weight cap for party members: don't accept more than fits under
         // MaxWeight (Strength × grams-per-STR; the Effective sheet tracks totals).
-        if (id.Type == InventoryType.Player && donor.Item.Type == AssetType.Item)
+        if (id.Type == InventoryType.Player && donor.Item.Type == AssetType.Item && !canBeTooHeavy)
         {
             var member = TryResolve<IParty>()?.StatusBarOrder
                 ?.FirstOrDefault(x => x.Id.Id == id.Id);
