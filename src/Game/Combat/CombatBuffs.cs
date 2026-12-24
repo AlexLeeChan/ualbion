@@ -100,10 +100,25 @@ public static class CombatBuffs
     public static bool IsFrozen(ICombatParticipant target)
         => Active.TryGetValue(target, out var list) && list.Exists(b => b.Kind == BuffKind.Freeze);
 
-    /// <summary>Decrement all buff durations; called by Battle at the end of each round.</summary>
-    public static void TickRound()
+    public static IReadOnlyList<BuffKind> KindsOf(ICombatParticipant target)
+        => Active.TryGetValue(target, out var list) ? list.ConvertAll(x => x.Kind) : [];
+
+    /// <summary>Whoever leaves the battle loses his effects.</summary>
+    public static void Remove(ICombatParticipant target) => Active.Remove(target);
+
+    /// <summary>Decrement all buff durations; called by Battle at the end of each round. Returns those that are over.</summary>
+    public static IReadOnlyList<(ICombatParticipant Target, BuffKind Kind)> TickRound()
     {
-        foreach (var list in Active.Values)
-            list.RemoveAll(b => --b.RoundsLeft <= 0);
+        var over = new List<(ICombatParticipant, BuffKind)>();
+        foreach (var (target, list) in Active)
+        {
+            foreach (var buff in list)
+                if (--buff.RoundsLeft <= 0)
+                    over.Add((target, buff.Kind));
+
+            list.RemoveAll(x => x.RoundsLeft <= 0);
+        }
+
+        return over;
     }
 }

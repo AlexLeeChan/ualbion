@@ -164,9 +164,9 @@ public sealed class WithdrawEffect : ISpellEffect
 
     public SpellCastOutcome Apply(SpellCastContext context)
     {
-        if (context?.RaiseEvent == null)
+        if (context?.Withdraw == null)
             return SpellCastOutcome.Failed;
-        context.RaiseEvent(new EndCombatEvent(CombatResult.Retreat));
+        context.Withdraw();
         return SpellCastOutcome.Hit;
     }
 }
@@ -184,12 +184,14 @@ public sealed class TrapSpellEffect : ISpellEffect
     public SpellId SpellId { get; }
     readonly int _k;
     readonly bool _wholeRow;
+    readonly bool _stays;
 
-    public TrapSpellEffect(SpellId spellId, int k, bool wholeRow = false)
+    public TrapSpellEffect(SpellId spellId, int k, bool wholeRow = false, bool stays = false)
     {
         SpellId = spellId;
         _k = k;
         _wholeRow = wholeRow;
+        _stays = stays;
     }
 
     public SpellCastOutcome Apply(SpellCastContext context)
@@ -197,16 +199,16 @@ public sealed class TrapSpellEffect : ISpellEffect
         if (context?.PlaceTrap == null || context.CombatTargetPosition < 0)
             return SpellCastOutcome.Failed;
 
-        int damage = Math.Max(1, context.MasteryMultiplier * _k / 100);
+        var trap = new CombatTrap(context.MasteryMultiplier, _k, _stays);
         if (_wholeRow)
         {
             int rowStart = context.CombatTargetPosition - context.CombatTargetPosition % GridColumns;
             for (int i = 0; i < GridColumns; i++)
-                context.PlaceTrap(rowStart + i, damage);
+                context.PlaceTrap(rowStart + i, trap);
         }
         else
         {
-            context.PlaceTrap(context.CombatTargetPosition, damage);
+            context.PlaceTrap(context.CombatTargetPosition, trap);
         }
 
         return SpellCastOutcome.Hit;

@@ -1,130 +1,276 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using UAlbion.Api.Eventing;
-using UAlbion.Api.Visual;
 using UAlbion.Config;
-using UAlbion.Core.Visual;
-using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
-using UAlbion.Formats.MapEvents;
-using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Combat;
-using UAlbion.Game.Gui.Dialogs;
-using UAlbion.Game.State;
 
 namespace UAlbion.Game.Combat;
 
-// The orders of the player for the next round
+// The orders of the player. They stay until they are carried out for good or make no sense any more.
 public partial class Battle
 {
-    // "Advance party": queue a one-row-forward Move for every live party member whose forward
-    // tile is currently free. Routed through OnQueueAction so the claim mask applies (two
-    // members can never book the same destination). Front-most members are processed first.
-    void AdvanceParty()
+    bool _hasAdvanced;
+    (Combatant Actor, CombatAction Action, SpellId Spell, ItemId Item, uint Allowed)? _pick;
+
+    Combatant FindMember(SheetId id) => Present.FirstOrDefault(x => x.IsParty && x.Participant.SheetId == id);
+
+    ItemData FindWorn(Combatant x, ItemType type) => CombatEquipment.FindWorn(x.Sheet?.Inventory, type, Assets.LoadItem);
+
+    /// <summary>The squares with somebody of the other side</summary>
+    uint EnemiesOf(Combatant x) => Present.Where(y => y.IsParty != x.IsParty).Aggregate(0u, (squares, y) => squares | CombatGrid.Bit(y.Tile));
+
+    /// <summary>The squares where somebody can go, no matter whether others want to go there as well</summary>
+    uint ReachOf(Combatant x)
     {
-        foreach (var p in LiveParticipants(forParty: true).OrderBy(TileOf).ToList())
-        {
-            int tile = TileOf(p);
-            if (tile < 0) continue;
-            int target = tile - SavedGame.CombatColumns; // one row toward the enemy
-            if (target < 0) continue;
-            // Don't advance a member whose forward tile leaves the party rows — it would be
-            // rejected at execution with a spurious "move blocked" message. Front-liners stay.
-            if (target / SavedGame.CombatColumns < SavedGame.CombatRowsForMobs) continue;
-            if (_tiles[target] != null && LifePoints(_tiles[target]) > 0) continue;
-            // Direct call, not Raise — the exchange skips a sender's own subscriptions.
-            OnQueueAction(new QueueCombatActionEvent(p.SheetId, CombatAction.Move, target));
-        }
+        uint area = x.IsParty ? CombatGrid.PartyArea : CombatGrid.MonsterArea;
+        uint taken = Present.Aggregate(0u, (squares, y) => squares | CombatGrid.Bit(y.Tile));
+        return CombatGrid.Around(x.Tile, StepsPerRound(x)) & area & ~taken;
     }
 
-    void OnQueueAction(QueueCombatActionEvent e)
-    {
-        // Move claim mask (RE 5A, player Move UI 0x56c1a): the original's picker excludes
-        // tiles already claimed by queued same-team moves (candidates &= ~fcn.0004db61),
-        // so two members can never book the same destination. Refuse the pick with the
-        // "no valid move" sound 442 and leave the member's previous order intact.
-        if (e.Action == CombatAction.Move && e.TargetTile >= 0)
-        {
-            foreach (var kvp in _pendingActions)
-            {
-                if (kvp.Key == e.Actor || kvp.Value.Action != CombatAction.Move)
-                    continue;
-                if (kvp.Value.TargetTile == e.TargetTile)
-                {
-                    Info($"[Combat] {e.Actor} move to {e.TargetTile} refused (already claimed by {kvp.Key})");
-                    // SYSTEXTS 442 "nowhere to move" — a message, not a sample (docs/re/RE_COMBATAUDIO.md:
-                    // the original's 0x56cb2 refusal is a direct ShowSystemMessage).
-                    ShowCombatMessage(Base.SystemText.CombatMsg_NowhereToMove);
-                    return;
-                }
-            }
-        }
-
-        _pendingActions[e.Actor] = e;
-        RefreshTargetHighlights();
-    }
-
-    // Show, on the combat grid, which tile each queued action will hit — so the player can see
-    // who they've ordered an attack/spell against before committing the round (#9). Recomputes
-    // the full set each time so changing one member's order keeps the display consistent.
-    void RefreshTargetHighlights()
-    {
-        Raise(new CombatTargetHighlightEvent(-1)); // clear all
-        foreach (var kvp in _pendingActions)
-        {
-            var actor = _mobs.FirstOrDefault(m => m?.SheetId == kvp.Key);
-            if (actor == null) continue;
-            int tile = DisplayTargetTile(actor, kvp.Value);
-            if (tile >= 0)
-                Raise(new CombatTargetHighlightEvent(tile));
-        }
-    }
-
-    // The tile a queued action will affect, for the planning-phase target marker. Mirrors the
-    // execution-time target selection (ResolveAttackAction): explicit tile wins; melee otherwise
-    // auto-targets the adjacent enemy; ranged the first live enemy. None/Retreat have no target.
-    int DisplayTargetTile(ICombatParticipant actor, QueueCombatActionEvent action)
-    {
-        switch (action.Action)
-        {
-            case CombatAction.None:
-            case CombatAction.Retreat:
-                return -1;
-
-            case CombatAction.Move:
-                return action.TargetTile; // the destination tile
-
-            case CombatAction.Melee:
-            {
-                if (action.TargetTile >= 0 && action.TargetTile < _tiles.Length
-                    && _tiles[action.TargetTile] != null && LifePoints(_tiles[action.TargetTile]) > 0)
-                    return action.TargetTile;
-                var auto = RangedUsable(actor) ? LiveParticipants(forParty: false).FirstOrDefault() : AdjacentEnemy(actor);
-                return TileOf(auto);
-            }
-
-            default: // CastSpell / UseItem etc. — use the chosen target tile if any
-                return action.TargetTile;
-        }
-    }
-
-    static readonly QueueCombatActionEvent DefaultAction = new(default, CombatAction.Melee, -1);
+    /// <summary>The squares that others of the same side are going to</summary>
+    uint DestinationsOfFriends(Combatant x) => Present
+        .Where(y => y != x && y.IsParty == x.IsParty && y.Order.Action == CombatAction.Move)
+        .Aggregate(0u, (squares, y) => squares | CombatGrid.Bit(y.Order.Target));
 
     /// <summary>
-    /// Look up the action queued for this combatant, or the default (Melee, no explicit
-    /// target). Clears the entry so each queued choice applies exactly once — matches
-    /// Albion's per-round action selection.
+    /// Which squares can be chosen for an order. If there aren't any, the text says why.
     /// </summary>
-    QueueCombatActionEvent ConsumePendingAction(ICombatParticipant p)
+    (CombatAction Action, uint Allowed, uint Refused, Base.SystemText Text) FindTargets(Combatant actor, CombatAction action, SpellId spellId)
     {
-        if (p?.SheetId == null) return DefaultAction;
-        if (_pendingActions.TryGetValue(p.SheetId, out var choice))
+        switch (action)
         {
-            _pendingActions.Remove(p.SheetId);
-            return choice;
+            case CombatAction.Melee:
+            case CombatAction.Ranged:
+            {
+                // Whoever carries a long-range weapon shoots, even if somebody stands right in front of him
+                uint enemies = EnemiesOf(actor);
+                if (FindWorn(actor, ItemType.LongRangeWeapon) is { } weapon)
+                {
+                    if (!CombatEquipment.IsLoaded(actor.Sheet.Inventory, weapon, Assets.LoadItem))
+                        return (CombatAction.Ranged, 0, 0, Base.SystemText.CombatMsg_LongRangeWeaponHasNoAmmo);
+                    return (CombatAction.Ranged, enemies, 0, enemies == 0 ? Base.SystemText.CombatMsg_NoTargetsForAttack : Base.SystemText.CombatMsg_AttackWhom);
+                }
+
+                uint near = enemies & CombatGrid.Around(actor.Tile);
+                return (CombatAction.Melee, near, 0, near == 0 ? Base.SystemText.CombatMsg_NoTargetsInRange : Base.SystemText.CombatMsg_AttackWhom);
+            }
+
+            case CombatAction.Move:
+            {
+                uint reach = ReachOf(actor);
+                uint refused = DestinationsOfFriends(actor) & reach;
+                uint free = reach & ~refused;
+                return (action, free, refused, free == 0 ? Base.SystemText.CombatMsg_NowhereToMove : Base.SystemText.CombatMsg_MoveWhere);
+            }
+
+            case CombatAction.CastSpell:
+            case CombatAction.UseItem:
+            {
+                uint friends = Present.Where(x => x.IsParty == actor.IsParty).Aggregate(0u, (squares, x) => squares | CombatGrid.Bit(x.Tile));
+                return (Assets.LoadSpell(spellId)?.Targets ?? 0) switch
+                {
+                    SpellTargets.Party => (action, friends, 0, Base.SystemText.Magic_CastSpellOnWhichMember),
+                    SpellTargets.OneMonster => (action, EnemiesOf(actor), 0, Base.SystemText.Magic_CastSpellOnWhichMonster),
+                    SpellTargets.RowOfMonsters => (action, CombatGrid.MonsterArea, 0, Base.SystemText.Magic_CastSpellOnWhichRowOfMonsters),
+                    SpellTargets.MapTile => (action, CombatGrid.MonsterArea, 0, Base.SystemText.Magic_CastSpellOnWhatTacticalSquare),
+                    _ => (action, 0, 0, 0) // Nothing to choose
+                };
+            }
+
+            default: return (action, 0, 0, 0);
         }
-        return DefaultAction;
     }
+
+    /// <summary>Why somebody can't do this now, or nothing if he can</summary>
+    static Base.SystemText? FindObstacle(Combatant x, CombatAction action)
+    {
+        bool isForbidden = (Conditions(x) & CombatConditions.Forbidding(action)) != 0;
+        return action switch
+        {
+            CombatAction.Melee or CombatAction.Ranged when isForbidden => Base.SystemText.Combat_CannotAttack,
+            CombatAction.Melee or CombatAction.Ranged when BaseDamage(x) <= 0 => Base.SystemText.Combat_CannotCauseDamage,
+            CombatAction.Move when isForbidden => Base.SystemText.Combat_UnableToMove,
+            CombatAction.Retreat when isForbidden || CombatGrid.Row(x.Tile) != CombatGrid.LastRow => Base.SystemText.Combat_CannotGetAway,
+            CombatAction.CastSpell or CombatAction.UseItem when isForbidden => Base.SystemText.SpellSelect_CannotBeCastHereAndNow,
+            _ => null
+        };
+    }
+
+    public Base.SystemText? GetObstacle(State.ICombatParticipant participant, CombatAction action)
+        => Find(participant) is { IsGone: false } x ? FindObstacle(x, action) : null;
+
+    static bool NeedsTarget(CombatAction action, Base.SystemText text)
+        => action is CombatAction.Move or CombatAction.Melee or CombatAction.Ranged || text != 0;
+
+    void OnBeginPick(BeginCombatTargetPickEvent e)
+    {
+        EndPick();
+        if (_roundInProgress || FindMember(e.Actor) is not { IsOutOfControl: false } actor)
+            return;
+
+        if (FindObstacle(actor, e.Action) is { } obstacle)
+        {
+            Say(obstacle);
+            return;
+        }
+
+        var (action, allowed, refused, text) = FindTargets(actor, e.Action, e.Spell);
+        if (!NeedsTarget(action, text))
+        {
+            actor.Order = new CombatOrder(action, actor.Tile, e.Spell, e.Item);
+            return;
+        }
+
+        Say(text);
+        if (allowed == 0)
+            return;
+
+        _pick = (actor, action, e.Spell, e.Item, allowed);
+        Raise(new CombatSquaresEvent(allowed, refused));
+    }
+
+    void OnTilePicked(int tile)
+    {
+        if (_pick is not { } pick || !CombatGrid.Contains(pick.Allowed, tile))
+            return;
+
+        pick.Actor.Order = new CombatOrder(pick.Action, tile, pick.Spell, pick.Item);
+        EndPick();
+        Info($"[Combat] {pick.Actor}");
+    }
+
+    void EndPick()
+    {
+        if (_pick == null)
+            return;
+
+        _pick = null;
+        Raise(new CombatSquaresEvent(0, 0));
+        Raise(new Events.DescriptionTextEvent(null));
+    }
+
+    /// <summary>An order given in one go, by a script or a test. It has to obey the same rules.</summary>
+    void OnQueueAction(QueueCombatActionEvent e)
+    {
+        if (_roundInProgress || FindMember(e.Actor) is not { IsOutOfControl: false } actor)
+            return;
+
+        if (FindObstacle(actor, e.Action) is { } obstacle)
+        {
+            Info($"[Combat] {e} refused");
+            Say(obstacle);
+            return;
+        }
+
+        if (e.Action is CombatAction.None or CombatAction.Retreat)
+        {
+            actor.Order = e.Action == CombatAction.None ? CombatOrder.None : new CombatOrder(e.Action, actor.Tile);
+            return;
+        }
+
+        var spell = e.Spell.IsNone && !e.Item.IsNone ? Assets.LoadItem(e.Item)?.Spell ?? default : e.Spell;
+        var (action, allowed, _, text) = FindTargets(actor, e.Action, spell);
+        int target = e.TargetTile;
+        if (!NeedsTarget(action, text))
+            target = actor.Tile;
+        else if (target < 0) // No wish: the first one possible
+            target = CombatGrid.Pick(allowed, FirstOne.Instance);
+
+        if (NeedsTarget(action, text) && !CombatGrid.Contains(allowed, target))
+        {
+            Info($"[Combat] {e} refused");
+            Say(allowed == 0 ? text : Base.SystemText.CombatMsg_NowhereToMove);
+            return;
+        }
+
+        actor.Order = new CombatOrder(action, target, spell, e.Item);
+    }
+
+    sealed class FirstOne : IRandom
+    {
+        public static FirstOne Instance { get; } = new();
+        public int Generate(int max) => 0;
+    }
+
+    /// <summary>After each round: which orders still make sense?</summary>
+    void CheckOrders()
+    {
+        foreach (var member in Present.Where(x => x.IsParty && !IsStillPossible(x)).ToList())
+            member.Order = CombatOrder.None;
+    }
+
+    bool IsStillPossible(Combatant x)
+    {
+        var order = x.Order;
+        if (order.Action is not (CombatAction.None or CombatAction.Move or CombatAction.Retreat)
+            && (Conditions(x) & CombatConditions.Forbidding(order.Action)) != 0)
+        {
+            return false;
+        }
+
+        switch (order.Action)
+        {
+            case CombatAction.Move:
+                return _tiles[order.Target] == null;
+
+            case CombatAction.Melee:
+            case CombatAction.Ranged:
+                return CombatGrid.Contains(EnemiesOf(x), order.Target)
+                       && BaseDamage(x) > 0
+                       && FindWorn(x, ItemType.LongRangeWeapon) != null == (order.Action == CombatAction.Ranged);
+
+            case CombatAction.CastSpell:
+                return Assets.LoadSpell(order.Spell) is { } spell
+                       && spell.Cost <= SpellPoints(x)
+                       && HasSpellTarget(x, spell, order.Target);
+
+            case CombatAction.UseItem:
+                return x.Sheet.Inventory.EnumerateAll().Any(y => y.Item == order.Item && y.Charges > 0)
+                       && Assets.LoadSpell(order.Spell) is { } magic
+                       && HasSpellTarget(x, magic, order.Target)
+                       && (!OriginalFaults || order.Spell == _lastSpellOfTheRound); // Any other item forgets its order
+
+            default: return true;
+        }
+    }
+
+    bool HasSpellTarget(Combatant caster, SpellData spell, int tile)
+        => spell.Targets is 0 or SpellTargets.MapTile || FindSpellTargets(caster, spell, tile).Count > 0;
+
+    /// <summary>
+    /// The party moves towards the enemy, i.e. everything else comes one row closer. This happens at once, but not
+    /// more than once per round and only when there is enough room.
+    /// </summary>
+    async AlbionTask AdvanceParty()
+    {
+        if (_roundInProgress || _combatEnded)
+            return;
+
+        if (_hasAdvanced)
+        {
+            Say(Base.SystemText.Combat_PartyHasAlreadyAdvanced);
+            return;
+        }
+
+        if (!CanAdvance)
+            return;
+
+        EndPick();
+        _hasAdvanced = true;
+        _roundInProgress = true;
+        Raise(new Gui.Combat.CombatDialog.ShowCombatDialogEvent(false));
+        foreach (var monster in Monsters.OrderByDescending(x => x.Tile).ToList())
+            PutOn(monster, [monster.Tile + CombatGrid.Columns]);
+
+        for (int tile = CombatGrid.Size - 1; tile >= CombatGrid.Columns; tile--)
+            (_traps[tile], _traps[tile - CombatGrid.Columns]) = (_traps[tile - CombatGrid.Columns], null);
+
+        await Settle();
+        _roundInProgress = false;
+        Raise(new Gui.Combat.CombatDialog.ShowCombatDialogEvent(true));
+    }
+
+    public bool CanAdvance => Monsters.All(x => CombatGrid.Row(x.Tile) < 2);
 }

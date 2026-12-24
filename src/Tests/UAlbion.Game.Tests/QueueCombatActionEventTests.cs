@@ -1,3 +1,4 @@
+using System.Linq;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Combat;
 using Xunit;
@@ -22,32 +23,14 @@ public class QueueCombatActionEventTests
         Assert.Equal(-1, evt.TargetTile);
     }
 
-    [Theory]
-    [InlineData(CombatAction.None)]
-    [InlineData(CombatAction.Melee)]
-    [InlineData(CombatAction.CastSchool5)]
-    [InlineData(CombatAction.CastSchool6)]
-    [InlineData(CombatAction.Retreat)]
-    [InlineData(CombatAction.Summon)]
-    [InlineData(CombatAction.UseItem)]
-    [InlineData(CombatAction.TargetedTile)]
-    public void All_CombatAction_Values_Accepted(CombatAction action)
-    {
-        var evt = new QueueCombatActionEvent(new SheetId(UAlbion.Config.AssetType.PartySheet, 7), action, -1);
-        Assert.Equal(action, evt.Action);
-    }
-
     [Fact]
-    public void CombatAction_Values_Match_Original_Engine_Action_Kinds()
+    public void CombatAction_Values_Match_The_Pictures()
     {
-        // Per docs/re/RE_COMBAT.md / MAIN.EXE: action_kind at combatant +0x4E uses these values.
-        Assert.Equal(0, (ushort)CombatAction.None);
-        Assert.Equal(1, (ushort)CombatAction.Melee);
-        Assert.Equal(2, (ushort)CombatAction.CastSchool5);
-        Assert.Equal(3, (ushort)CombatAction.CastSchool6);
-        Assert.Equal(4, (ushort)CombatAction.Retreat);
-        Assert.Equal(5, (ushort)CombatAction.Summon);
-        Assert.Equal(6, (ushort)CombatAction.UseItem);
-        Assert.Equal(7, (ushort)CombatAction.TargetedTile);
+        // The small pictures on the tactical map are in this order
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6], new[]
+        {
+            CombatAction.None, CombatAction.Move, CombatAction.Melee, CombatAction.Ranged,
+            CombatAction.Retreat, CombatAction.CastSpell, CombatAction.UseItem
+        }.Select(x => (int)x));
     }
 }

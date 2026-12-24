@@ -5,7 +5,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Formats.Assets.Inv;
-using UAlbion.Formats.Assets.Save;
+
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Combat;
@@ -23,14 +23,19 @@ public class LogicalCombatTile : UiElement
 
     readonly int _tileIndex;
     readonly IReadOnlyBattle _battle;
+    readonly VisualCombatTile _visual;
+    bool _isPicking; // The player has to choose a square for an order
 
     public LogicalCombatTile(int tileIndex, IReadOnlyBattle battle)
     {
+        On<CombatSquaresEvent>(e => _isPicking = (e.Allowed | e.Refused) != 0);
+
         _tileIndex = tileIndex;
         _battle = battle ?? throw new ArgumentNullException(nameof(battle));
 
-        AttachChild(new VisualCombatTile(tileIndex, battle))
-            .OnClick(() => Raise(new CombatTilePickedEvent(_tileIndex))) // Completes any pending Move/Cast/UseItem target pick
+        _visual = AttachChild(new VisualCombatTile(tileIndex, battle))
+            .OnClick(() => Raise(new CombatTilePickedEvent(_tileIndex))) // Completes any pending target pick
+            .OnDoubleClick(OnDoubleClick)
             .OnRightClick(OnRightClick)
             .OnHover(Hover)
             .OnBlur(Blur);
@@ -40,13 +45,50 @@ public class LogicalCombatTile : UiElement
 
     void Blur()
     {
-        // Raise(new SetCursorEvent(hand.Item.IsNone ? Base.CoreGfx.Cursor : Base.CoreGfx.CursorSmall));
-        // Raise(new HoverTextEvent(null));
+        Raise(new HoverTextEvent(null));
+        Raise(new CombatTargetHighlightEvent(0));
     }
 
+    /// <summary>Who is it, how is he, and what is he going to do?</summary>
     void Hover()
     {
-        // _visual.Hoverable = true;
+        var occupant = _battle.GetTile(_tileIndex);
+        if (occupant?.Effective == null)
+            return;
+
+        var name = occupant.Effective.GetName(ReadVar(V.User.Gameplay.Language));
+        bool isMember = occupant.SheetId.Type == AssetType.PartySheet;
+        if (!isMember && !CombatBuffs.ViewOfLife)
+        {
+            Raise(new HoverTextEvent(new LiteralText(name)));
+            return;
+        }
+
+        var order = _battle.GetOrder(occupant);
+        var text = $"{name} ({_battle.GetLifePoints(occupant)} / {occupant.Effective.Combat.LifePoints.Max})";
+        if (isMember && order.Action == CombatAction.CastSpell && Assets.LoadSpell(order.Spell) is { } spell)
+            text += $" : {Assets.LoadStringSafe(spell.Name)}";
+
+        Raise(new HoverTextEvent(new LiteralText(text)));
+        if (isMember && !_isPicking && order.Action is not (CombatAction.None or CombatAction.Retreat) && order.Target != _tileIndex)
+            Raise(new CombatTargetHighlightEvent(GetTargetSquares(order)));
+    }
+
+    uint GetTargetSquares(CombatOrder order)
+    {
+        var targets = order.Action is CombatAction.CastSpell or CombatAction.UseItem ? Assets.LoadSpell(order.Spell)?.Targets ?? 0 : 0;
+        if ((targets & Formats.Assets.SpellTargets.AllMonsters) != 0)
+            return CombatGrid.MonsterArea;
+        if ((targets & Formats.Assets.SpellTargets.RowOfMonsters) != 0)
+            return CombatGrid.RowOf(order.Target);
+        return CombatGrid.Bit(order.Target);
+    }
+
+    void OnDoubleClick()
+    {
+        var occupant = _battle.GetTile(_tileIndex);
+        if (!_isPicking && occupant?.SheetId.Type == AssetType.PartySheet)
+            Raise(new Events.Inventory.InventoryOpenEvent(new PartyMemberId(AssetType.PartyMember, occupant.SheetId.Id)));
     }
 
     bool IsMagicItem(IReadOnlyItemSlot slot)
@@ -58,11 +100,17 @@ public class LogicalCombatTile : UiElement
         if (item == null)
             return false;
 
-        return !item.Spell.IsNone;
+        return !item.Spell.IsNone && slot.Charges > 0;
     }
 
     void OnRightClick()
     {
+        if (_isPicking)
+        {
+            Raise(new CancelCombatPickEvent());
+            return;
+        }
+
         var contents = _battle.GetTile(_tileIndex);
         var sheet = contents?.Effective;
 
@@ -92,60 +140,44 @@ public class LogicalCombatTile : UiElement
 
         var options = new List<ContextMenuOption>();
 
+        // What isn't possible now is shown in another colour, and explains why
+        void Order(Base.SystemText text, CombatAction action, IEvent whenPossible)
+        {
+            var obstacle = _battle.GetObstacle(contents, action);
+            options.Add(obstacle == null
+                ? new ContextMenuOption(S(text), whenPossible, ContextMenuGroup.Actions)
+                : new ContextMenuOption(S(text, true), new DescriptionTextEvent(tf.Format(obstacle.Value)), ContextMenuGroup.Actions, true));
+        }
+
         if (sheet?.Type == CharacterType.Party)
         {
             var actor = contents.SheetId;
+            var conditions = _battle.GetConditions(contents);
 
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.Combat_DoNothing),
-                new QueueCombatActionEvent(actor, CombatAction.None, -1),
-                ContextMenuGroup.Actions));
-
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.Combat_Attack, sheet.DisplayDamage <= 0),
-                new QueueCombatActionEvent(actor, CombatAction.Melee, -1),
-                ContextMenuGroup.Actions));
-
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.Combat_Move),
-                new BeginCombatTargetPickEvent(actor, CombatAction.Move), // Next left-click on a tile completes the move
-                ContextMenuGroup.Actions));
-
-            if (sheet.Magic.KnownSpells.Count > 0)
+            // Nobody listens to orders in panic
+            if ((conditions & CombatConditions.OutOfControl) == 0)
             {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.Combat_UseMagic),
-                    new ShowCombatSpellMenuEvent(actor), // Spell list menu → target tile pick
-                    ContextMenuGroup.Actions));
+                Order(Base.SystemText.Combat_DoNothing, CombatAction.None, new QueueCombatActionEvent(actor, CombatAction.None, -1));
+                Order(Base.SystemText.Combat_Attack, CombatAction.Melee, new BeginCombatTargetPickEvent(actor, CombatAction.Melee));
+                Order(Base.SystemText.Combat_Move, CombatAction.Move, new BeginCombatTargetPickEvent(actor, CombatAction.Move));
+
+                if (sheet.Magic.SpellClasses != 0 && (conditions & CombatConditions.NoMagic) == 0)
+                {
+                    options.Add(sheet.Magic.KnownSpells.Count > 0
+                        ? new ContextMenuOption(S(Base.SystemText.Combat_UseMagic), new ShowCombatSpellMenuEvent(actor), ContextMenuGroup.Actions)
+                        : new ContextMenuOption(S(Base.SystemText.Combat_UseMagic, true), new DescriptionTextEvent(tf.Format(Base.SystemText.PartyPopup_DoesNotKnowAnySpellsYet)), ContextMenuGroup.Actions, true));
+                }
+
+                if (sheet.Inventory.EnumerateAll().Any(IsMagicItem))
+                    Order(Base.SystemText.Combat_UseMagicItem, CombatAction.UseItem, new ShowCombatItemMenuEvent(actor));
+
+                if (CombatGrid.Row(_tileIndex) == CombatGrid.LastRow)
+                    Order(Base.SystemText.Combat_Flee, CombatAction.Retreat, new QueueCombatActionEvent(actor, CombatAction.Retreat, -1));
             }
 
-            if (sheet.Inventory.EnumerateAll().Any(IsMagicItem))
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.Combat_UseMagicItem),
-                    new ShowCombatItemMenuEvent(actor), // Item list menu → target tile pick
-                    ContextMenuGroup.Actions));
-            }
-
-            // Flee is the back-row Retreat action (party occupies the bottom row in the
-            // combat grid → row index CombatRows-1). The original engine's gate is at
-            // fcn.0004f5d3: only members in row 0/CombatRows-1 can flee.
-            int row = _tileIndex / SavedGame.CombatColumns;
-            bool canFlee = row == SavedGame.CombatRows - 1
-                        || row == 0;
-            if (canFlee)
-            {
-                options.Add(new ContextMenuOption(
-                    S(Base.SystemText.Combat_Flee),
-                    new QueueCombatActionEvent(actor, CombatAction.Retreat, -1),
-                    ContextMenuGroup.Actions));
-            }
+            if (_battle.CanAdvance)
+                options.Add(new ContextMenuOption(S(Base.SystemText.Combat_AdvanceParty), new CombatAdvancePartyEvent(), ContextMenuGroup.Actions2));
         }
-
-        options.Add(new ContextMenuOption(
-            S(Base.SystemText.Combat_AdvanceParty),
-            new CombatAdvancePartyEvent(), // queue a one-row-forward Move for the whole party
-            ContextMenuGroup.Actions2));
 
         options.Add(new ContextMenuOption(
             S(Base.SystemText.Combat_Observe),
@@ -157,10 +189,6 @@ public class LogicalCombatTile : UiElement
             new PushSceneEvent(SceneId.MainMenu),
             ContextMenuGroup.System));
 
-        options.Add(new ContextMenuOption(
-            S(Base.SystemText.Combat_EndCombat),
-            new EndCombatEvent(CombatResult.Victory),
-            ContextMenuGroup.System));
 
         var uiPosition = window.PixelToUi(cursorManager.Position);
         Raise(new ContextMenuEvent(uiPosition, heading, options));

@@ -1,130 +1,148 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using UAlbion.Api.Eventing;
-using UAlbion.Api.Visual;
-using UAlbion.Config;
-using UAlbion.Core.Visual;
-using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Combat;
+using UAlbion.Game.Gui;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.State;
+using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Combat;
 
 // Messages, loot and experience
 public partial class Battle
 {
+    /// <summary>One notch of the option "combat text delay"</summary>
+    const float SecondsPerNotch = 0.05f;
+
+    readonly Queue<IText> _messages = [];
+    float _messageUntil;
+
     /// <summary>
-    /// Show a combat system message in the status/description area. The original engine's
-    /// ShowSystemMessage (fcn.0002f85d) prints SYSTEXTS entries during combat — 443/444/445
-    /// for movement, 762..773 for per-condition turn messages (fcn.000363c2 emits
-    /// 762 + conditionIndex). "{NAME}" texts take the combatant's display name.
+    /// Have something to say. While the player is giving orders it is said at once. During a round it has to wait until
+    /// the last message has been there for long enough to be read, see <see cref="Talk"/>.
     /// </summary>
-    void ShowCombatMessage(Base.SystemText text, ICombatParticipant subject = null)
+    void Say(
+        Base.SystemText text,
+        Combatant actor = null,
+        Combatant victim = null,
+        ItemData weapon = null,
+        Combatant subject = null,
+        params object[] args)
     {
-        var tf = TryResolve<Text.ITextFormatter>();
-        if (tf == null)
+        if (TryResolve<ITextFormatter>() is not { } tf)
             return;
-        // The SYSTEXT's {NAME} resolves the formatter's *active context entity*, not a string
-        // arg — so seed it with this combatant. Passing the name as a plain argument (the old
-        // code) left {NAME} unresolved → literal "NAME" on screen. Belt-and-braces: set the
-        // GameState Combatant context (covers a SYSTEXT that re-issues a {COMBATANT} token, which
-        // would otherwise re-read the global and clobber the implicit seed) AND prepend an
-        // implicit Combatant token (covers a bare {NAME} with no context token in the SYSTEXT).
-        var sheet = subject?.Effective;
-        if (subject != null)
-            Raise(new SetContextEvent(UAlbion.Game.Text.ContextType.Combatant, (AssetId)subject.SheetId));
-        var source = sheet == null
-            ? tf.Format(text)
-            : tf.Format(text, new System.Collections.Generic.List<(Text.Token, object)> { (Text.Token.Combatant, sheet) });
-        Raise(new DescriptionTextEvent(source));
+
+        var people = new List<(Token, object)>();
+        void Mention(Token token, object value) { if (value != null) people.Add((token, value)); }
+        Mention(Token.Victim, victim?.Sheet);
+        Mention(Token.Weapon, weapon);
+        Mention(Token.Subject, subject?.Sheet);
+        Mention(Token.Combatant, actor?.Sheet);
+
+        var message = tf.Format((TextId)text, people, args);
+        TraceLog.Emit("combat_text", ("id", (int)text), ("actor", actor?.Participant.SheetId), ("victim", victim?.Participant.SheetId ?? subject?.Participant.SheetId));
+        if (_roundInProgress)
+            _messages.Enqueue(message);
+        else
+            Raise(new DescriptionTextEvent(message));
     }
 
-    /// <summary>
-    /// The condition message for a combatant whose turn is affected, in the original's
-    /// priority order (SYSTEXTS 762..773). Null when no relevant condition is present.
-    /// </summary>
-    static Base.SystemText? ConditionMessage(UAlbion.Formats.Assets.Sheets.PlayerConditions conds)
+    /// <summary>Show everything there is to say. This is what gives a round its pace.</summary>
+    async AlbionTask Talk()
     {
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.Unconscious) != 0) return Base.SystemText.Condition_XIsUnconscious;
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.Paralysed) != 0)   return Base.SystemText.Condition_XIsUnableToMove;
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.Asleep) != 0)      return Base.SystemText.Condition_XIsAsleep;
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.Panicking) != 0)   return Base.SystemText.Condition_XIsPanicking;
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.Insane) != 0)      return Base.SystemText.Condition_XHasGoneInsane;
-        return null;
+        while (_messages.TryDequeue(out var message))
+        {
+            if (_time < _messageUntil)
+                await Pause(_messageUntil - _time);
+
+            Raise(new DescriptionTextEvent(message));
+            _messageUntil = _time + ReadVar(V.User.Gameplay.CombatDelay) * SecondsPerNotch;
+        }
     }
 
-    /// <summary>
-    /// Monsters leave the grid when killed (the original plays a death animation then
-    /// clears the cell). Party members stay — unconscious bodies remain visible.
-    /// </summary>
-    // Post-combat loot, RE'd from MAIN.EXE fcn.0004e124 (monster-death dump): a killed
-    // monster's equipped items + backpack + gold (sheet+0x18) + rations (sheet+0x1A) go
-    // into the loot list; broken party gear is added here too (fcn.000665ce moves it to
-    // the same list). Presented at victory in the battle-loot window.
-    readonly Dictionary<ItemId, int> _loot = [];
+    /// <summary>A window that the player has to close</summary>
+    async AlbionTask ShowWindow(Base.SystemText text, params object[] args)
+    {
+        if (TryResolve<ITextFormatter>() is not { } tf || TryResolve<IDialogManager>() is not { } dialogs)
+            return;
+
+        var message = tf.Format((TextId)text, args);
+        await dialogs.AddDialog(depth => new TextDialog(message, default, depth)).Task;
+    }
+
+    // ------------------------------------------------------------------ what is left of the enemy
+
+    readonly List<ItemSlot> _loot = [];
     int _lootGold;
     int _lootRations;
+    int _experience;
 
-    void AddLoot(ItemId item, int amount)
+    bool HasSpoils => _experience > 0 || _loot.Count > 0 || _lootGold > 0 || _lootRations > 0;
+
+    void LeaveBehind(ItemSlot slot)
     {
-        if (item.IsNone || amount <= 0)
+        if (slot.Item.Type != Config.AssetType.Item)
             return;
-        _loot.TryGetValue(item, out int existing);
-        _loot[item] = existing + amount;
+
+        // Things of the same kind on one pile
+        bool isStackable = Assets.LoadItem(slot.Item)?.IsStackable == true;
+        var pile = isStackable ? _loot.Find(x => x.Item == slot.Item && x.Flags == slot.Flags && x.Amount + slot.Amount <= ItemSlot.MaxItemCount) : null;
+        if (pile != null)
+            pile.Amount += slot.Amount;
+        else
+            _loot.Add(new ItemSlot(default).Set(slot.Item, slot.Amount, slot.Flags, slot.Charges, slot.Enchantment));
     }
 
-    void RemoveMonsterCorpse(ICombatParticipant p)
+    void LeaveBehind(Combatant monster)
     {
-        if (p == null || p.SheetId.Type == AssetType.PartySheet)
+        var inventory = monster.Sheet.Inventory;
+        if (inventory == null)
             return;
-        int tile = TileOf(p);
-        if (tile >= 0)
-            _tiles[tile] = null;
-        _corpses.Add(p);
-        _xpPool += p.Effective?.ExperienceReward ?? 0;
-        CollectMonsterLoot(p);
+
+        foreach (var slot in monster.Monster.Sheet.Inventory.EnumerateAll().Where(x => !x.Item.IsNone).ToList())
+            LeaveBehind(slot);
+
+        _lootGold += inventory.Gold?.Amount ?? 0;
+        _lootRations += inventory.Rations?.Amount ?? 0;
     }
 
-    void CollectMonsterLoot(ICombatParticipant p)
+    /// <summary>
+    /// The experience is shared by everybody who is conscious at the end, even if he ran away. The things lie on a pile,
+    /// everybody can take what he likes.
+    /// </summary>
+    async AlbionTask ShareSpoils()
     {
-        var inv = p.Effective?.Inventory;
-        if (inv == null)
-            return;
+        var loot = _loot.Count > 0 || _lootGold > 0 || _lootRations > 0
+            ? RaiseA(new ShowBattleLootEvent(_loot, _lootGold, _lootRations))
+            : AlbionTask.CompletedTask;
 
-        foreach (var slot in inv.EnumerateAll())
-            if (slot != null && slot.Item.Type == AssetType.Item)
-                AddLoot(slot.Item, Math.Max(1, (int)slot.Amount));
-
-        _lootGold += inv.Gold?.Amount ?? 0;
-        _lootRations += inv.Rations?.Amount ?? 0;
-    }
-
-    void AwardExperience()
-    {
-        if (_xpPool <= 0)
-            return;
-
-        var living = LiveParticipants(forParty: true).ToList();
-        if (living.Count == 0)
-            return;
-
-        int each = Math.Max(1, _xpPool / living.Count);
-        foreach (var member in living)
+        if (_experience > 0)
         {
-            var target = TryToTarget(member);
-            if (target == null)
-                continue;
-            Raise(new DataChangeEvent(target.Value, ChangeProperty.Experience, NumericOperation.AddAmount, (ushort)Math.Min(ushort.MaxValue, each)));
+            var members = Resolve<IParty>().StatusBarOrder
+                .Where(x => (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0)
+                .ToList();
+
+            if (members.Count == 0)
+                await ShowWindow(Base.SystemText.PostCombat_NoOneGainedAnyExperience);
+            else
+            {
+                int share = Math.Clamp(_experience / members.Count, 1, ushort.MaxValue);
+                Info($"[Combat] Victory: {_experience} experience points, {share} for each of {members.Count}");
+                TraceLog.Emit("combat_xp", ("total", _experience), ("each", share), ("members", members.Count));
+                foreach (var member in members)
+                    Raise(new DataChangeEvent(member.Id, ChangeProperty.Experience, NumericOperation.AddAmount, (ushort)share));
+
+                await ShowWindow(Base.SystemText.PostCombat_EverybodyInThePartyGainsNExperiencePoints, share);
+            }
         }
 
-        Info($"[Combat] Victory: {_xpPool} XP pooled, {each} each to {living.Count} living members");
-        TraceLog.Emit("combat_xp", ("total", _xpPool), ("each", each), ("members", living.Count));
-        _xpPool = 0;
+        await loot;
     }
 }

@@ -228,8 +228,8 @@ public class PartyRulesTests
         Assert.True(windows.Single(x => x is not CombatDialog).Depth > windows.OfType<CombatDialog>().Single().Depth);
 
         game.Exchange.Raise(new RespondEvent(1), null);
-        Assert.True(round.IsCompleted);
         Assert.Equal((PartyMemberId)Base.PartyMember.Drirr, game.Party.Leader.Id);
+        game.Finish(() => round.IsCompleted, "round");
         Assert.False(task.IsCompleted); // Only the round is over
     }
 

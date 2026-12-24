@@ -3,6 +3,7 @@ using System.Numerics;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Combat;
 using UAlbion.Game.Gui.Controls;
@@ -21,8 +22,12 @@ public class VisualCombatTile : UiElement
     readonly IReadOnlyBattle _battle;
     readonly UiSpriteElement _sprite;
     readonly Button _button;
-    readonly SimpleText _feedback;
     readonly SimpleText _hpText;
+    readonly UiSpriteElement _order;
+    readonly TileFrame _frame;
+    uint _allowed;
+    uint _refused;
+    uint _highlighted;
 
     public SpriteId Icon
     {
@@ -39,38 +44,14 @@ public class VisualCombatTile : UiElement
     public VisualCombatTile(int tileIndex, IReadOnlyBattle battle)
     {
         On<PostEngineUpdateEvent>(_ => OnPostUpdate());
-        On<CombatTurnHighlightEvent>(e =>
-        {
-            // New active combatant: highlight them, and clear the hit feedback the
-            // previous turn left on any tile.
-            _sprite.Flags = e.TileIndex == _tileIndex
-                ? _sprite.Flags | SpriteFlags.Highlight
-                : _sprite.Flags & ~SpriteFlags.Highlight;
-            ClearHitFeedback();
-        });
-        On<CombatTargetHighlightEvent>(e =>
-        {
-            // Planning-phase marker: tint the tile a queued action targets (distinct from the
-            // active-turn Highlight). -1 clears every tile's mark.
-            if (e.TileIndex == _tileIndex)
-                _sprite.Flags |= SpriteFlags.BlueTint;
-            else if (e.TileIndex == -1)
-                _sprite.Flags &= ~SpriteFlags.BlueTint;
-        });
-        On<CombatHitEvent>(e =>
-        {
-            if (e.TileIndex != _tileIndex)
-                return;
-            _sprite.Flags &= ~(SpriteFlags.RedTint | SpriteFlags.GreenTint);
-            if (e.Amount > 0)
-                _sprite.Flags |= e.Heal ? SpriteFlags.GreenTint : SpriteFlags.RedTint;
-            _feedback.Text = e.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        });
+        On<CombatSquaresEvent>(e => (_allowed, _refused) = (e.Allowed, e.Refused));
+        On<CombatTargetHighlightEvent>(e => _highlighted = e.Squares);
         _tileIndex = tileIndex;
         _battle = battle ?? throw new ArgumentNullException(nameof(battle));
         _sprite = new UiSpriteElement(SpriteId.None) { IsActive = false, Flags = SpriteFlags.BottomAligned };
-        _feedback = new SimpleText(string.Empty);
         _hpText = new SimpleText(string.Empty);
+        _order = new UiSpriteElement(SpriteId.None) { IsActive = false };
+        _frame = new TileFrame(Width, Height) { IsActive = false };
 
         var stack =
             new VerticalStacker(
@@ -81,9 +62,7 @@ public class VisualCombatTile : UiElement
                 Greedy = false
             };
 
-        // Damage/heal numbers overlay the tile contents during round playback;
-        // the View of Life LP readout stacks above them.
-        var layers = new LayerStacker(stack, _feedback, _hpText);
+        var layers = new LayerStacker(stack, _order, _hpText, _frame);
 
         _button = new Button(layers) { Margin = 0 }
             .OnHover(() => Hover?.Invoke())
@@ -105,6 +84,11 @@ public class VisualCombatTile : UiElement
         ICombatParticipant mob = _battle.GetTile(_tileIndex);
         Icon = mob == null ? SpriteId.None : mob.Effective.TacticalGfx;
 
+        var action = mob?.SheetId.Type == UAlbion.Config.AssetType.PartySheet ? _battle.GetOrder(mob).Action : CombatAction.None;
+        _order.Id = action == CombatAction.None ? SpriteId.None : (SpriteId)(Base.CoreGfx)((int)Base.CoreGfx.CombatMove + (int)action - 1);
+        _order.IsActive = action != CombatAction.None;
+        UpdateFrame();
+
         // View of Life: show monster LP on the grid while the spell is active.
         _hpText.Text =
             CombatBuffs.ViewOfLife
@@ -113,7 +97,7 @@ public class VisualCombatTile : UiElement
                 ? _battle.GetLifePoints(mob).ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : string.Empty;
 
-        if (_sprite.Id.IsNone || ++_frameCounter % FramesPerAnimStep != 0)
+        if (++_frameCounter % FramesPerAnimStep != 0 || _sprite.Id.IsNone)
             return;
 
         var texture = Assets.LoadTexture(_sprite.Id);
@@ -122,10 +106,23 @@ public class VisualCombatTile : UiElement
             _sprite.SubId = (_sprite.SubId + 1) % frames;
     }
 
-    void ClearHitFeedback()
+    // The squares to choose from and those that are taken blink in turns, like in the original
+    const int FramesPerBlink = 16;
+
+    void UpdateFrame()
     {
-        _sprite.Flags &= ~(SpriteFlags.RedTint | SpriteFlags.GreenTint);
-        _feedback.Text = string.Empty;
+        bool isOn = _frameCounter / FramesPerBlink % 2 == 0;
+        CommonColor? colour = null;
+        if (_battle.HasTrap(_tileIndex))
+            colour = CommonColor.Orange3;
+        if (CombatGrid.Contains(_highlighted, _tileIndex) || isOn && CombatGrid.Contains(_allowed, _tileIndex))
+            colour = CommonColor.Green6;
+        if (!isOn && CombatGrid.Contains(_refused, _tileIndex))
+            colour = CommonColor.Orange5;
+
+        _frame.IsActive = colour != null;
+        if (colour != null)
+            _frame.Color = colour.Value;
     }
 
     // public ButtonState State { get => _frame.State; set => _frame.State = value; }

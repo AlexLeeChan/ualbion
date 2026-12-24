@@ -31,8 +31,18 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
     {
         object active = null;
         int argNumber = 0;
-        foreach(var (token, p) in tokens)
+        Dictionary<Token, object> named = null; // Those that are given together with the text
+        foreach(var (token, payload) in tokens)
         {
+            var p = payload;
+            if (token is Token.Combatant or Token.Inventory or Token.Leader or Token.Subject or Token.Victim or Token.Weapon)
+            {
+                if (p != null)
+                    (named ??= [])[token] = p;
+                else
+                    named?.TryGetValue(token, out p);
+            }
+
             switch(token)
             {
                 // Defensive substitutions — these tokens appear in a handful of templates
@@ -89,7 +99,10 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 case Token.Leader: active = p ?? Resolve<IGameState>().Leader; break;
                 case Token.Subject: active = p ?? Resolve<IGameState>().Subject; break;
                 case Token.Victim: active = p ?? Resolve<IGameState>().Victim; break;
-                case Token.Weapon: active = p ?? Resolve<IGameState>().Weapon; break;
+                case Token.Weapon: // The only one that is a name itself
+                    if (payload == null)
+                        yield return SubstituteName(p ?? Resolve<IGameState>().Weapon);
+                    break;
 
                 case Token.Parameter:
                     // TXT-02: degrade gracefully when a %s/%d/%u placeholder has no matching arg
@@ -111,6 +124,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
     {
         null => "?",
         ItemData item => assets.LoadStringSafe(item.Name),
+        SpellData spell => assets.LoadStringSafe(spell.Name),
         ICharacterSheet sheet => sheet.GetName(ReadVar(V.User.Gameplay.Language)),
         _ => arg.ToString(),
     };
@@ -192,7 +206,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 var language = ReadVar(V.User.Gameplay.Language);
                 return (Token.Text, character.GetName(language));
             }
-            case ItemData item: return (Token.Text, item.Name);
+            case ItemData item: return (Token.Text, Assets.LoadStringSafe(item.Name));
             default: return (Token.Text, "{NAME}");
         }
     }

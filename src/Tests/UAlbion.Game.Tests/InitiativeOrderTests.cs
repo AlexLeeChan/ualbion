@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Linq;
 using UAlbion.Game.Combat;
 using Xunit;
@@ -7,51 +6,26 @@ namespace UAlbion.Game.Tests;
 
 public class InitiativeOrderTests
 {
-    sealed record P(string Name, int Speed);
-
-    static int Speed(P p) => p.Speed;
-
-    [Fact]
-    public void Sorts_Descending_By_Speed()
+    static string Order(params (char Name, int Speed)[] fighters)
     {
-        var party = new List<P> { new("alice", 10), new("bob", 50) };
-        var mobs  = new List<P> { new("orc", 30), new("rat", 5) };
-
-        var ordered = InitiativeOrder.Order(party, mobs, Speed).ToList();
-
-        Assert.Equal(new[] { "bob", "orc", "alice", "rat" }, ordered.Select(x => x.Attacker.Name));
+        var list = fighters.ToList();
+        InitiativeOrder.Sort(list, x => x.Speed);
+        return new string(list.Select(x => x.Name).ToArray());
     }
 
     [Fact]
-    public void Stable_Tie_Break_Puts_Party_Before_Mobs_On_Equal_Speed()
+    public void TheFastestIsFirstTest()
     {
-        var party = new List<P> { new("partyA", 20) };
-        var mobs  = new List<P> { new("mobA",   20) };
-
-        var ordered = InitiativeOrder.Order(party, mobs, Speed).ToList();
-
-        Assert.Equal("partyA", ordered[0].Attacker.Name);
-        Assert.True(ordered[0].IsParty);
-        Assert.Equal("mobA", ordered[1].Attacker.Name);
-        Assert.False(ordered[1].IsParty);
+        Assert.Equal("", Order());
+        Assert.Equal("a", Order(('a', 5)));
+        Assert.Equal("bcad", Order(('a', 10), ('b', 50), ('c', 30), ('d', 5)));
     }
 
+    // Among equals the order is that of the original, worked out by hand with its way of sorting
     [Fact]
-    public void Marks_Side_Correctly()
+    public void EqualSpeedTest()
     {
-        var party = new List<P> { new("p", 1) };
-        var mobs  = new List<P> { new("m", 1) };
-
-        var ordered = InitiativeOrder.Order(party, mobs, Speed).ToList();
-
-        Assert.Contains(ordered, x => x.Attacker.Name == "p" && x.IsParty);
-        Assert.Contains(ordered, x => x.Attacker.Name == "m" && !x.IsParty);
-    }
-
-    [Fact]
-    public void Empty_Inputs_Return_Empty_Sequence()
-    {
-        var ordered = InitiativeOrder.Order(new List<P>(), new List<P>(), Speed).ToList();
-        Assert.Empty(ordered);
+        Assert.Equal("abcd", Order(('a', 20), ('b', 20), ('c', 20), ('d', 20)));
+        Assert.Equal("cbad", Order(('a', 20), ('b', 20), ('c', 30), ('d', 10))); // a and c change places, and b stays in between
     }
 }

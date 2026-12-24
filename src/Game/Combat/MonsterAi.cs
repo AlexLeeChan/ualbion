@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 
 namespace UAlbion.Game.Combat;
@@ -41,23 +38,6 @@ public static class MonsterAi
     public static bool ChooseActionAFirst(int randomValue) => (randomValue & 0x7) < 4;
 
     /// <summary>
-    /// Stat-randomisation formula used by <see cref="MonsterFactory.RandomiseStat"/> and
-    /// verified against the original: <c>(rand() % 11 + 95) * value / 100</c>.
-    /// </summary>
-    /// <remarks>
-    /// Equivalent to "vary the stat by ±5 % uniformly". <c>statRandomisationPercentage</c>
-    /// game-var must be 10 to match the original. Lower values produce tighter ranges.
-    /// </remarks>
-    public static int RandomiseAttribute(int value, int randomValue, int percentage = 10)
-    {
-        if (value <= 0) return value;
-        int offset = 100 - percentage / 2;
-        int modulus = percentage + 1;
-        int rolled = (((randomValue % modulus) + modulus) % modulus) + offset;
-        return rolled * value / 100;
-    }
-
-    /// <summary>
     /// Pick a random set bit in <paramref name="mask"/> using <paramref name="randomValue"/>
     /// (mirror of <c>fcn.000512e7</c>). Returns -1 if no bits are set.
     /// </summary>
@@ -80,36 +60,6 @@ public static class MonsterAi
             target--;
         }
         return -1;
-    }
-
-    /// <summary>
-    /// Build the enemy-target mask for the combatant at <paramref name="selfPosition"/>
-    /// (mirror of <c>fcn.0004db61</c>). Returns a 30-bit mask: bit N = position N is occupied
-    /// by an enemy combatant.
-    /// </summary>
-    /// <param name="selfPosition">The acting combatant's grid position 0..29.</param>
-    /// <param name="selfTeam">0 = party / 1 = monster.</param>
-    /// <param name="positionTeams">For each of the 30 grid positions, the team of the
-    /// occupant (-1 if empty, 0 = party, 1 = monster).</param>
-    public static uint GetEnemyMask(int selfPosition, int selfTeam, int[] positionTeams)
-    {
-        if (positionTeams == null || positionTeams.Length != SavedGame.CombatRows * SavedGame.CombatColumns)
-            throw new ArgumentException($"positionTeams must be a {SavedGame.CombatRows * SavedGame.CombatColumns}-element array", nameof(positionTeams));
-
-        uint mask = 0;
-        for (int row = 0; row < SavedGame.CombatRows; row++)
-        {
-            for (int col = 0; col < SavedGame.CombatColumns; col++)
-            {
-                int pos = row * SavedGame.CombatColumns + col;
-                if (pos == selfPosition) continue;
-                int team = positionTeams[pos];
-                if (team < 0) continue;       // empty tile
-                if (team == selfTeam) continue; // ally
-                mask |= 1u << pos;
-            }
-        }
-        return mask;
     }
 
     /// <summary>Outcome of the per-combatant status gate.</summary>

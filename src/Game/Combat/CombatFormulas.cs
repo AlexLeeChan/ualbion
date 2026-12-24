@@ -21,13 +21,18 @@ public static class CombatFormulas
     /// <param name="livingParty">active party members.</param>
     /// <param name="lp">the monster's current LP.</param>
     /// <param name="maxLp">the monster's max LP.</param>
-    /// <param name="row">the monster's grid row (0 = front).</param>
+    /// <param name="sp">the monster's current SP.</param>
+    /// <param name="row">the monster's grid row (0 = furthest away from the party).</param>
+    /// <param name="morale">the courage of the monster in percent</param>
     public static bool MoraleBroken(
         int classBits, int strategy, int livingMonsters, int totalMonsters,
-        int livingParty, int lp, int maxLp, int row, int morale)
+        int livingParty, int lp, int maxLp, int sp, int row, int morale)
     {
         if ((classBits & 0x80) != 0)
             return false;
+
+        if (strategy == 8 && sp > 0) // A mage stays in the two rows at the back as long as he can cast
+            return row >= 2;
 
         totalMonsters = Math.Max(1, totalMonsters);
         maxLp = Math.Max(1, maxLp);

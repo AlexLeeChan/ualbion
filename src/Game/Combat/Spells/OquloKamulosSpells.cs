@@ -23,9 +23,9 @@ public static class OquloKamulosSpells
         // Traps and mines — placed on target tile(s), trigger when stepped on.
         // All four K constants CONFIRMED; the Big variants place on the ENTIRE 6-tile
         // row of the picked tile (RE 5B area fn 0x5f60b) with the same K.
-        // (Trap = visible to enemies, mine = hidden; not visually distinguished yet.)
-        SpellEffectRegistry.Register(new TrapSpellEffect(Base.Spell.LightningTrap,    k: 30));
-        SpellEffectRegistry.Register(new TrapSpellEffect(Base.Spell.BigLightningTrap, k: 30, wholeRow: true));
+        // A trap stays for the whole fight, a mine is gone after it went off.
+        SpellEffectRegistry.Register(new TrapSpellEffect(Base.Spell.LightningTrap,    k: 30, stays: true));
+        SpellEffectRegistry.Register(new TrapSpellEffect(Base.Spell.BigLightningTrap, k: 30, wholeRow: true, stays: true));
         SpellEffectRegistry.Register(new TrapSpellEffect(Base.Spell.LightningMine,    k: 42));
         SpellEffectRegistry.Register(new TrapSpellEffect(Base.Spell.BigLightningMine, k: 42, wholeRow: true));
         SpellEffectRegistry.Register(new RemoveTrapEffect(Base.Spell.RemoveTrapKK));

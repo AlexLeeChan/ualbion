@@ -29,7 +29,7 @@ public class Monster : GameComponent, ICombatParticipant
         UpdatePosition();
     }
 
-    protected override void Subscribed() => UpdateSheet();
+    protected override void Subscribed() => Refresh();
 
     public int CombatPosition { get; private set; }
 
@@ -43,11 +43,17 @@ public class Monster : GameComponent, ICombatParticipant
     public int FrameCount => _sprite.FrameCount;
 
     public SheetId SheetId => _sheet.Id;
+
+    /// <summary>
+    /// The life points, conditions and things of this one monster. The battle changes them, and has to call
+    /// <see cref="Refresh"/> afterwards.
+    /// </summary>
+    internal CharacterSheet Sheet => _sheet;
     public IEffectiveCharacterSheet Effective { get; private set; }
     public override string ToString()
         => $"{_sheet.Id} at {CombatPosition} ({CombatPosition % SavedGame.CombatColumns}, {CombatPosition / SavedGame.CombatColumns})";
 
-    void UpdateSheet() => Effective = EffectiveSheetCalculator.GetEffectiveSheet(_sheet, Resolve<ISettings>(), Assets.LoadItem);
+    internal void Refresh() => Effective = EffectiveSheetCalculator.GetEffectiveSheet(_sheet, Resolve<ISettings>(), Assets.LoadItem);
 
     void UpdatePosition()
     {

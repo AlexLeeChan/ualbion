@@ -48,24 +48,6 @@ public class MonsterAiTests
     }
 
     [Fact]
-    public void Randomise_Attribute_Matches_Original_Formula()
-    {
-        // Original: (rand() % 11 + 95) * value / 100
-        // For rand=0:  (0+95) * 100/100 = 95
-        // For rand=10: (10+95) * 100/100 = 105
-        // For rand=5:  (5+95) * 100/100 = 100 (identity)
-        Assert.Equal(95, MonsterAi.RandomiseAttribute(100, 0));
-        Assert.Equal(105, MonsterAi.RandomiseAttribute(100, 10));
-        Assert.Equal(100, MonsterAi.RandomiseAttribute(100, 5));
-        // For rand=22 (% 11 = 0): same as rand=0
-        Assert.Equal(95, MonsterAi.RandomiseAttribute(100, 22));
-    }
-
-    [Fact]
-    public void Randomise_Attribute_Zero_Stays_Zero()
-        => Assert.Equal(0, MonsterAi.RandomiseAttribute(0, 5));
-
-    [Fact]
     public void Pick_Random_Set_Bit_Empty_Returns_Negative_One()
         => Assert.Equal(-1, MonsterAi.PickRandomSetBit(0, 42));
 
@@ -85,35 +67,6 @@ public class MonsterAiTests
         Assert.Equal(5, MonsterAi.PickRandomSetBit(mask, 1));   // 1 % 3 = 1 → second
         Assert.Equal(10, MonsterAi.PickRandomSetBit(mask, 2));  // 2 % 3 = 2 → third
         Assert.Equal(0, MonsterAi.PickRandomSetBit(mask, 3));   // wraps
-    }
-
-    [Fact]
-    public void Get_Enemy_Mask_Filters_Self_And_Allies()
-    {
-        // 30-slot grid. selfTeam=0 (party), positions:
-        //   0 = self
-        //   1 = ally (team 0)
-        //   2 = enemy (team 1)
-        //   3 = empty (-1)
-        //   29 = enemy
-        // expect bits 2 and 29 set.
-        var teams = new int[30];
-        for (int i = 0; i < 30; i++) teams[i] = -1;
-        teams[0] = 0;   // self
-        teams[1] = 0;   // ally
-        teams[2] = 1;   // enemy
-        teams[29] = 1;  // enemy
-
-        uint mask = MonsterAi.GetEnemyMask(0, 0, teams);
-        Assert.Equal((1u << 2) | (1u << 29), mask);
-    }
-
-    [Fact]
-    public void Get_Enemy_Mask_Empty_Grid_Returns_Zero()
-    {
-        var teams = new int[30];
-        for (int i = 0; i < 30; i++) teams[i] = -1;
-        Assert.Equal(0u, MonsterAi.GetEnemyMask(0, 0, teams));
     }
 
     [Fact]

@@ -60,7 +60,8 @@ sealed class HeadlessGame
     /// <param name="isComplete">
     /// With the real maps, clocks, fades and the screens for chests and merchants. Time only passes in <see cref="Run"/>.
     /// </param>
-    public HeadlessGame(bool isComplete = false)
+    /// <param name="random">Random numbers that a test decides</param>
+    public HeadlessGame(bool isComplete = false, IComponent random = null)
     {
         Exchange = LoadAssets();
         State = new GameState();
@@ -77,7 +78,7 @@ sealed class HeadlessGame
             // From here on in the same order as in Albion.cs, as that decides who handles an event first
             .Attach(State)
             .Attach(new UAlbion.Game.Magic.PartyMagicMenu())
-            .Attach(new RandomNumberGenerator())
+            .Attach(random ?? new RandomNumberGenerator())
             .Attach(new VideoManager());
 
         if (isComplete)
@@ -211,7 +212,11 @@ class TestObserver : Component
     public TestObserver(bool skipDelays)
     {
         On<TextEvent>(e => Texts.Add(e.ToString()));
-        On<DescriptionTextEvent>(e => Texts.Add(e.Source.ToString()));
+        On<DescriptionTextEvent>(e =>
+        {
+            if (e.Source != null)
+                Texts.Add(e.Source.ToString());
+        });
         On<GameOverEvent>(_ => IsGameOver = true);
         On<LogEvent>(e =>
         {
@@ -302,6 +307,7 @@ class TestMap : Component, IMap
     public Vector3 TileSize => Vector3.One;
     public float BaseCameraHeight => 0;
     public Direction PartyDirection => Direction.East;
+    public (int X, int Y) PartyPosition => (1, 1);
     public IMapData MapData { get; }
     public List<(int X, int Y)> EnteredTiles { get; } = [];
 

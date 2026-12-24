@@ -64,8 +64,8 @@ public sealed class SpellCastContext
     /// <summary>Heal a combat participant through the battle's HP tracking. Null outside combat.</summary>
     public System.Action<ICombatParticipant, int> ApplyHeal { get; init; }
 
-    /// <summary>Place a damage trap on a combat tile (trap/mine spells). Null outside combat.</summary>
-    public System.Action<int, int> PlaceTrap { get; init; }
+    /// <summary>Place a trap on a combat tile (trap/mine spells). Null outside combat.</summary>
+    public System.Action<int, CombatTrap> PlaceTrap { get; init; }
 
     /// <summary>Remove any trap from a combat tile (remove-trap spells). Null outside combat.</summary>
     public System.Action<int> RemoveTrap { get; init; }
@@ -129,6 +129,22 @@ public sealed class SpellCastContext
     /// no game state is available (tests).
     /// </summary>
     public System.Func<ICombatParticipant, int, int> GetActiveSpellPct { get; init; }
+
+    /// <summary>Everybody on the caster's side leaves the fight. Null outside combat.</summary>
+    public System.Action Withdraw { get; init; }
+
+    /// <summary>Told how well a target defended itself against the magic, for the messages. May be null.</summary>
+    public System.Action<ICombatParticipant, SpellDefence> ReportDefence { get; init; }
+}
+
+/// <summary>What the magic resistance of a target does to a spell</summary>
+public enum SpellDefence
+{
+    None,
+    Partial,
+    Complete,
+    /// <summary>The spell doesn't work with this kind of creature</summary>
+    Immune
 }
 
 public enum SpellCastOutcome

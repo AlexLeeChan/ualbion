@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Sheets;
@@ -13,28 +13,26 @@ public class MonsterFactory : ServiceComponent<IMonsterFactory>, IMonsterFactory
         var assets = Resolve<IAssetManager>();
         var sheet = assets.LoadSheet(mobId).DeepClone(Resolve<ISpellManager>());
 
-        // Randomise stats by 10%
-        var percentage = ReadVar(V.Game.Combat.StatRandomisationPercentage);
-        int statOffset = 100 - (percentage / 2);
-        int statModulus = percentage + 1;
-
-        foreach (var attrib in sheet.Attributes.Enumerate())
-            RandomiseStat(attrib, statOffset, statModulus);
+        // No two monsters are quite the same. In the original only the life points really vary: the attributes and
+        // skills should as well, but a mistake in keeping them within their limits puts them back to the maximum.
+        bool onlyLifePoints = ReadVar(V.User.Gameplay.OriginalFaults);
+        foreach (var attribute in sheet.Attributes.Enumerate())
+            Vary(attribute, onlyLifePoints, true);
 
         foreach (var skill in sheet.Skills.Enumerate())
-            RandomiseStat(skill, statOffset, statModulus);
+            Vary(skill, onlyLifePoints, true);
 
-        RandomiseStat(sheet.Combat.LifePoints, statOffset, statModulus);
-        sheet.Magic.SpellPoints.Max = sheet.Magic.SpellPoints.Current; // Not randomised in original.
+        Vary(sheet.Combat.LifePoints, false, false);
+        sheet.Magic.SpellPoints.Max = sheet.Magic.SpellPoints.Current;
         return new Monster(sheet, position);
     }
 
-    static void RandomiseStat(CharacterAttribute attribute, int offset, int modulus)
+    void Vary(CharacterAttribute attribute, bool isFixed, bool isLimited)
     {
         attribute.Max = attribute.Current;
-        var value = (int)attribute.Current;
-        value = (AlbionRandom.Next() % modulus + offset) * value / 100;
-        value = Math.Clamp(value, 1, short.MaxValue);
-        attribute.Current = (ushort)value;
+        var percentage = ReadVar(V.Game.Combat.StatRandomisationPercentage);
+        int value = attribute.Current * (100 - percentage / 2 + Resolve<IRandom>().Generate(percentage + 1)) / 100;
+        if (!isFixed)
+            attribute.Current = (ushort)Math.Clamp(value, 0, isLimited ? attribute.Max : short.MaxValue);
     }
 }

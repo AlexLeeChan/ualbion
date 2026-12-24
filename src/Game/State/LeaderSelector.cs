@@ -13,11 +13,15 @@ namespace UAlbion.Game.State;
 /// who could, the game is over.
 ///
 /// The leader is replaced as soon as he loses consciousness, but being paralysed, asleep, insane, panicking or
-/// on the run only disqualifies him after a trap, after each turn of a fight, and when the fight is over. The
-/// battle itself decides when it is lost, so during a fight having nobody left isn't the end yet.
+/// on the run only disqualifies him after a trap and when a fight is over. During the fight he is also replaced
+/// when he panics or goes insane, but not while he sleeps or is paralysed. The battle itself decides when it is
+/// lost, so during a fight having nobody left isn't the end yet.
 /// </summary>
 public class LeaderSelector : GameComponent
 {
+    const PlayerConditions CannotLeadInFight =
+        PlayerConditions.Unconscious | PlayerConditions.Insane | PlayerConditions.Panicking;
+
     AlbionTaskCore _pending;
 
     public LeaderSelector()
@@ -26,7 +30,7 @@ public class LeaderSelector : GameComponent
         AfterAsync<ChangeStatusEvent>(_ => Check(PlayerConditions.Unconscious));
         AfterAsync<TrapEvent>(_ => Check(PlayerConditionMasks.CannotLead));
         AfterAsync<HourElapsedEvent>(_ => Check(PlayerConditions.Unconscious));
-        OnAsync<CheckLeaderEvent>(_ => Check(PlayerConditionMasks.CannotLead, true));
+        OnAsync<CheckLeaderEvent>(_ => Check(IsFighting ? CannotLeadInFight : PlayerConditionMasks.CannotLead, true));
         OnAsync<SelectLeaderEvent>(_ => Select());
         On<SessionEndingEvent>(_ => _pending = null);
     }

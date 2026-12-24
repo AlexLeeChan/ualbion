@@ -1,392 +1,279 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using UAlbion.Api.Eventing;
-using UAlbion.Api.Visual;
-using UAlbion.Config;
-using UAlbion.Core.Visual;
-using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Combat;
-using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Combat;
 
-// Spells and magic items
+// Spells, magic items, and the two events of a round that nobody causes: traps, and effects that wear off
 public partial class Battle
 {
-    /// <summary>
-    /// Monster AI magic commit: cast the first affordable known spell at the nearest live
-    /// enemy. Returns false (clearing the Magic bit for this turn) when nothing is castable.
-    /// SP comes from the battle shadow, so repeated casts drain the monster's pool.
-    /// </summary>
-    bool TryMonsterCast(ICombatParticipant caster)
-    {
-        var spells = caster?.Effective?.Magic?.KnownSpells;
-        if (spells == null || spells.Count == 0)
-            return false;
+    const int ItemSpellStrength = 50;
+    SpellId _lastSpellOfTheRound;
 
-        // Candidate filter (RE 5B §4.2, fcn.0004fd56): known + affordable + combat
-        // environment + OFFENSIVE targets only (0x38 — monsters never self-buff);
-        // the pick is UNIFORM RANDOM over the candidates (fcn.00050360).
-        int sp = SpellPoints(caster);
-        var candidates = new List<SpellId>();
-        foreach (var spellId in spells)
+    // Scripts can prevent party members from casting, see EventAction
+    async AlbionTask CastWithScripts(Combatant caster)
+    {
+        var spell = Assets.LoadSpell(caster.Order.Spell);
+        if (!caster.IsParty || spell == null)
         {
-            var spell = Assets.LoadSpell(spellId);
-            if (spell == null || spell.Cost <= 0 || spell.Cost > sp)
-                continue;
-            if ((spell.Environments & UAlbion.Formats.Assets.SpellEnvironments.Combat) == 0)
-                continue;
-            const UAlbion.Formats.Assets.SpellTargets offensive =
-                UAlbion.Formats.Assets.SpellTargets.OneMonster
-                | UAlbion.Formats.Assets.SpellTargets.RowOfMonsters
-                | UAlbion.Formats.Assets.SpellTargets.AllMonsters;
-            if ((spell.Targets & offensive) == 0)
-                continue;
-            candidates.Add(spellId);
+            await Cast(caster);
+            return;
         }
 
-        if (candidates.Count == 0)
-            return false;
-
-        var target = LiveParticipants(forParty: !IsParty(caster)).FirstOrDefault();
-        if (target == null)
-            return false;
-
-        var rng = Resolve<IRandom>();
-        CastQueuedSpell(caster, candidates[rng.Generate(candidates.Count)], TileOf(target));
-        return true;
+        await Resolve<IEventActionManager>().Perform(EventAction.ForSpell(ActionType.CombatSpell, spell, caster.MemberId, async () =>
+        {
+            await Cast(caster);
+            return true;
+        }));
     }
 
-    /// <summary>
-    /// Resolve a queued spell cast through the SpellEffectRegistry: consume SP, apply the
-    /// effect to the occupant of the target tile (or the caster for self-target picks).
-    /// </summary>
-    void CastQueuedSpell(ICombatParticipant caster, SpellId spellId, int targetTile)
+    async AlbionTask Cast(Combatant caster)
     {
-        if (caster == null || spellId.IsNone)
+        var order = caster.Order;
+        var spell = Assets.LoadSpell(order.Spell);
+        if (spell == null)
             return;
 
-        var spell = Assets.LoadSpell(spellId);
-        int cost = spell?.Cost ?? 0;
-        int sp = SpellPoints(caster);
-        // Over-cast (RE'd fcn.0006042c, docs/re/RE_FIDELITY1.md): a caster short on SP does NOT refuse — it
-        // pays the SP shortfall in Stamina-scaled LIFE POINTS (all SP is spent, then LP). Higher
-        // Stamina is cheaper (Stamina 100 = ½ LP per missing SP; Stamina 0 = 2 LP). Refuse ONLY when
-        // even the caster's LP can't cover it (the cast would kill them). The LP is charged alongside
-        // SP in the not-Failed block below.
-        int lpSurcharge = 0;
-        if (cost > 0 && sp < cost)
+        // Whoever is short of spell points pays the rest with his life, less if he has a lot of stamina
+        int points = SpellPoints(caster);
+        int stamina = caster.Sheet.Attributes?.Stamina?.Current ?? 0;
+        int price = points >= spell.Cost ? 0 : (spell.Cost - points) * Math.Max(1, (100 - stamina) * 3 / 2 + 50) / 100;
+        if (price > LifePoints(caster))
         {
-            int stamina = caster.Effective?.Attributes?.Stamina?.Current ?? 0;
-            int staminaFactor = Math.Max(1, (100 - stamina) * 3 / 2 + 50);
-            lpSurcharge = (cost - sp) * staminaFactor / 100;
-            if (lpSurcharge > LifePoints(caster))
-            {
-                Info($"[Combat] {caster.SheetId} can't afford {spellId} even in LP ({sp}/{cost} SP, surcharge {lpSurcharge} > LP {LifePoints(caster)})");
-                return;
-            }
+            Info($"[Combat] {caster.Participant.SheetId} can't afford {order.Spell}");
+            caster.Order = CombatOrder.None;
+            return;
         }
+
+        Say(Base.SystemText.Magic_XCastsX, args: [caster.Sheet, spell]);
+        await Talk();
+        if (!caster.IsParty)
+        {
+            Raise(new CombatAnimationEvent(caster.Tile, CombatAnimationId.Magic));
+            await Settle();
+        }
+
+        if (price > 0)
+        {
+            LoseLife(caster, price);
+            if (LifePoints(caster) == 0 && caster.IsParty)
+                _fallen.Enqueue(caster);
+            if (caster.IsParty)
+                Say(Base.SystemText.Magic_XUsedLifePointsForMagic, subject: caster);
+        }
+
+        ChangeSpellPoints(caster, -Math.Min(points, spell.Cost));
 
         // RE'd mastery multiplier M = max(1, (mastery+50)/100); mastery is the per-spell
         // 0..10000 value grown by MagicTalent on each cast (docs/re/RE_COMBAT.md "Punch-list RE").
         ushort mastery = 0;
-        caster.Effective?.Magic?.SpellStrengths?.TryGetValue(spellId, out mastery);
-        int m = Math.Max(1, (mastery + 50) / 100);
+        caster.Sheet.Magic?.SpellStrengths?.TryGetValue(order.Spell, out mastery);
+        int strength = Math.Max(1, (mastery + 50) / 100);
+        GrowSpellMastery(caster, order.Spell);
+        await ApplySpell(caster, spell, strength);
+    }
 
-        var rng = Resolve<IRandom>();
+    /// <summary>Magic items work without spell points and always with the same strength, but use up a charge.</summary>
+    async AlbionTask UseItem(Combatant user)
+    {
+        var order = user.Order;
+        var spell = Assets.LoadSpell(order.Spell);
+        if (spell == null)
+            return;
 
-        var recipients = EnumerateSpellRecipients(caster, spellId, spell, targetTile, out bool selfManagedArea);
+        Say(Base.SystemText.Magic_XCastsXWithX, args: [user.Sheet, spell, Assets.LoadItem(order.Item)]);
+        await Talk();
+        Raise(new ConsumeItemChargeEvent(user.MemberId, order.Item));
+        await ApplySpell(user, spell, ItemSpellStrength);
+    }
 
-        if (recipients.Count == 0 && !selfManagedArea)
+    /// <summary>Whom a spell hits when it is cast at a square: always only those it is meant for.</summary>
+    List<Combatant> FindSpellTargets(Combatant caster, SpellData spell, int tile)
+    {
+        var enemies = Present.Where(x => x.IsParty != caster.IsParty);
+        var friends = Present.Where(x => x.IsParty == caster.IsParty);
+        var targets = spell.Targets switch
         {
-            // Nothing in the area: fizzle (SYSTEXTS 698 "the spell does not hit anybody" — a
-            // message, not a sample; fcn.0005fb21 @0x5fd08) and the action is not consumed —
-            // RE 5B: zero continuations leave the combatant's action slot intact.
-            ShowCombatMessage(Base.SystemText.Magic_XSpellDoesNotHitAnybody, caster);
-            Info($"[Combat] {caster.SheetId} casts {spellId} but nothing is in the area (fizzle)");
+            _ when (spell.Targets & SpellTargets.AllMonsters) != 0 => enemies,
+            _ when (spell.Targets & SpellTargets.RowOfMonsters) != 0 => enemies.Where(x => CombatGrid.Row(x.Tile) == CombatGrid.Row(tile)),
+            _ when (spell.Targets & SpellTargets.OneMonster) != 0 => enemies.Where(x => x.Tile == tile),
+            _ when (spell.Targets & SpellTargets.DeadParty) != 0 => friends, // The name is wrong, it is everybody
+            _ when (spell.Targets & SpellTargets.Party) != 0 => friends.Where(x => x.Tile == tile),
+            _ => []
+        };
+
+        return targets.OrderBy(x => x.Tile).ToList();
+    }
+
+    async AlbionTask ApplySpell(Combatant caster, SpellData spell, int strength)
+    {
+        var order = caster.Order;
+        _lastSpellOfTheRound = order.Spell;
+
+        // Some look for their victims themselves, or don't need any
+        bool isForSquare = spell.Targets is 0 or SpellTargets.MapTile;
+        bool choosesItself = SpellEffectRegistry.TryGet(order.Spell, out var effect) && effect is Spells.GoddessWrathEffect;
+        var targets = isForSquare ? [] : FindSpellTargets(caster, spell, order.Target);
+        if (targets.Count == 0 && !isForSquare)
+        {
+            Say(Base.SystemText.Magic_XSpellDoesNotHitAnybody, caster);
+            caster.Order = CombatOrder.None;
+            await Talk();
             return;
         }
 
-        SpellCastContext BuildContext(ICombatParticipant target) => new()
+        if (targets.Count > 0)
+            Raise(new CombatSpellCastEvent(order.Spell, caster.Tile, targets.Select(x => x.Tile).ToList()));
+        Raise(new CombatCastEvent(order.Spell)); // cast SFX (CombatAudio)
+
+        foreach (var target in isForSquare || choosesItself ? [caster] : targets)
         {
-            Caster = caster,
-            Target = target,
-            CombatTargetPosition = targetTile,
-            SpellStrength = (byte)(caster.Effective?.Level ?? 1),
-            MasteryMultiplier = m,
-            Random = max => rng.Generate(max),
-            RaiseEvent = Raise,
-            ApplyDamage = ApplyDirectDamage,
-            ApplyHeal = ApplyDirectHeal,
-            PlaceTrap = (tile, damage) => _traps[tile] = damage,
-            RemoveTrap = tile => _traps.Remove(tile),
-            GetLiveEnemies = () => EnumerateTilesRowMajor(enemyOf: caster).ToList(),
-            GetAllies = () => LiveParticipants(forParty: IsParty(caster)).ToList(),
-            HoursAwake = () => TryResolve<IGameState>()?.HoursSinceResting ?? 0,
-            ModifySp = ModifySpellPoints,
-            GetActiveSpellPct = LookupActiveSpellPct,
-            // Instant kill = LP wipe through the normal damage path so death / corpse /
-            // XP-pool handling resolve identically (the original's fcn.0004e247).
-            InstantKill = p => ApplyDirectDamage(p, Math.Max(1, LifePoints(p))),
-            SoulRise = p => Raise(new CombatSoulRiseEvent(TileOf(p))), // banish dissolve VFX
-            ApplyCondition = (p, c) => ApplyCondition(p, c), // status debuffs land on monsters too
-            GetConditions = Conditions // includes the transient monster-condition shadow
-        };
+            var before = CombatBuffs.KindsOf(target.Participant);
+            var outcome = SpellEffectRegistry.Cast(order.Spell, BuildContext(caster, target, order.Target, strength));
+            Info($"[Combat] {caster.Participant.SheetId} casts {order.Spell} at {target}: {outcome}");
+            TraceLog.Emit("combat_cast", ("actor", caster.Participant.SheetId), ("spell", order.Spell), ("target", target.Participant.SheetId), ("outcome", outcome));
+            foreach (var kind in CombatBuffs.KindsOf(target.Participant).Except(before))
+                if (EffectTexts(kind) is { } texts)
+                    Say(texts.Begin, args: target.Sheet);
 
-        // Cast VISUAL (RE docs/re/RE_SPELLANIM.md): orb / projectile / impact over the recipient tiles.
-        RaiseSpellCastVisual(caster, spellId, recipients);
-
-        var outcome = SpellCastOutcome.Failed;
-        if (selfManagedArea || recipients.Count == 0)
-        {
-            outcome = SpellEffectRegistry.Cast(spellId, BuildContext(recipients.FirstOrDefault() ?? caster));
-        }
-        else
-        {
-            foreach (var recipient in recipients)
-            {
-                var result = SpellEffectRegistry.Cast(spellId, BuildContext(recipient));
-                // CMB-02: precedence Hit > Resisted > Failed. A real attempt (Hit/Resisted) on any
-                // recipient must never be downgraded to Failed by a later no-op recipient, else the
-                // whole area cast refunds SP. Outcome stays Failed only when EVERY recipient failed.
-                if (result == SpellCastOutcome.Hit || (result == SpellCastOutcome.Resisted && outcome != SpellCastOutcome.Hit))
-                    outcome = result;
-                if (Exchange == null || _combatEnded)
-                    return; // an area kill may have ended the battle mid-loop
-            }
-        }
-
-        Info($"[Combat] {caster.SheetId} casts {spellId} at tile {targetTile} ({recipients.Count} target(s)): {outcome}");
-        TraceLog.Emit("combat_cast", ("actor", caster.SheetId), ("spell", spellId), ("tile", targetTile), ("targets", recipients.Count), ("outcome", outcome));
-
-        // CMB-02: a Failed outcome is a documented no-op (heal at full HP, cure of an absent
-        // status, re-inflict of an existing debuff) — it must charge no SP and grow no mastery,
-        // matching the field-menu path (PartyMagicMenu returns early on Failed). Resisted is a
-        // real attempt and still consumes SP per the original.
-        if (outcome != SpellCastOutcome.Failed)
-        {
-            Raise(new CombatCastEvent(spellId)); // cast SFX (CombatAudio)
-
-            // SP is consumed when the cast is attempted, regardless of resist.
-            if (cost > 0)
-            {
-                var casterTarget = TryToTarget(caster);
-                if (casterTarget != null)
-                    Raise(new DataChangeEvent(casterTarget.Value, ChangeProperty.Mana, NumericOperation.SubtractAmount, (ushort)cost));
-                else
-                    _liveSp[caster] = Math.Max(0, SpellPoints(caster) - cost); // monster SP shadow
-
-                // Over-cast surcharge: pay the SP shortfall in LP (computed at the cost check). SP is
-                // already floored at 0 by the SubtractAmount/Max(0,..) above.
-                if (lpSurcharge > 0)
-                    ApplyDirectDamage(caster, lpSurcharge);
-            }
-
-            // Mastery improves with use (RE post-cast fcn.000603ae: mastery += MagicTalent, cap
-            // 10000). Persisted on the caster's base sheet — party casters only; GetSheet returns
-            // null for transient monster clones, so their mastery stays fixed.
-            GrowSpellMastery(caster, spellId);
+            await Settle();
+            await Talk();
+            if (_combatEnded)
+                return;
         }
     }
 
-    void GrowSpellMastery(ICombatParticipant caster, SpellId spellId)
+    SpellCastContext BuildContext(Combatant caster, Combatant target, int tile, int strength) => new()
     {
-        if (caster == null)
+        Caster = caster?.Participant,
+        Target = target.Participant,
+        CombatTargetPosition = tile,
+        SpellStrength = (byte)(caster?.Sheet?.Level ?? 1),
+        MasteryMultiplier = strength,
+        Random = max => Random.Generate(max),
+        RaiseEvent = Raise,
+        ApplyDamage = (x, amount) => Damage(Find(x), amount),
+        ApplyHeal = (x, amount) => Heal(Find(x), amount),
+        PlaceTrap = (square, trap) => _traps[square] ??= trap, // There is only room for one
+        RemoveTrap = square => _traps[square] = null,
+        GetLiveEnemies = () => Present.Where(x => x.IsParty != caster?.IsParty).OrderBy(x => x.Tile).Select(x => x.Participant).ToList(),
+        GetAllies = () => Present.Where(x => x.IsParty == caster?.IsParty).Select(x => x.Participant).ToList(),
+        HoursAwake = () => TryResolve<IGameState>()?.HoursSinceResting ?? 0,
+        ModifySp = (x, delta) => ChangeSpellPoints(Find(x), delta),
+        GetActiveSpellPct = (x, type) => ActiveSpell(Find(x), type),
+        // Instant kill = LP wipe through the normal damage path so death / corpse /
+        // XP-pool handling resolve identically (the original's fcn.0004e247).
+        InstantKill = x => Damage(Find(x), Math.Max(1, LifePoints(Find(x)))),
+        SoulRise = x => Raise(new CombatSoulRiseEvent(Find(x).Tile)), // banish dissolve VFX
+        ApplyCondition = (x, condition) => SetCondition(Find(x), condition),
+        GetConditions = x => Conditions(Find(x)),
+        Withdraw = () =>
+        {
+            foreach (var member in Present.Where(x => x.IsParty).ToList())
+                RunAway(member);
+        },
+        ReportDefence = (x, defence) => Say(defence switch
+        {
+            SpellDefence.Immune => Base.SystemText.Magic_ThisSpellHasNoEffectOnX,
+            SpellDefence.Complete => Base.SystemText.Magic_XManagedToCompletelyDeflectTheSpell,
+            SpellDefence.Partial => Base.SystemText.Magic_XManagedToPartiallyDeflectTheSpell,
+            _ => Base.SystemText.Magic_XWasNotAbleToDeflectTheSpell
+        }, args: x.Effective)
+    };
+
+    void GrowSpellMastery(Combatant caster, SpellId spellId)
+    {
+        // Mastery improves with use (RE post-cast fcn.000603ae: mastery += MagicTalent, cap 10000).
+        if (!caster.IsParty)
             return;
-        var sheet = TryResolve<IGameState>()?.GetSheet(caster.SheetId);
+
+        var sheet = TryResolve<IGameState>()?.GetSheet(caster.Participant.SheetId);
         var strengths = sheet?.Magic?.SpellStrengths;
-        if (strengths == null)
+        int talent = sheet?.Attributes?.MagicTalent?.Current ?? 0;
+        if (strengths == null || talent <= 0)
             return;
-        int talent = sheet.Attributes?.MagicTalent?.Current ?? 0;
-        if (talent <= 0)
-            return;
+
         strengths.TryGetValue(spellId, out var current);
         strengths[spellId] = CombatFormulas.GrowMastery(current, talent);
 
-        // The effective sheet holds a DeepClone of Magic and only refreshes on
-        // InventoryChangedEvent (PartyMember.InventoryChanged → UpdateSheet; SheetChangedEvent
-        // has no subscribers). Without this the next cast reads the STALE mastery — M stuck at
-        // its battle-start value no matter how much the caster practises.
-        Raise(new UAlbion.Game.Events.Inventory.InventoryChangedEvent(
-            new UAlbion.Formats.Assets.Inv.InventoryId(sheet.Id)));
+        // The effective sheet holds a copy that is only renewed by this event
+        Raise(new Events.Inventory.InventoryChangedEvent(new Formats.Assets.Inv.InventoryId(sheet.Id)));
     }
+
+    // ------------------------------------------------------------------ events of the round
 
     /// <summary>
-    /// Target-AREA enumeration (RE 5B fcn.0005ef24/fcn.0005fb21): RowOfMonsters hits
-    /// every enemy in the picked tile's 6-tile grid row; AllMonsters hits every
-    /// living enemy; DeadParty (0x04) is actually the WHOLE LIVING PARTY; the rest
-    /// are single-target. Each recipient runs the effect (and its own gate)
-    /// separately. GoddessWrath manages its own victims (the random picker).
-    /// Shared by spellbook casts and magic-item uses — the original's cast core is the
-    /// same code path for both (RE 5B fcn.0005fdf7; only the mastery multiplier differs).
+    /// Once per round every trap with somebody on it goes off, friend or foe. It doesn't matter whether he has
+    /// just arrived or has been standing there all the time.
     /// </summary>
-    // Fire the cast-visual event for the recipient tiles (skipped when there are none, e.g.
-    // pure self-buffs, which have no CombatSpellFx entry anyway).
-    void RaiseSpellCastVisual(ICombatParticipant caster, SpellId spellId, List<ICombatParticipant> recipients)
+    async AlbionTask SpringTraps()
     {
-        if (recipients == null || recipients.Count == 0)
-            return;
-        var targetTiles = new List<int>(recipients.Count);
-        foreach (var r in recipients)
+        for (int tile = 0; tile < CombatGrid.Size; tile++)
         {
-            int t = TileOf(r);
-            if (t >= 0) targetTiles.Add(t);
+            if (_traps[tile] is not { } trap || _tiles[tile] is not { } victim)
+                continue;
+
+            Say(Base.SystemText.CombatMsg_XTriggeredATrap, victim, victim);
+            await Talk();
+
+            int strength = Spells.SpellSuccessGate.Margin(BuildContext(null, victim, tile, trap.Strength), victim.Participant);
+            if (!trap.Stays)
+                _traps[tile] = null;
+
+            if (strength > 0)
+                Damage(victim, Math.Max(1, strength * trap.Damage / 100));
+
+            await Settle();
+            await Talk();
+            if (_combatEnded)
+                return;
         }
-        if (targetTiles.Count > 0)
-            Raise(new CombatSpellCastEvent(spellId, TileOf(caster), targetTiles));
     }
 
-    List<ICombatParticipant> EnumerateSpellRecipients(
-        ICombatParticipant caster, SpellId spellId, UAlbion.Formats.Assets.SpellData spell,
-        int targetTile, out bool selfManagedArea)
+    static (Base.SystemText Begin, Base.SystemText End)? EffectTexts(CombatBuffs.BuffKind kind) => kind switch
     {
-        var targets = spell?.Targets ?? default;
-        selfManagedArea = SpellEffectRegistry.TryGet(spellId, out var registered)
-                          && registered is Spells.GoddessWrathEffect;
+        CombatBuffs.BuffKind.Berserk => (Base.SystemText.CombatEffect_XHasBeenMagicallyAccelerated, Base.SystemText.CombatEffect_XMagicalAccelerationIsOver),
+        CombatBuffs.BuffKind.Freeze => (Base.SystemText.CombatEffect_XIsFrozen, Base.SystemText.CombatEffect_XIsNotFrozenAnymore),
+        CombatBuffs.BuffKind.Strength => (Base.SystemText.CombatEffect_XHasGoneBerserk, Base.SystemText.CombatEffect_XIsNoLongerBerserk), // One of several
+        _ => null
+    };
 
-        var recipients = new List<ICombatParticipant>();
-        switch (SpellTargeting.Classify(targets, selfManagedArea))
+    async AlbionTask WearOffEffects()
+    {
+        foreach (var (participant, kind) in CombatBuffs.TickRound())
         {
-            case SpellArea.AllMonsters:
-                recipients.AddRange(EnumerateTilesRowMajor(enemyOf: caster));
-                break;
+            if (EffectTexts(kind) is not { } texts || Find(participant) is not { IsGone: false } x)
+                continue;
 
-            case SpellArea.Row:
-            {
-                int row = targetTile >= 0
-                    ? targetTile / SavedGame.CombatColumns
-                    : TileOf(LiveParticipants(forParty: !IsParty(caster)).FirstOrDefault());
-                if (row >= 0)
-                    foreach (var p in EnumerateTilesRowMajor(enemyOf: caster))
-                        if (TileOf(p) / SavedGame.CombatColumns == row)
-                            recipients.Add(p);
-                break;
-            }
-
-            case SpellArea.WholeParty:
-                // 0x04 = whole living party (the "DeadParty" name predates the RE).
-                recipients.AddRange(LiveParticipants(forParty: IsParty(caster)));
-                break;
-
-            default: // SpellArea.SingleTarget
-            {
-                var single = targetTile >= 0 && targetTile < _tiles.Length ? _tiles[targetTile] : null;
-                if (single == null || LifePoints(single) <= 0)
-                {
-                    // Empty / dead tile picked: monster-targeting spells retarget the
-                    // nearest live enemy (like melee); party-targeting ones self-cast.
-                    single = SpellTargeting.IsOffensive(targets)
-                        ? LiveParticipants(forParty: !IsParty(caster)).FirstOrDefault() ?? caster
-                        : caster;
-                }
-                recipients.Add(single);
-                break;
-            }
+            Say(texts.End, args: x.Sheet);
+            await Talk();
         }
-
-        return recipients;
     }
 
-    /// <summary>
-    /// Resolve a queued magic-item use: cast the item's spell with no SP cost; a charge
-    /// (or one consumable) is consumed on success via ConsumeItemChargeEvent below.
-    /// </summary>
-    void UseQueuedItem(ICombatParticipant user, QueueCombatActionEvent pending)
+    // ------------------------------------------------------------------ the fallen
+
+    async AlbionTask AnnounceFallenMembers()
     {
-        // The combat UI resolves the item's spell before queueing; a harness/script queue
-        // may pass only the item — resolve its spell here so both paths behave the same.
-        if (pending.Spell.IsNone && !pending.Item.IsNone)
+        while (_fallen.TryDequeue(out var member))
         {
-            var itemSpell = Assets.LoadItem(pending.Item)?.Spell ?? default;
-            if (!itemSpell.IsNone)
-                pending = pending with { Spell = itemSpell };
-        }
-
-        if (user == null || pending.Spell.IsNone)
-            return;
-
-        // CMB-03 (area half): item casts run the same target-area enumeration as spellbook
-        // casts — the original's cast core is shared, so an area item-spell (e.g. a wand
-        // firing Frost Avalanche) hits its whole row/side rather than a single tile.
-        var spell = Assets.LoadSpell(pending.Spell);
-        var recipients = EnumerateSpellRecipients(user, pending.Spell, spell, pending.TargetTile, out bool selfManagedArea);
-        if (recipients.Count == 0 && !selfManagedArea)
-        {
-            // Nothing in the area: fizzle (SYSTEXTS 698 — a message, not a sample); no charge
-            // is consumed — matches the spell path's zero-continuation rule (RE 5B).
-            ShowCombatMessage(Base.SystemText.Magic_XSpellDoesNotHitAnybody, user);
-            Info($"[Combat] {user.SheetId} uses item {pending.Item} ({pending.Spell}) but nothing is in the area (fizzle)");
-            return;
-        }
-
-        var rng = Resolve<IRandom>();
-        SpellCastContext BuildContext(ICombatParticipant target) => new()
-        {
-            Caster = user,
-            Target = target,
-            CombatTargetPosition = pending.TargetTile,
-            SpellStrength = 1,
-            // Item casts run at the FLAT multiplier 50 (RE 5B: cast core fcn.0005fdf7
-            // @0x5fe34 returns 0x32 for any item slot) — no SP cost, no mastery growth.
-            MasteryMultiplier = 50,
-            Random = max => rng.Generate(max),
-            RaiseEvent = Raise,
-            ApplyDamage = ApplyDirectDamage,
-            ApplyHeal = ApplyDirectHeal,
-            PlaceTrap = (tile, damage) => _traps[tile] = damage,
-            RemoveTrap = tile => _traps.Remove(tile),
-            GetLiveEnemies = () => EnumerateTilesRowMajor(enemyOf: user).ToList(),
-            GetAllies = () => LiveParticipants(forParty: IsParty(user)).ToList(),
-            HoursAwake = () => TryResolve<IGameState>()?.HoursSinceResting ?? 0,
-            ModifySp = ModifySpellPoints,
-            GetActiveSpellPct = LookupActiveSpellPct,
-            InstantKill = p => ApplyDirectDamage(p, Math.Max(1, LifePoints(p))),
-            SoulRise = p => Raise(new CombatSoulRiseEvent(TileOf(p))),
-            // CMB-03: item casts need the same condition hooks as spellbook casts, otherwise
-            // InflictStatusEffect falls back to the PartySheet-only event path and silently
-            // no-ops against monsters.
-            ApplyCondition = (p, c) => ApplyCondition(p, c),
-            GetConditions = Conditions
-        };
-
-        RaiseSpellCastVisual(user, pending.Spell, recipients);
-
-        var outcome = SpellCastOutcome.Failed;
-        if (selfManagedArea)
-        {
-            outcome = SpellEffectRegistry.Cast(pending.Spell, BuildContext(recipients.FirstOrDefault() ?? user));
-        }
-        else
-        {
-            foreach (var recipient in recipients)
+            Say(Base.SystemText.Condition_XIsUnconscious, subject: member);
+            await Talk();
+            await Resolve<IEventActionManager>().Perform(new EventAction(ActionType.CombatantDies)
             {
-                var result = SpellEffectRegistry.Cast(pending.Spell, BuildContext(recipient));
-                // Same outcome precedence as spellbook casts (CMB-02): Hit > Resisted > Failed,
-                // so one no-op recipient can't turn a landed area cast into a free one.
-                if (result == SpellCastOutcome.Hit || (result == SpellCastOutcome.Resisted && outcome != SpellCastOutcome.Hit))
-                    outcome = result;
-                if (Exchange == null || _combatEnded)
-                    return; // an area kill may have ended the battle mid-loop
-            }
-        }
+                Actor = ActionActor.PartyMember,
+                ActorId = member.MemberId,
+                InCombat = true
+            });
 
-        Info($"[Combat] {user.SheetId} uses item {pending.Item} ({pending.Spell}) at tile {pending.TargetTile} ({recipients.Count} target(s)): {outcome}");
-        TraceLog.Emit("combat_use_item", ("actor", user.SheetId), ("item", pending.Item), ("spell", pending.Spell), ("targets", recipients.Count), ("outcome", outcome));
-
-        if (outcome != SpellCastOutcome.Failed)
-        {
-            Raise(new CombatCastEvent(pending.Spell)); // cast SFX (CombatAudio)
-
-            // Consume a charge from the item that was used (party members only —
-            // monster items aren't tracked in inventories).
-            if (user.SheetId.Type == AssetType.PartySheet && !pending.Item.IsNone)
-                Raise(new ConsumeItemChargeEvent(new PartyMemberId(AssetType.PartyMember, user.SheetId.Id), pending.Item));
+            if (_combatEnded)
+                return;
         }
     }
 }

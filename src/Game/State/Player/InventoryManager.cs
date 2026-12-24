@@ -62,7 +62,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         On<ReadSpellScrollEvent>(OnReadSpellScroll);
         On<ConsumeItemChargeEvent>(OnConsumeCharge);
         On<ConsumeItemSlotChargeEvent>(OnConsumeSlotCharge);
-        On<ConsumeAmmoEvent>(OnConsumeAmmo);
+        On<UseUpItemEvent>(OnUseUpItem);
         On<BreakInventorySlotEvent>(OnBreakSlot);
         On<RepairInventorySlotEvent>(OnRepairSlot);
         On<IdentifyInventorySlotEvent>(OnIdentifySlot);
@@ -997,73 +997,28 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         }
     }
 
-    void OnConsumeAmmo(ConsumeAmmoEvent e)
+    // A shot, or a weapon that was thrown: taken from the backpack as long as there are any
+    void OnUseUpItem(UseUpItemEvent e)
     {
-        // One round per ranged strike (fcn.0004f3e2/fcn.0004f4da): the backpack stack
-        // depletes first (in the original it refills the equipped ammo slot), then the
-        // equipped stack itself.
-        var invId = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
-        var inv = _getInventory(invId);
-        if (inv == null)
+        var id = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
+        var inventory = _getInventory(id);
+        if (inventory == null)
             return;
 
-        ItemSlot equipped = null;
-        // Backpack slots first
-        for (int i = 0; i < (int)ItemSlotId.NormalSlotCount; i++)
-        {
-            var slot = inv.Slots[i];
-            if (IsMatchingAmmo(slot, e.AmmoType))
-            {
-                DecrementAmmo(slot, invId, e.MemberId);
-                return;
-            }
-        }
-
-        foreach (var slot in inv.EnumerateBodyParts())
-            if (equipped == null && IsMatchingAmmo(slot, e.AmmoType))
-                equipped = slot;
-
-        if (equipped != null)
-            DecrementAmmo(equipped, invId, e.MemberId);
+        UAlbion.Game.Combat.CombatEquipment.UseUp(inventory, e.SlotId);
+        Update(id);
     }
 
-    bool IsMatchingAmmo(ItemSlot slot, AmmunitionType ammoType)
-    {
-        if (slot == null || slot.Item.Type != AssetType.Item || slot.Amount == 0)
-            return false;
-        if ((slot.Flags & ItemSlotFlags.Broken) != 0)
-            return false;
-        var item = _getItem(slot.Item);
-        return item != null && item.TypeId == ItemType.Ammo && item.AmmoType == ammoType;
-    }
-
-    void DecrementAmmo(ItemSlot slot, InventoryId invId, PartyMemberId member)
-    {
-        slot.Amount--;
-        if (slot.Amount == 0)
-            slot.Clear();
-        Info($"[Inv] {member} spends one round of ammo ({slot.Amount} left in slot)");
-        Raise(new InventoryChangedEvent(invId));
-    }
-
+    // Something broke in a fight. The battle puts it with the loot, so here it only disappears.
     void OnBreakSlot(BreakInventorySlotEvent e)
     {
-        // Combat equipment wear (MAIN.EXE fcn.0004f920): flag the slot broken (the item
-        // id never changes — RE batch 4 confirmed there is NO morph) and show the
-        // "X is broken!" message. The original moves the broken item to the post-combat
-        // loot list and empties the slot; we keep it equipped with the Broken flag — a
-        // deliberate equivalent-outcome deviation. RepairItem clears the flag.
-        var invId = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
-        var inv = _getInventory(invId);
-        var slot = inv?.GetSlot(e.SlotId);
-        if (slot == null || slot.Item.Type != AssetType.Item || (slot.Flags & ItemSlotFlags.Broken) != 0)
+        var id = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
+        var slot = _getInventory(id)?.GetSlot(e.SlotId);
+        if (slot == null || slot.Item.IsNone)
             return;
 
-        slot.Flags |= ItemSlotFlags.Broken;
-        var item = _getItem(slot.Item);
-        var tf = Resolve<ITextFormatter>();
-        Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.CombatMsg_XIsBroken, item)));
-        Raise(new InventoryChangedEvent(invId));
+        UAlbion.Game.Combat.CombatEquipment.TakeOne(slot);
+        Update(id);
     }
 
     void OnRepairSlot(RepairInventorySlotEvent e)

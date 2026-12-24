@@ -36,10 +36,12 @@ public static class SpellSuccessGate
         if (target.SheetId.Type != AssetType.PartySheet)
         {
             int classBits = target.Effective.UnknownE;
-            if (exclMask != 0 && (classBits & exclMask) != 0)
-                return 0; // excluded creature type (exclusion beats inclusion)
-            if (inclMask != 0xFFFF && (classBits & inclMask) == 0)
-                return 0; // unaffected creature type
+            bool isExcluded = exclMask != 0 && (classBits & exclMask) != 0; // exclusion beats inclusion
+            if (isExcluded || inclMask != 0xFFFF && (classBits & inclMask) == 0)
+            {
+                context.ReportDefence?.Invoke(target, SpellDefence.Immune);
+                return 0;
+            }
         }
 
         int resist = target.Effective.Attributes?.MagicResistance?.Current ?? 0;
@@ -52,7 +54,9 @@ public static class SpellSuccessGate
             resist += resist * shieldPct / 100;
         }
 
-        return context.MasteryMultiplier - resist;
+        int margin = context.MasteryMultiplier - resist;
+        context.ReportDefence?.Invoke(target, margin <= 0 ? SpellDefence.Complete : resist > 0 ? SpellDefence.Partial : SpellDefence.None);
+        return margin;
     }
 
     public static bool Lands(SpellCastContext context, ICombatParticipant target, int classMask = 0xFFFF)

@@ -62,12 +62,8 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     // The post-combat booty window. Must be awaited (the battle's combat-end flow blocks on
     // it before popping the combat scene — otherwise the scene teardown tears the window down
     // before it renders), so this is an async handler, not a fire-and-forget Show().
-    async AlbionTask OnShowBattleLoot(ShowBattleLootEvent e)
-    {
-        var dialog = AttachChild(new BattleLootDialog(MaxLayer + 1, e.Items, e.Gold, e.Rations));
-        await dialog.Show();
-        dialog.Remove();
-    }
+    AlbionTask OnShowBattleLoot(ShowBattleLootEvent e)
+        => AttachChild(new BattleLootDialog(MaxLayer + 1, e.Items, e.Gold, e.Rations)).Done;
 
     AlbionTask<bool> OnYesNoPrompt(YesNoPromptEvent e)
     {

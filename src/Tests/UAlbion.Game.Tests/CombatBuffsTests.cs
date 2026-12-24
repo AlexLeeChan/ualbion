@@ -82,7 +82,7 @@ public class CombatBuffsTests
     [Fact]
     public void TrapEffect_Places_And_RemoveTrap_Removes()
     {
-        var traps = new System.Collections.Generic.Dictionary<int, int>();
+        var traps = new System.Collections.Generic.Dictionary<int, CombatTrap>();
         var trap = new TrapSpellEffect(new SpellId(97), k: 10);
         var remove = new RemoveTrapEffect(new SpellId(105));
 
@@ -90,12 +90,12 @@ public class CombatBuffsTests
         {
             CombatTargetPosition = 7,
             MasteryMultiplier = 100, // full mastery → trap damage = K
-            PlaceTrap = (tile, dmg) => traps[tile] = dmg,
+            PlaceTrap = (tile, x) => traps[tile] = x,
             RemoveTrap = tile => traps.Remove(tile)
         };
 
         Assert.Equal(SpellCastOutcome.Hit, trap.Apply(placeCtx));
-        Assert.Equal(10, traps[7]); // max(1, M*K/100) = 100*10/100
+        Assert.Equal(new CombatTrap(100, 10, false), traps[7]);
 
         Assert.Equal(SpellCastOutcome.Hit, remove.Apply(placeCtx));
         Assert.Empty(traps);

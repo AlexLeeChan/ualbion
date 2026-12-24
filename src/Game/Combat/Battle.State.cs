@@ -1,199 +1,212 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using UAlbion.Api.Eventing;
-using UAlbion.Api.Visual;
 using UAlbion.Config;
-using UAlbion.Core.Visual;
-using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
-using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Combat;
-using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Combat;
 
-// Life points, spell points and conditions
+// Life points, spell points, conditions and skills. Those of the party belong to the game and are changed by events, a
+// monster has its own sheet that ends with the battle.
 public partial class Battle
 {
-    /// <summary>
-    /// Safely convert a combat participant's SheetId to a TargetId for events that flow
-    /// through SheetApplier (ChangeStatusEvent, DataChangeEvent, etc.). TargetId only
-    /// accepts PartyMember / NpcSheet / Target / None — passing a raw PartySheet or
-    /// MonsterSheet throws ArgumentOutOfRangeException at construction time. For party
-    /// members we map PartySheet.N → PartyMember.N (same numeric id, different enum
-    /// namespace). For monsters there is no equivalent target — their state lives in
-    /// Battle._liveHp + ICombatParticipant.Effective, so the caller should skip the
-    /// event-raise instead.
-    /// </summary>
-    static TargetId? TryToTarget(ICombatParticipant p)
+    static TargetId Target(Combatant member) => new(AssetType.PartyMember, member.Participant.SheetId.Id);
+    static int LifePoints(Combatant x) => x.Sheet?.Combat?.LifePoints?.Current ?? 0;
+    static int SpellPoints(Combatant x) => x.Sheet?.Magic?.SpellPoints?.Current ?? 0;
+
+    static PlayerConditions Conditions(Combatant x)
     {
-        if (p?.SheetId == null) return null;
-        var sheetId = p.SheetId;
-        if (sheetId.Type == UAlbion.Config.AssetType.PartySheet)
-            return new TargetId(UAlbion.Config.AssetType.PartyMember, sheetId.Id);
-        // Monsters / other types: no compatible TargetId mapping.
-        return null;
+        var conditions = x.Sheet?.Combat?.Conditions ?? 0;
+        return CombatBuffs.IsFrozen(x.Participant) ? conditions | PlayerConditions.Paralysed : conditions;
     }
 
-    /// <summary>
-    /// Apply non-melee damage (spells, traps) through the same HP-shadow + DataChangeEvent
-    /// plumbing as melee hits, so deaths/unconsciousness resolve identically.
-    /// </summary>
-    // Playthrough Test Cockpit toggles: GodMode = party members take no damage; OneShotKill =
-    // monsters die in one hit. Applied at both damage chokepoints (direct + melee). No-op unless
-    // the debug var is set, so the combat hot path cost is a single bool read.
-    int ApplyDebugDamageOverride(ICombatParticipant target, int amount)
+    static bool IsEndMonster(Combatant x) => !x.IsParty && ((x.Sheet?.UnknownE ?? 0) & 0x80) != 0;
+    static int EffectiveSpeed(Combatant x) => (x.Sheet?.Attributes?.Speed?.Current ?? 0) + CombatBuffs.Bonus(x.Participant, CombatBuffs.BuffKind.Speed);
+    static int StepsPerRound(Combatant x) => CombatGrid.Steps(x.Sheet?.Attributes?.Speed?.Current ?? 0);
+
+    /// <summary>What a blow does without the strength. Somebody with bare hands and no claws can't hurt anybody.</summary>
+    static int BaseDamage(Combatant x) => x.Sheet?.Combat == null
+        ? 0
+        : DamageCalculator.TotalAttack(x.Sheet.Combat) + CombatBuffs.Bonus(x.Participant, CombatBuffs.BuffKind.Attack);
+
+    static int Skill(Combatant x, CombatBuffs.BuffKind kind)
     {
-        if (target == null)
-            return amount;
+        var skills = x.Sheet?.Skills;
+        int skill = (kind switch
+        {
+            CombatBuffs.BuffKind.CloseCombatSkill => skills?.CloseCombat?.Current,
+            CombatBuffs.BuffKind.RangedCombatSkill => skills?.RangedCombat?.Current,
+            CombatBuffs.BuffKind.CritSkill => skills?.CriticalChance?.Current,
+            _ => null
+        } ?? 0) + CombatBuffs.Bonus(x.Participant, kind);
 
-        if (target.SheetId.Type == AssetType.PartySheet)
-            return ReadVar(V.User.Debug.GodMode) ? 0 : amount;
-
-        return ReadVar(V.User.Debug.OneShotKill) ? Math.Max(amount, LifePoints(target)) : amount;
+        bool isWeaponSkill = kind != CombatBuffs.BuffKind.CritSkill;
+        return DamageCalculator.EffectiveSkill(skill, isWeaponSkill, (Conditions(x) & PlayerConditions.Blind) != 0);
     }
 
-    void ApplyDirectDamage(ICombatParticipant target, int amount)
+    static void Change(Combatant monster, Action<CharacterSheet> change)
     {
-        if (target == null)
+        change(monster.Monster.Sheet);
+        monster.Monster.Refresh();
+    }
+
+    // Playthrough Test Cockpit toggles: GodMode = party members take no damage; OneShotKill = monsters die in one hit.
+    int ApplyDebugDamageOverride(Combatant victim, int amount)
+        => victim.IsParty
+            ? ReadVar(V.User.Debug.GodMode) ? 0 : amount
+            : ReadVar(V.User.Debug.OneShotKill) ? Math.Max(amount, LifePoints(victim)) : amount;
+
+    /// <summary>Take life points away without any fuss</summary>
+    void LoseLife(Combatant victim, int amount)
+    {
+        var loss = (ushort)Math.Clamp(amount, 0, ushort.MaxValue);
+        if (victim.IsParty)
+            Raise(new DataChangeEvent(Target(victim), ChangeProperty.Health, NumericOperation.SubtractAmount, loss));
+        else
+        {
+            Change(victim, x =>
+            {
+                x.Combat.LifePoints.Current = (ushort)Math.Max(0, x.Combat.LifePoints.Current - loss);
+                if (x.Combat.LifePoints.Current == 0)
+                    x.Combat.Conditions |= PlayerConditions.Unconscious;
+            });
+        }
+    }
+
+    readonly Queue<Combatant> _fallen = [];
+
+    /// <summary>Hurt somebody. It wakes him up, and he may lose consciousness or die.</summary>
+    void Damage(Combatant victim, int amount)
+    {
+        if (victim.IsGone)
             return;
-        amount = ApplyDebugDamageOverride(target, amount);
+
+        amount = ApplyDebugDamageOverride(victim, amount);
         if (amount <= 0)
             return;
 
-        var clamped = (ushort)Math.Min(ushort.MaxValue, amount);
-        var current = LifePoints(target);
-        var next = Math.Max(0, current - clamped);
-        _liveHp[target] = next;
+        int tile = victim.Tile;
+        ClearCondition(victim, PlayerCondition.Asleep);
+        LoseLife(victim, amount);
+        bool isDead = LifePoints(victim) == 0;
 
-        var targetId = TryToTarget(target);
-        if (targetId != null)
-            Raise(new DataChangeEvent(targetId.Value, ChangeProperty.Health, NumericOperation.SubtractAmount, clamped));
+        Info($"[Combat] {victim.Participant.SheetId} takes {amount} damage (HP {LifePoints(victim)})");
+        TraceLog.Emit("combat_damage", ("victim", victim.Participant.SheetId), ("tile", tile), ("damage", amount), ("hp", LifePoints(victim)));
+        Raise(new CombatHitEvent(tile, amount, isDead, false));
+        Say(Base.SystemText.CombatMsg_XReceivesNDamage, victim: victim, args: amount);
 
-        Info($"[Combat] {target.SheetId} takes {clamped} damage (HP {next})");
-        Raise(new CombatHitEvent(TileOf(target), clamped, next == 0, false));
-        if (next == 0)
-            RemoveMonsterCorpse(target);
-    }
-
-    void ApplyDirectHeal(ICombatParticipant target, int amount)
-    {
-        if (target == null || amount <= 0)
+        if (!isDead)
             return;
 
-        var clamped = (ushort)Math.Min(ushort.MaxValue, amount);
-        var max = target.Effective?.Combat?.LifePoints?.Max ?? int.MaxValue;
-        var next = Math.Min(max, LifePoints(target) + clamped);
-        _liveHp[target] = next;
-
-        var targetId = TryToTarget(target);
-        if (targetId != null)
-            Raise(new DataChangeEvent(targetId.Value, ChangeProperty.Health, NumericOperation.AddAmount, clamped));
-
-        Raise(new CombatHitEvent(TileOf(target), clamped, false, true));
-    }
-
-    /// <summary>
-    /// Per-combatant turn gate — mirror of the original combat.c PerCombatantTurnGate
-    /// (fcn.0004bf77 in MAIN.EXE). Asleep / Paralysed combatants skip their turn.
-    /// Insane combatants still act but with random behaviour (which our auto-resolve
-    /// already approximates with a deterministic melee swing).
-    /// </summary>
-    // Merged conditions: the Effective sheet (party + monster base) plus the monster shadow.
-    UAlbion.Formats.Assets.Sheets.PlayerConditions Conditions(ICombatParticipant p)
-    {
-        var conds = p?.Effective?.Combat?.Conditions ?? UAlbion.Formats.Assets.Sheets.PlayerConditions.None;
-        if (p != null && _liveConditions.TryGetValue(p, out var extra))
-            conds |= extra;
-        return conds;
-    }
-
-    // Apply a status condition to any combatant: party → persistent sheet via ChangeStatusEvent;
-    // monster → the transient _liveConditions shadow. Returns true if newly applied.
-    bool ApplyCondition(ICombatParticipant p, UAlbion.Formats.Assets.Sheets.PlayerCondition condition)
-    {
-        if (p == null) return false;
-        var flag = UAlbion.Formats.Assets.Sheets.PlayerConditionExtensions.ToFlag(condition);
-        if ((Conditions(p) & flag) != 0) return false; // already present
-
-        var target = TryToTarget(p);
-        if (target != null)
-        {
-            Raise(new ChangeStatusEvent(target.Value, condition, NumericOperation.AddAmount, 1));
-        }
+        if (victim.IsParty)
+            _fallen.Enqueue(victim);
         else
         {
-            _liveConditions.TryGetValue(p, out var cur);
-            _liveConditions[p] = cur | flag;
+            _experience += victim.Sheet.ExperienceReward;
+            LeaveBehind(victim);
         }
-        return true;
+
+        Leave(victim);
     }
 
-    bool CanAct(ICombatParticipant p)
+    void Heal(Combatant patient, int amount)
     {
-        var conds = Conditions(p);
-        // UnconsciousMask = Unconscious | Poisoned | Asleep — none of these can act.
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.UnconsciousMask) != 0)
-            return false;
-        if ((conds & UAlbion.Formats.Assets.Sheets.PlayerConditions.Paralysed) != 0)
-            return false;
-        // Frost-line freeze (the original's kind-1 round-timed buff sets Paralysed and
-        // clears it at expiry; we model it directly as a timed turn-skip).
-        if (p != null && CombatBuffs.IsFrozen(p))
-            return false;
-        return true;
-    }
-
-    int LifePoints(ICombatParticipant p)
-    {
-        if (p == null) return 0;
-        if (_liveHp.TryGetValue(p, out var hp))
-            return hp;
-        // Lazy seed from Effective on first read; subsequent damage updates the shadow.
-        var initial = p.Effective?.Combat?.LifePoints?.Current ?? 0;
-        _liveHp[p] = initial;
-        return initial;
-    }
-
-    /// <summary>
-    /// Add (+) or drain (−) SP on a combatant: party members via Mana events (persistent
-    /// sheet), monsters via the battle SP shadow. Used by Steal Magic.
-    /// </summary>
-    void ModifySpellPoints(ICombatParticipant p, int delta)
-    {
-        if (p == null || delta == 0)
+        if (amount <= 0)
             return;
 
-        if (p.SheetId.Type == AssetType.PartySheet)
-        {
-            var target = new TargetId(AssetType.PartyMember, p.SheetId.Id);
-            var op = delta > 0 ? NumericOperation.AddAmount : NumericOperation.SubtractAmount;
-            Raise(new DataChangeEvent(target, ChangeProperty.Mana, op, (ushort)Math.Min(ushort.MaxValue, Math.Abs(delta))));
-        }
+        var gain = (ushort)Math.Min(ushort.MaxValue, amount);
+        if (patient.IsParty)
+            Raise(new DataChangeEvent(Target(patient), ChangeProperty.Health, NumericOperation.AddAmount, gain));
         else
         {
-            int max = p.Effective?.Magic?.SpellPoints?.Max ?? int.MaxValue;
-            _liveSp[p] = Math.Clamp(SpellPoints(p) + delta, 0, max);
+            Change(patient, x =>
+            {
+                var lp = x.Combat.LifePoints;
+                lp.Current = (ushort)Math.Clamp(lp.Current + gain, lp.Current, Math.Max(lp.Current, lp.Max));
+            });
+        }
+
+        Raise(new CombatHitEvent(patient.Tile, gain, false, true));
+    }
+
+    void ChangeSpellPoints(Combatant x, int delta)
+    {
+        if (x.IsParty)
+        {
+            var operation = delta > 0 ? NumericOperation.AddAmount : NumericOperation.SubtractAmount;
+            Raise(new DataChangeEvent(Target(x), ChangeProperty.Mana, operation, (ushort)Math.Min(ushort.MaxValue, Math.Abs(delta))));
+        }
+        else
+            Change(x, s => s.Magic.SpellPoints.Current = (ushort)Math.Clamp(s.Magic.SpellPoints.Current + delta, 0, s.Magic.SpellPoints.Max));
+    }
+
+    /// <summary>The conditions of the party are announced, a monster just has them.</summary>
+    void SetCondition(Combatant x, PlayerCondition condition)
+    {
+        if ((Conditions(x) & condition.ToFlag()) != 0)
+            return;
+
+        if (x.IsParty)
+        {
+            Raise(new ChangeStatusEvent(Target(x), condition, NumericOperation.AddAmount, 1));
+            Say((Base.SystemText)((int)Base.SystemText.Condition_XIsUnconscious + (int)condition), subject: x);
+        }
+        else
+            Change(x, s => s.Combat.Conditions |= condition.ToFlag());
+    }
+
+    void ClearCondition(Combatant x, PlayerCondition condition)
+    {
+        if ((x.Sheet.Combat.Conditions & condition.ToFlag()) == 0)
+            return;
+
+        if (x.IsParty)
+            Raise(new ChangeStatusEvent(Target(x), condition, NumericOperation.SubtractAmount, 1));
+        else
+            Change(x, s => s.Combat.Conditions &= ~condition.ToFlag());
+    }
+
+    /// <summary>These don't outlast the fight, whatever its result.</summary>
+    void ClearCombatScopedConditions()
+    {
+        foreach (var member in _combatants.Where(x => x.IsParty))
+        {
+            ClearCondition(member, PlayerCondition.Irritated);
+            ClearCondition(member, PlayerCondition.Asleep);
+            ClearCondition(member, PlayerCondition.Panicking);
+            ClearCondition(member, PlayerCondition.Fleeing);
+            ClearCondition(member, PlayerCondition.Paralysed);
         }
     }
 
-    /// <summary>
-    /// Current SP: party members read their live sheet (Mana events keep it current);
-    /// monsters use the battle-scoped shadow so casts actually drain their pool.
-    /// </summary>
-    int SpellPoints(ICombatParticipant p)
+    /// <summary>Active-spell percent for party combatants (0 for monsters — the table is party-only).</summary>
+    int ActiveSpell(Combatant x, int type)
+        => x is { IsParty: true } ? TryResolve<IGameState>()?.GetActiveSpellPct(x.MemberId, type) ?? 0 : 0;
+
+    /// <summary>Things in the mutable inventory of a monster, or an event for those of the party</summary>
+    void UseUp(Combatant x, ItemSlotId hand)
     {
-        if (p == null) return 0;
-        if (p.SheetId.Type == AssetType.PartySheet)
-            return p.Effective?.Magic?.SpellPoints?.Current ?? 0;
-        if (_liveSp.TryGetValue(p, out var sp))
-            return sp;
-        var initial = p.Effective?.Magic?.SpellPoints?.Current ?? 0;
-        _liveSp[p] = initial;
-        return initial;
+        if (x.IsParty)
+            Raise(new Events.UseUpItemEvent(x.MemberId, hand));
+        else
+            Change(x, s => CombatEquipment.UseUp(s.Inventory, hand));
+    }
+
+    // Diagnostic kill-injection (see CombatDamageEvent): the same way as a strike
+    void OnCombatDamage(CombatDamageEvent e)
+    {
+        if (_combatEnded || _roundInProgress)
+            return;
+
+        foreach (var victim in Present.Where(x => e.Tile < 0 ? !x.IsParty : x.Tile == e.Tile).ToList())
+            Damage(victim, e.Amount);
+
+        if (Present.Any())
+            CheckBattleOver();
     }
 }

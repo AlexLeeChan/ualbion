@@ -50,6 +50,10 @@ public class ScaledPicturesTests
         public int GetLifePoints(ICombatParticipant participant) => 1;
         public int GetSpellPoints(ICombatParticipant participant) => 1;
         public PlayerConditions GetConditions(ICombatParticipant participant) => 0;
+        public CombatOrder GetOrder(ICombatParticipant participant) => CombatOrder.None;
+        public Base.SystemText? GetObstacle(ICombatParticipant participant, CombatAction action) => null;
+        public bool HasTrap(int tileIndex) => false;
+        public bool CanAdvance => false;
     }
 
     sealed class Scene
@@ -172,6 +176,8 @@ public class ScaledPicturesTests
         {
             if (e is CombatWalkEvent walk)
                 ((Fighter)field.GetTile(walk.FromTile)).CombatPosition = walk.Waypoints[^1];
+            if (e is CombatFleeEvent flight)
+                field.Fighters.Remove(field.GetTile(flight.TileIndex));
             if (e != null)
                 scene.Exchange.Raise((IEvent)e, null);
             if (e is CombatHitEvent { Killed: true } hit)
@@ -188,8 +194,19 @@ public class ScaledPicturesTests
 
     [Fact]
     public void MonstersAndShadows() => Compare(
-        x => Fight(x, new CombatTurnHighlightEvent(MonsterTile), new CombatWalkEvent(SecondTile, [SecondTile + 6, SecondTile + 7])),
+        x => Fight(x,
+            new CombatAnimationEvent(MonsterTile, CombatAnimationId.Melee),
+            new CombatWalkEvent(SecondTile, [SecondTile + 6, SecondTile + 7]),
+            new CombatFleeEvent(FlyingTile)),
         nameof(Base.MonsterGfx) + ".Skrinn1", nameof(Base.MonsterGfx) + ".Rinrii1");
+
+    [Fact]
+    public void BlowsAndShots() => Compare(
+        x => Fight(x,
+            new CombatBlowEvent(MonsterTile),
+            new CombatShotEvent(PartyTile, FlyingTile, 0),
+            new CombatShotEvent(MonsterTile, PartyTile, 8)),
+        nameof(Base.CombatGfx) + ".DamageSwipe", nameof(Base.CombatGfx) + ".Arrow2Away", nameof(Base.CombatGfx) + ".BoltGreen");
 
     [Fact]
     public void HitsAndCorpses() => Compare(
