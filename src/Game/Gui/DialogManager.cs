@@ -42,6 +42,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         On<CombatDialogEvent>(e => AttachChild(new CombatDialog(MaxLayer + 1, e.Battle)));
         OnAsync<ShowBattleLootEvent>(OnShowBattleLoot);
         On<SessionEndingEvent>(_ => CheckSession());
+        OnAsync<WaitForClickEvent>(_ => AttachChild(new InvisibleWaitForClickDialog(MaxLayer + 1)).Task);
         OnAsync<ShowMessageEvent>(e => AttachChild(new TextDialog(e.Text ?? Resolve<ITextFormatter>().Format(e.TextId), default, MaxLayer + 1)).Task);
     }
 

@@ -8,6 +8,31 @@ namespace UAlbion.Game.Entities.Map2D;
 /// <summary>Takes somebody from square to square. Which way he goes says <see cref="Walk2D"/></summary>
 public static class Movement2D
 {
+    /// <summary>
+    /// Scripts lead people without asking whether something is in the way, and nobody loses time by turning round. A step that is
+    /// still going on is taken as done.
+    /// </summary>
+    public static void StartScriptedStep(IMovementState state, int dx, int dy)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.HasTarget)
+            (state.X, state.Y) = (state.MoveToX, state.MoveToY);
+
+        state.FacingDirection = (Math.Sign(dx), Math.Sign(dy)) switch
+        {
+            ( > 0, _) => Direction.East,
+            ( < 0, _) => Direction.West,
+            (_, > 0) => Direction.South,
+            (_, < 0) => Direction.North,
+            _ => state.FacingDirection
+        };
+
+        state.MoveToX = (ushort)(state.X + dx);
+        state.MoveToY = (ushort)(state.Y + dy);
+        state.StartTick = state.MovementTick;
+        state.HasTarget = dx != 0 || dy != 0;
+    }
+
     public static bool Update<TContext>(
         IMovementState state,
         IMovementSettings settings,

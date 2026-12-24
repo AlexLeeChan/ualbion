@@ -18,6 +18,7 @@
 
   "Game.Time.FastTicksPerSecond": 60.0,
   "Game.Time.FastTicksPerSlowTick": 6, // Used by the clock of fights
+  "Game.Time.FastTicksPerUpdate": 3, // One round of the "update" in scripts
   "Game.Time.SpeedIndoors": 187.5, // Seconds of the game per second on 2D maps with large figures
   "Game.Time.SpeedOutdoors": 93.75, // On 2D maps with small figures
   "Game.Time.SpeedIn3D": 37.5,

@@ -50,11 +50,13 @@ public class Npc2D : GameComponent
     readonly byte _npcNumber;
     readonly bool _isLarge;
     readonly Func<int, int, SitMode> _getPosture;
+    readonly Vector3 _tileSize;
     bool _isLocked;
     bool _scriptedMovePending; // #90: a scripted NpcMove is in flight; suppress movement-type AI until done
     bool _isFighting;
 
     MovementSettings _moveSettings;
+    MovementSettings _scriptSettings;
     IGround2D _ground;
     int _targetX;
     int _targetY;
@@ -69,6 +71,7 @@ public class Npc2D : GameComponent
         _mapData = definition ?? throw new ArgumentNullException(nameof(definition));
         _npcNumber = npcNumber;
         _isLarge = isLarge;
+        _tileSize = tileSize;
         _getPosture = getPosture ?? ((_, _) => SitMode.None);
         (_targetX, _targetY) = (_state.X, _state.Y);
 
@@ -85,15 +88,26 @@ public class Npc2D : GameComponent
         ArgumentNullException.ThrowIfNull(sceneObjects);
         sceneObjects.Add(_sprite);
 
-        OnDirectCall<NpcJumpEvent>(OnJump);
-        OnDirectCall<NpcMoveEvent>(OnMove);
-        OnDirectCall<NpcTurnEvent>(OnTurn);
-        OnDirectCall<ChangeNpcMovementEvent>(e => _state.MovementType = e.Mode);
-        OnDirectCall<ChangeNpcSpriteEvent>(OnChangeIcon);
-        OnDirectCall<NpcLockEvent>(_ => _isLocked = true);
-        OnDirectCall<NpcUnlockEvent>(_ => _isLocked = false);
         OnAsync<TalkTo2DEvent>(e => e.NpcNum == _npcNumber ? Talk() : AlbionTask.CompletedTask);
         OnAsync<TriggerPersonEvent>(e => e.NpcNum == _npcNumber ? e.Run(Exchange, BuildEvent(e.Type)) : AlbionTask.CompletedTask);
+    }
+
+    /// <summary>
+    /// Scripts also lock, place and lead people who are switched off at that time, so that they are ready when they are switched on.
+    /// Events don't reach anybody who is switched off.
+    /// </summary>
+    public void Apply(INpcEvent npcEvent)
+    {
+        switch (npcEvent)
+        {
+            case NpcJumpEvent e: OnJump(e); break;
+            case NpcMoveEvent e: OnMove(e); break;
+            case NpcTurnEvent e: OnTurn(e); break;
+            case ChangeNpcMovementEvent e: _state.MovementType = e.Mode; break;
+            case ChangeNpcSpriteEvent e: OnChangeIcon(e); break;
+            case NpcLockEvent: FinishStep(); _isLocked = true; break;
+            case NpcUnlockEvent: _isLocked = false; break;
+        }
     }
 
     void OnChangeIcon(ChangeNpcSpriteEvent e)
@@ -130,6 +144,9 @@ public class Npc2D : GameComponent
             TicksPerTile = (int)MathF.Round(ReadVar(V.Game.Time.FastTicksPerSecond) * GameTime.SecondsPerStep / ReadVar(GameTime.Speed(_isLarge ? MapType.TwoD : MapType.TwoDOutdoors))) // One square per step, whatever they are doing
         };
 
+        // As fast as the party, twice as fast as they walk by themselves (Do_locked_NPC_2D)
+        _scriptSettings ??= new MovementSettings(_moveSettings.Frames) { TicksPerFrame = _moveSettings.TicksPerFrame, TicksPerTile = _moveSettings.TicksPerTile / 2 };
+
         // Older saved games of ours don't say where somebody is going
         bool isNear(int x, int y) => Math.Abs(x - _state.X) <= 1 && Math.Abs(y - _state.Y) <= 1;
         if (!isNear(_state.OldX, _state.OldY) || !isNear(_state.MoveToX, _state.MoveToY))
@@ -149,6 +166,8 @@ public class Npc2D : GameComponent
         IsWatching = false;
         if (IsLedByScript)
             return;
+
+        _state.HasTarget = false; // Only scripts need it
 
         if (HasPath)
         {
@@ -200,11 +219,11 @@ public class Npc2D : GameComponent
     {
         // #90: a scripted NpcMove (OnMove) sets a relative target the NPC should walk to (e.g.
         // Christine approaching the party in the Toronto intro).
-        if (_scriptedMovePending && _state.X == _targetX && _state.Y == _targetY)
-            _scriptedMovePending = false;
-
-        if (Movement2D.Update(_state, _moveSettings, null, (_targetX - _state.X, _targetY - _state.Y), _getDesiredDirectionDelegate, null))
+        if (Movement2D.Update(_state, _scriptSettings, null, (_targetX - _state.X, _targetY - _state.Y), _getDesiredDirectionDelegate, null))
             SyncSprite();
+
+        if (!_state.HasTarget)
+            _scriptedMovePending = false;
 
         StandStillAfterScript();
     }
@@ -228,6 +247,9 @@ public class Npc2D : GameComponent
 
     void SyncSprite()
     {
+        if (_moveSettings == null) // Has never been switched on
+            return;
+
         _sprite.IsActive = !IsHidden;
         var pos = new Vector2(
             _state.PixelX / _moveSettings.TileWidth,
@@ -250,11 +272,28 @@ public class Npc2D : GameComponent
         SyncSprite();
     }
 
+    /// <summary>Whoever is on his way when a script takes him over still gets to the next square, and counts from there (Lock_NPC)</summary>
+    void FinishStep()
+    {
+        if (IsLedByScript || _scriptSettings == null || _state is { OldX: 0, OldY: 0 } or { MoveToX: 0, MoveToY: 0 })
+            return;
+
+        var way = new Vector2(_state.MoveToX - _state.OldX, _state.MoveToY - _state.OldY);
+        _state.HasTarget = way != Vector2.Zero;
+        if (!_state.HasTarget)
+            return;
+
+        var done = new Vector2(_state.PixelX / _tileSize.X - _state.OldX, _state.PixelY / _tileSize.Y - _state.OldY).Length() / way.Length();
+        (_state.X, _state.Y) = (_state.OldX, _state.OldY);
+        _state.MovementTick = Math.Max(_state.MovementTick, _scriptSettings.TicksPerTile);
+        _state.StartTick = _state.MovementTick - (int)(Math.Min(done, 1) * _scriptSettings.TicksPerTile);
+        SetTarget(_state.MoveToX, _state.MoveToY);
+    }
+
     void OnMove(NpcMoveEvent e)
     {
-        if (!IsLedByScript) // He may be on his way somewhere
-            _state.HasTarget = false;
-
+        FinishStep();
+        Movement2D.StartScriptedStep(_state, e.X, e.Y);
         SetTarget(_state.X + e.X, _state.Y + e.Y);
         _scriptedMovePending = true; // #90: hold off the movement-type AI until this move completes
     }
@@ -263,9 +302,10 @@ public class Npc2D : GameComponent
     {
         _state.X = (ushort)(e.X ?? _state.X);
         _state.Y = (ushort)(e.Y ?? _state.Y);
-        _state.PixelX = _state.X * _moveSettings.TileWidth;
-        _state.PixelY = _state.Y * _moveSettings.TileHeight;
+        _state.PixelX = _state.X * _tileSize.X;
+        _state.PixelY = _state.Y * _tileSize.Y;
         _state.HasTarget = false;
+        _scriptedMovePending = false;
         (_state.X2, _state.Y2) = (NpcMoveState.None, NpcMoveState.None);
         SetTarget(_state.X, _state.Y);
         StandStill();

@@ -1,9 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Settings;
@@ -18,6 +21,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
 
     readonly (Vector3, int)[] _trail; // Positions (tile coordinates) and frame numbers.
     readonly (int, bool)[] _playerOffsets = new (int, bool)[SavedGame.MaxPartySize]; // int = trail offset, bool = isMoving
+    readonly Queue<(int X, int Y)> _scriptedSteps = [];
     Vector2 _direction;
     bool _overloadNotified;
     int _trailOffset;
@@ -76,7 +80,13 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
         });
 
         On<FastClockEvent>(_ => Update());
-        On<PartyMoveEvent>(e => _direction += new Vector2(e.X, e.Y));
+        On<PartyMoveEvent>(e =>
+        {
+            if (Context is EventContext { EventSet: ScriptEventSet })
+                _scriptedSteps.Enqueue((e.X, e.Y));
+            else
+                _direction += new Vector2(e.X, e.Y);
+        });
         On<PartyJumpEvent>(e =>
         {
             var position = new Vector2(e.X, e.Y);
@@ -92,6 +102,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             _state.HasTarget = false;
             _state.Pause = 0;
             _state.SlideDirection = _state.WayBack = Direction.Unchanged;
+            _scriptedSteps.Clear();
             _state.MoveToX = (ushort)e.X;
             _state.MoveToY = (ushort)e.Y;
             _state.PixelX = _settings.TileWidth * e.X;
@@ -117,6 +128,12 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
 
     void Update()
     {
+        if (!_state.HasTarget && _scriptedSteps.TryDequeue(out var step))
+        {
+            _direction = Vector2.Zero;
+            Movement2D.StartScriptedStep(_state, step.X, step.Y);
+        }
+
         // #47: an over-encumbered party can't move (the original halts movement + warns). Allow
         // turning/standing; only block an actual step. Drop items via the inventory to recover.
         if (_direction != Vector2.Zero)

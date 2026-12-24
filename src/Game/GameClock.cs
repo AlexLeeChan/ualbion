@@ -45,9 +45,13 @@ public class GameClock : ServiceComponent<IClock>, IClock
             if (IsRunning) { Warn($"Ignoring {e} - clock paused"); return AlbionTask.CompletedTask; }
             if (_currentUpdate != null) { Warn($"Ignoring {e} - already running another update event"); return AlbionTask.CompletedTask; }
 
+            // Behind pictures and animations the map stands still (Script_MainLoop)
+            if (e.Cycles <= 0 || TryResolve<IVideoManager>() is { IsMapFrozen: true })
+                return AlbionTask.CompletedTask;
+
             GameTrace.Log.ClockUpdating(e.Cycles);
             _currentUpdate = new AlbionTaskCore("GameClock.GameUpdateEvent");
-            _ticksRemaining = e.Cycles * ReadVar(V.Game.Time.FastTicksPerSlowTick);
+            _ticksRemaining = e.Cycles * ReadVar(V.Game.Time.FastTicksPerUpdate);
             IsRunning = true;
             return _currentUpdate.UntypedTask;
         });

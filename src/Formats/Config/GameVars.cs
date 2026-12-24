@@ -53,6 +53,7 @@ public class GameVars
 
         public FloatVar FastTicksPerSecond        { get; } = new(Library, "Game.Time.FastTicksPerSecond", 60.0f);
         public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used by the clock of fights
+        public IntVar FastTicksPerUpdate          { get; } = new(Library, "Game.Time.FastTicksPerUpdate", 3); // One round of the "update" in scripts, a picture of the original
         public FloatVar SpeedIndoors              { get; } = new(Library, "Game.Time.SpeedIndoors", 187.5f); // Seconds of the game per second on 2D maps with large figures. See GameTime
         public FloatVar SpeedOutdoors             { get; } = new(Library, "Game.Time.SpeedOutdoors", 93.75f); // On 2D maps with small figures
         public FloatVar SpeedIn3D                 { get; } = new(Library, "Game.Time.SpeedIn3D", 37.5f);

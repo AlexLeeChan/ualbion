@@ -141,6 +141,7 @@ class ServicePlayer : Component
                     return;
 
                 case TextDialog:
+                case InvisibleWaitForClickDialog: // "pause 0", for example before the innkeeper opens his mouth
                     Raise(new DismissMessageEvent());
                     break;
 
