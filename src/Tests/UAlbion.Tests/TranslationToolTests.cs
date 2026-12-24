@@ -113,6 +113,10 @@ public class TranslationToolTests
     [InlineData("A door", "Dveře ", "spaces")]
     [InlineData("A door", "Dveře  a", "spaces")]
     [InlineData("A door.", "Dveře .", "spaces")]
+    [InlineData("%s has: {DAMG}!", "%s má : {DAMG}!", "spaces")]
+    [InlineData("%s has {DAMG}!", "%s má: {DAMG}!", "")]
+    [InlineData("A door ", "Dveře", "")]
+    [InlineData(" A door", "Dveře", "spaces")]
     [InlineData("A door", "A door", "untranslated")]
     [InlineData("A door is there", "Tam is dveře", "untranslated")]
     [InlineData("The guild", "Spolek", "glossary")]
@@ -149,6 +153,11 @@ public class TranslationToolTests
         Assert.Equal(["word.500", "word.503"], problems.Select(x => x.Key));
         Assert.Contains("2 of them", problems[0].Message, StringComparison.Ordinal);
         Assert.Equal(Severity.Error, problems[1].Severity);
+
+        // A form that belongs to two words, once only because the accents don't count
+        problems = Checker.CheckWords([Block("word.1", "a", "krab|kraba"), Block("word.2", "b", "had|hada|KRÁB"), Block("word.3", "c", "kravka|HADA")], new HashSet<int>()).ToList();
+        Assert.Equal(["word.2", "word.3"], problems.Select(x => x.Key));
+        Assert.All(problems, x => Assert.Equal(Severity.Warning, x.Severity));
 
         var files = ModWriter.Build([.. blocks.Take(3), Block("item.1", "a", "b"), Block("item.2", "a", " "), Block("map.7.12", "a", "c"), Block("name.NpcSheet.4", "a", "d")]);
         Assert.Equal(["MapText/001.json", "MapText/007.json", "items.json", "names.json", "word_forms.json", "words2.json"], files.Keys.Union(["MapText/001.json"]).Order(StringComparer.Ordinal));

@@ -145,11 +145,12 @@ public partial class Checker(CheckerSettings settings)
             yield return Warn("too long", $"{width} points, there is room for {room}: {shown}");
 
         // Spaces decide where codes and values touch the text
-        if (char.IsWhiteSpace(original[0]) != char.IsWhiteSpace(translation[0]) || char.IsWhiteSpace(original[^1]) != char.IsWhiteSpace(translation[^1]))
+        // Those at the end of some originals have no purpose
+        if (char.IsWhiteSpace(original[0]) != char.IsWhiteSpace(translation[0]) || !char.IsWhiteSpace(original[^1]) && char.IsWhiteSpace(translation[^1]))
             yield return Warn("spaces", "at the beginning or the end, unlike the original");
         if (!GameTexts.Plain(original).Contains("  ", StringComparison.Ordinal) && letters.Contains("  ", StringComparison.Ordinal))
             yield return Warn("spaces", "two in a row");
-        if (SpaceBeforeMarkPattern().IsMatch(plain) && !SpaceBeforeMarkPattern().IsMatch(GameTexts.Plain(original)))
+        if (SpaceBeforeMarkPattern().IsMatch(WithValues(translation)) && !SpaceBeforeMarkPattern().IsMatch(WithValues(original)))
             yield return Warn("spaces", "before a punctuation mark");
 
         // Forgotten words
@@ -164,6 +165,14 @@ public partial class Checker(CheckerSettings settings)
             if (Regex.IsMatch(originalPlain, $@"\b{Regex.Escape(term)}\b", RegexOptions.IgnoreCase) && !allowed.Split('|').Any(x => plain.Contains(x, StringComparison.OrdinalIgnoreCase)))
                 yield return Warn("glossary", $"{term} = {allowed}");
     }
+
+    // Something is there in the place of a name or a number
+    static string WithValues(string text) => string.Concat(Tokeniser.Tokenise(text).Select(x => x.Token switch
+    {
+        Token.Text => (string)x.Argument,
+        Token.Name or Token.Parameter or Token.Damage or Token.Price or Token.Weapon or Token.Race or Token.Class or Token.Gender => "x",
+        _ => ""
+    }));
 
     static bool IsName(string key) => key.StartsWith("name.", StringComparison.Ordinal) || key.StartsWith("word.", StringComparison.Ordinal);
 
@@ -189,6 +198,22 @@ public partial class Checker(CheckerSettings settings)
             var answered = group.Count(x => x.Keys.Any(y => wordsWithAnswer.Contains(int.Parse(y.Split('.')[1], CultureInfo.InvariantCulture))));
             yield return new Problem(group.First().Keys[0], Severity.Warning, "keywords",
                 $"\"{MainForm(group.First().Translation)}\" stands for {string.Join(" and ", group.Select(x => $"\"{x.Original}\""))}{(answered > 1 ? $", {answered} of them have answers" : "")}");
+        }
+
+        // Whoever types a form of one word must not get another one. The main forms win, also over those without accents
+        static string Typed(string form) => UAlbion.Game.Text.WordLookup.WithoutAccents(form.Trim().ToUpperInvariant());
+        var owners = new Dictionary<string, TranslationBlock>();
+        foreach (var block in words.Where(x => !string.IsNullOrWhiteSpace(x.Translation)))
+            owners.TryAdd(Typed(MainForm(block.Translation)), block);
+        foreach (var block in words)
+        {
+            foreach (var form in block.Translation.Split('|').Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                if (owners.TryAdd(Typed(form), block) || owners[Typed(form)] is not { } other || other == block)
+                    continue;
+                if (!string.Equals(MainForm(other.Translation), MainForm(block.Translation), StringComparison.OrdinalIgnoreCase))
+                    yield return new Problem(block.Keys[0], Severity.Warning, "keywords", $"\"{form.Trim()}\" is also a form of \"{MainForm(other.Translation)}\"");
+            }
         }
 
         foreach (var block in words)

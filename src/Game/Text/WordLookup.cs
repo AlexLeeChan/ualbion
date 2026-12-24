@@ -29,7 +29,7 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
 
     static string Normalise(string s) => string.Join(' ', (s ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
-    static string WithoutAccents(string s) => string.Concat(s
+    public static string WithoutAccents(string s) => string.Concat(s
         .Normalize(NormalizationForm.FormD)
         .Where(x => CharUnicodeInfo.GetUnicodeCategory(x) != UnicodeCategory.NonSpacingMark));
 

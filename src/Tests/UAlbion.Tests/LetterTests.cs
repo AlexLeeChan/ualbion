@@ -55,6 +55,28 @@ public class LetterTests
         }
     }
 
+    /// <summary>What sticks out goes up, so that all letters stand on one line, also the big ones</summary>
+    [GameDataFact]
+    public void OneLineTest()
+    {
+        var game = new HeadlessGame();
+        var texts = game.Exchange.Resolve<Game.Entities.ITextManager>();
+        var window = (Core.GameWindow)game.Exchange.Resolve<Core.IGameWindow>();
+        window.Resize(1440, 960);
+        var font = game.Assets.LoadFont(Base.Font.Regular, Base.Ink.White);
+        var lease = typeof(Game.Entities.PositionedSpriteBatch).GetField("_sprite", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        foreach (var style in new[] { Game.Text.TextStyle.Normal, Game.Text.TextStyle.Big, Game.Text.TextStyle.Fat })
+        {
+            using var sprites = texts.BuildRenderable(new Game.Text.TextBlock("CČ") { Style = style }, 0, null, this);
+            var letters = (Core.Visual.BatchLease<Core.Visual.SpriteKey, Core.Visual.SpriteInfo>)lease.GetValue(sprites);
+            var (plain, accented) = (letters!.GetInstance(0)!.Value, letters.GetInstance(letters.Length / 2)!.Value);
+            int scale = style == Game.Text.TextStyle.Big ? 2 : 1;
+            Assert.Equal(-window.UiToNormRelative(new System.Numerics.Vector2(0, font.Definition.GetTop('Č') * scale)).Y, accented.Position.Y - plain.Position.Y, 5);
+            Assert.NotEqual(plain.Position.Y, accented.Position.Y);
+            Assert.Equal(plain.Position.Y + plain.Size.Y, accented.Position.Y + accented.Size.Y, 5); // The lower edge
+        }
+    }
+
     [Fact]
     public void DrawnGlyphTest()
     {

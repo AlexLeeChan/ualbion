@@ -118,6 +118,17 @@ public sealed class LanguageTests : IDisposable
     }
 
     [GameDataFact]
+    public void LanguagesInACircleTest()
+    {
+        BuildMod();
+        File.WriteAllText(Path.Combine(_folder, "types.json"), """{ "Languages": { "CZECH": { "Fallback": "ENGLISH" }, "ENGLISH": { "Fallback": "CZECH" } } }""");
+        var assets = Load().Resolve<IAssetManager>();
+        Assert.NotEmpty(assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame));
+        Assert.Null(assets.LoadStringSet(new StringSetId(AssetType.EventText, 32), null)); // Nobody has it
+        Assert.True(assets.LoadStringSafe(Word(529)).Length > 0);
+    }
+
+    [GameDataFact]
     public void ALanguageThatIsGoneTest()
     {
         var assets = Load("KLINGON").Resolve<IAssetManager>(); // The settings are those of the time when there was a mod for it
@@ -232,6 +243,7 @@ public sealed class LanguageTests : IDisposable
     {
         public IEnumerable<string> Labels => Widgets.Select(x => x.Label);
         public void Press(string label) => Widgets.Single(x => x.Label == label).Action();
+        public IEnumerable<Rectangle> Places => Widgets.Where(x => x.Action != null || x.GetInt != null || x.GetBool != null).Select(x => x.Rect);
     }
 
     [GameDataFact]
@@ -250,6 +262,11 @@ public sealed class LanguageTests : IDisposable
         menu = new OpenOptions();
         game.Exchange.Attach(menu);
         Assert.Contains("LANGUAGE", menu.Labels);
+        menu.Render(new Rectangle(0, 0, 360, 240), 1, null);
+        var window = game.Exchange.Resolve<IGameWindow>();
+        Assert.True(menu.Places.Count() > 6);
+        Assert.All(menu.Places, x => Assert.InRange(x.Bottom, 1, window.PixelHeight)); // Nothing falls off the screen
+        Assert.Equal(menu.Places.Count(), menu.Places.Select(x => x.Y).Distinct().Count());
         menu.Press("English");
         Assert.Equal(Czech, Language(game));
         Assert.Contains("JAZYK ČEŠTINA", menu.Labels);

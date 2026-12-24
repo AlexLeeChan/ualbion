@@ -199,9 +199,9 @@ public class ModApplier : GameComponent, IModApplier
 
         // What isn't there in the language is looked for in the next one
         var found = language;
-        while (!FindAsset(id, found, found != language, annotationWriter, ref asset, ref loadedNode, ref patches))
+        for (int i = 0; !FindAsset(id, found, found != language, annotationWriter, ref asset, ref loadedNode, ref patches); i++)
         {
-            found = useFallback ? GetFallback(found) : null;
+            found = useFallback && i < Languages.Count ? GetFallback(found) : null; // Two languages could be the fallback of each other
             if (found == null)
                 break;
         }

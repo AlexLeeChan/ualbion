@@ -493,7 +493,8 @@ public class AssetLoadTests : IDisposable
     public void MetaFontTest()
     {
         var font = Test(assets => assets.LoadFont(Font.Regular, Ink.White));
-        Assert.Equal(111, font.Texture.Regions.Count);
+        Assert.Equal(111 + font.Definition.Drawn.Count, font.Texture.Regions.Count); // Those of the original and our own
+        Assert.Equal(36, font.Definition.Drawn.Count);
     }
 
     [Fact]
