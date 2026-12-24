@@ -19,6 +19,9 @@ namespace UAlbion.Game.Gui.Inventory;
 public class InventoryScreenManager : Component
 {
     AlbionTaskCore<bool> _source;
+    EventContext _context; // What opened the chest or the door
+    bool _isLocked;
+    bool _wasUnlocked; // This time
     bool _lockIsTrapped; // the current chest/door has a false-branch (trap) chain — RE docs/re/RE_CHEST_TRAP.md
     IEvent _modeEvent = new InventoryOpenEvent(PartyMemberId.None); // Should never be null.
     InventoryPage _page;
@@ -46,9 +49,11 @@ public class InventoryScreenManager : Component
             _screen?.Remove();
             _screen = null;
             _source = null;
+            _context = null;
         });
         OnAsync<LockOpenedEvent>(_ => LockOpened());
         OnAsync<LockPickFailedEvent>(_ => OnLockPickFailed());
+        On<InventoryChangedEvent>(_ => LeaveEmptyJunkPile());
         On<TakeAllEvent>(_ =>
         {
             if (_modeEvent is ChestEvent chest)
@@ -90,8 +95,14 @@ public class InventoryScreenManager : Component
 
         var mode = _modeEvent;
         await RaiseA(new InventoryReturnItemInHandEvent());
-        if (_modeEvent != mode || TryResolve<IInventoryManager>() is { } trade && !trade.ItemInHand.Item.IsNone)
+        if (_modeEvent != mode)
             return;
+
+        if (TryResolve<IInventoryManager>() is { } trade && !trade.ItemInHand.Item.IsNone)
+        {
+            Describe(Base.SystemText.MapPopup_NoSpaceLeft); // Otherwise nobody would understand why the screen stays
+            return;
+        }
 
         if (_modeEvent is DistributeItemsEvent e)
         {
@@ -122,25 +133,58 @@ public class InventoryScreenManager : Component
             InventoryClosed(triggeredTrap, unlocked);
     }
 
+    // Whoever has opened a door or a chest once never has to do it again. Whether that was so is the result for the chain that asked (Do_Door)
     AlbionTask<bool> OpenDoor(DoorEvent e)
     {
+        if (e.PickDifficulty != 0 && !(HasFlag(e.DoorId) && Resolve<IGameState>().IsDoorOpen(e.DoorId)))
+            return Open(e, true);
+
+        if (Context is EventContext context)
+            context.LastEventResult = true;
+        return AlbionTask.FromResult(true);
+    }
+
+    AlbionTask<bool> OpenChest(ChestEvent e) =>
+        Open(e, !e.IsJunkPile && e.PickDifficulty != 0 && !(HasFlag(e.ChestId) && Resolve<IGameState>().IsChestOpen(e.ChestId)));
+
+    // 65535 is for doors that nobody remembers
+    static bool HasFlag(AssetId id) => !id.IsNone && id.Id != ushort.MaxValue;
+
+    AlbionTask<bool> Open(ILockedInventoryEvent e, bool isLocked)
+    {
         _source?.SetResult(false);
-        _source = new AlbionTaskCore<bool>("InventoryScreenManager.OpenDoor");
+        _source = new AlbionTaskCore<bool>("InventoryScreenManager.Open");
+        _context = Context as EventContext;
+        _isLocked = isLocked;
+        _wasUnlocked = false;
         _lockIsTrapped = CurrentLockIsTrapped();
         Raise(new PushSceneEvent(SceneId.Inventory));
         SetMode(e);
+        Say(isLocked ? e.OpenedText : GetTextOfOpenOne(e));
         return _source.Task;
     }
 
-    AlbionTask<bool> OpenChest(ChestEvent e)
+    // Fault of the original: the chests that never were locked have their text in the wrong place, so nobody ever saw it
+    byte GetTextOfOpenOne(ILockedInventoryEvent e) =>
+        e is ChestEvent { PickDifficulty: 0, UnlockedText: 255, OpenedText: not 255 } && !ReadVar(V.User.Gameplay.OriginalFaults)
+        && _context?.EventSet is { } set && Resolve<IAssetManager>().IsStringDefined(new UAlbion.Formats.Assets.StringId(set.StringSetId, e.OpenedText), null)
+            ? e.OpenedText
+            : e.UnlockedText;
+
+    // The texts belong to the map, as the event does
+    AlbionTask Say(byte text)
     {
-        _source?.SetResult(false);
-        _source = new AlbionTaskCore<bool>("InventoryScreenManager.OpenChest");
-        _lockIsTrapped = CurrentLockIsTrapped();
-        Raise(new PushSceneEvent(SceneId.Inventory));
-        SetMode(e);
-        return _source.Task;
+        if (text == 255)
+            return AlbionTask.CompletedTask;
+
+        var old = Context;
+        Context = _context ?? old;
+        var task = RaiseA(new TextEvent(text, TextLocation.NoPortrait, SheetId.None));
+        Context = old;
+        return task;
     }
+
+    void Describe(TextId text) => Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format(text)));
 
     // A chest/door is "trapped" iff its event node has a false branch — the per-chest trap chain
     // (RE'd docs/re/RE_CHEST_TRAP.md: there is no trap byte; the NextIfFalse link IS the arm signal). The
@@ -154,17 +198,27 @@ public class InventoryScreenManager : Component
     // (PercentRoll(Dex,100), fcn at door.c 0x5ab33); a failed evade springs the trap = close with
     // triggeredTrap so the event chain takes the false (trap) branch. Untrapped locks no-op here →
     // unlimited free retries. The key/Lockpick-item path never reaches this (it bypasses the trap).
+    // A trap goes off only once: whoever has jumped aside can go on without danger.
     AlbionTask OnLockPickFailed()
     {
         if (!_lockIsTrapped)
+        {
+            Describe(Base.SystemText.Lock_LeaderCannotPickThisLock);
             return AlbionTask.CompletedTask;
+        }
+
+        _lockIsTrapped = false;
 
         var leader = Resolve<IParty>().Leader;
         int dex = leader?.Effective?.Attributes?.Dexterity?.Current ?? 0;
         int roll = Resolve<UAlbion.Game.IRandom>().Generate(100);
         if (UAlbion.Game.Combat.DamageCalculator.PercentRoll(dex, roll))
-            return AlbionTask.CompletedTask; // evaded — free retry
+        {
+            Describe(Base.SystemText.Lock_LeaderTriggeredATrapButManagedToEvadeIt);
+            return AlbionTask.CompletedTask;
+        }
 
+        Describe(Base.SystemText.Lock_LeaderTriggeredATrap);
         return CloseAtOnce(triggeredTrap: true, unlocked: false); // springs the trap (false branch)
     }
 
@@ -172,9 +226,6 @@ public class InventoryScreenManager : Component
     {
         _modeEvent = e;
         SetDisplayedPartyMember(null);
-
-        if (e is ILockedInventoryEvent locked && locked.OpenedText != 255)
-            Raise(new TextEvent(locked.OpenedText, TextLocation.NoPortrait, SheetId.None));
     }
 
     void SetDisplayedPartyMember(PartyMemberId? member)
@@ -200,18 +251,51 @@ public class InventoryScreenManager : Component
     {
         _screen?.Remove();
         var scene = Resolve<ISceneManager>().GetScene(SceneId.Inventory);
-        _screen = new InventoryScreen(_modeEvent, _activeCharacter, () => _page, _modeEvent is DistributeItemsEvent e ? LeftBehind(e) : null);
+        _screen = new InventoryScreen(_modeEvent, _activeCharacter, () => _page, _isLocked, _modeEvent is DistributeItemsEvent e ? LeftBehind(e) : null);
         scene.Add(_screen);
     }
 
-    AlbionTask LockOpened()
+    // With a key, a lockpick or without. A door is left at once, into a chest one can look now
+    async AlbionTask LockOpened()
     {
-        // RE'd (chest dispatcher 0x58c59): the UnlockedText byte (+5) is shown on the unlock path
-        // after a successful unlock — distinct from OpenedText (+4), shown when the lock UI first
-        // opened (SetMode). This convergence point covers every unlock method (key/lockpick/skill).
-        if (_modeEvent is ILockedInventoryEvent locked && locked.UnlockedText != 255)
-            Raise(new TextEvent(locked.UnlockedText, TextLocation.NoPortrait, SheetId.None));
-        return CloseAtOnce(false, true);
+        if (!_isLocked || _modeEvent is not ILockedInventoryEvent mode)
+            return;
+
+        (_isLocked, _wasUnlocked) = (false, true);
+        if (mode is ChestEvent chest)
+        {
+            if (HasFlag(chest.ChestId))
+                Raise(new SetChestOpenEvent(SwitchOperation.Set, chest.ChestId));
+
+            await RaiseA(new InventoryReturnItemInHandEvent());
+            if (_modeEvent != mode)
+                return;
+
+            Rebuild();
+            await Say(chest.UnlockedText);
+            return;
+        }
+
+        if (mode is DoorEvent door && HasFlag(door.DoorId))
+            Raise(new SetDoorOpenEvent(SwitchOperation.Set, door.DoorId));
+
+        await Say(mode.UnlockedText);
+        if (_modeEvent == mode)
+            await CloseAtOnce(false, true);
+    }
+
+    // Nothing is left of it, neither in the pile nor in the hand
+    void LeaveEmptyJunkPile()
+    {
+        if (_modeEvent is not ChestEvent { IsJunkPile: true } pile
+            || Resolve<IGameState>().GetInventory(new InventoryId(pile.ChestId)) is not { IsEmpty: true }
+            || TryResolve<IInventoryManager>() is { } trade && !trade.ItemInHand.Item.IsNone)
+            return;
+
+        if ((pile.Flags & ChestFlags.Repeats) == 0 && _context is { EventSet: { Id.Type: AssetType.Map } map })
+            Raise(new EventChainOffEvent(SwitchOperation.Set, (byte)map.GetChainForEvent(_context.EntryPoint), map.Id));
+
+        InventoryClosed(false, true);
     }
 
     void InventoryClosed(bool triggeredTrap, bool unlocked)
@@ -224,8 +308,9 @@ public class InventoryScreenManager : Component
 
         var source = _source;
         _source = null;
-        if (Context is EventContext context)
-            context.LastEventResult = unlocked;
+        if (_context != null)
+            _context.LastEventResult = unlocked || _wasUnlocked;
+        (_context, _isLocked, _wasUnlocked) = (null, false, false);
         // triggeredTrap=false → query returns true → chain takes the Next branch (normal). A sprung
         // trap returns false → the chain takes NextIfFalse (the trap chain). RE docs/re/RE_CHEST_TRAP.md.
         source?.SetResult(!triggeredTrap);

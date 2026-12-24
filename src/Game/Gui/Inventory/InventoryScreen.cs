@@ -15,6 +15,7 @@ public class InventoryScreen : Dialog
         IEvent modeEvent,
         PartyMemberId activeCharacter,
         Func<InventoryPage> getPage,
+        bool isLocked,
         IInventory leftBehind = null) : base(DialogPositioning.TopLeft)
     {
         ArgumentNullException.ThrowIfNull(modeEvent);
@@ -25,7 +26,7 @@ public class InventoryScreen : Dialog
             {
                 InventoryOpenEvent _ => new InventoryCharacterPane(activeCharacter, getPage),
                 MerchantEvent me => new InventoryMerchantPane(me.MerchantId),
-                ChestEvent ce => ce.PickDifficulty == 0 ? (IUiElement)new InventoryChestPane(ce.ChestId) : new InventoryLockPane(ce),
+                ChestEvent ce => isLocked ? (IUiElement)new InventoryLockPane(ce) : new InventoryChestPane(ce.ChestId, ce.IsJunkPile),
                 DistributeItemsEvent => new InventoryLeftBehindPane(leftBehind),
                 DoorEvent de => new InventoryLockPane(de),
                 _ => throw new InvalidOperationException($"Unexpected inventory mode event {modeEvent}")
