@@ -882,25 +882,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         catch (Exception ex) { Error($"[words] sidecar write failed: {ex.Message}"); }
     }
 
-    /// <summary>
-    /// Any active hostile monster party on the current map blocks resting and waiting
-    /// (the original's global 0x15cc5a, "It's too dangerous here", SYSTEXTS 601).
-    /// </summary>
-    bool HostileMonstersOnMap()
-    {
-        if (_game?.Npcs == null)
-            return false;
-        for (int i = 0; i < _game.Npcs.Length; i++)
-        {
-            var npc = _game.Npcs[i];
-            if (npc == null || npc.Id.Type != AssetType.MonsterGroup)
-                continue;
-            if (_game.IsNpcDisabled(MapId.None, (byte)i))
-                continue;
-            return true;
-        }
-        return false;
-    }
+    /// <summary>Whoever is being watched by a monster can neither rest nor wait. Those that are somewhere else on the map don't matter (Monster_is_watching)</summary>
+    bool IsPartyWatched => TryResolve<IMapManager>()?.Current?.IsPartyWatched == true;
 
     async AlbionTask OnRest(RestEvent e)
     {
@@ -911,7 +894,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
         // RE'd rest gating (docs/re/RE_COMBAT.md "Placeholder formulas" item 3): ALL the gates
         // live in the map-menu popup builder (0x2204e), not the executor — map RestMode
-        // (mapFlags & 0xC), active hostile monsters ("too dangerous", 601) and the
+        // (mapFlags & 0xC), a monster that sees the party ("too dangerous", 601) and the
         // 3-hour fatigue check ("nobody is tired", 603) only apply to the map-menu rest
         // (hours == 0). Explicit-hour rests (inn SleepInRoom, scripts) run the executor
         // directly like the original's 0x68b05.
@@ -927,7 +910,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 return;
             }
 
-            if (HostileMonstersOnMap())
+            if (IsPartyWatched)
             {
                 Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.MapPopup_ItsTooDangerousHere)));
                 return;
@@ -1041,7 +1024,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (_game == null)
             return;
 
-        if (HostileMonstersOnMap())
+        if (IsPartyWatched)
         {
             var tf = Resolve<ITextFormatter>();
             Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.MapPopup_ItsTooDangerousHere)));
