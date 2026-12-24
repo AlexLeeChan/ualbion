@@ -15,9 +15,9 @@
   "Game.PartyMovement.TicksPerTile": 12, // Number of game ticks it takes to move across a map tile
 
   "Game.Time.FastTicksPerAssetCacheCycle": 3600,
-  "Game.Time.FastTicksPerMapTileFrame": 10,
+
   "Game.Time.FastTicksPerSecond": 60.0,
-  "Game.Time.FastTicksPerSlowTick": 6, // Used for palette cycling & 'every-step' events
+  "Game.Time.FastTicksPerSlowTick": 6, // Used by the clock of fights
   "Game.Time.SpeedIndoors": 187.5, // Seconds of the game per second on 2D maps with large figures
   "Game.Time.SpeedOutdoors": 93.75, // On 2D maps with small figures
   "Game.Time.SpeedIn3D": 37.5,

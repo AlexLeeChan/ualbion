@@ -50,9 +50,9 @@ public class GameVars
     public class TimeVars
     {
         public IntVar FastTicksPerAssetCacheCycle { get; } = new(Library, "Game.Time.FastTicksPerAssetCacheCycle", 3600);
-        public IntVar FastTicksPerMapTileFrame    { get; } = new(Library, "Game.Time.FastTicksPerMapTileFrame", 10);
+
         public FloatVar FastTicksPerSecond        { get; } = new(Library, "Game.Time.FastTicksPerSecond", 60.0f);
-        public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used for palette cycling & 'every-step' events
+        public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used by the clock of fights
         public FloatVar SpeedIndoors              { get; } = new(Library, "Game.Time.SpeedIndoors", 187.5f); // Seconds of the game per second on 2D maps with large figures. See GameTime
         public FloatVar SpeedOutdoors             { get; } = new(Library, "Game.Time.SpeedOutdoors", 93.75f); // On 2D maps with small figures
         public FloatVar SpeedIn3D                 { get; } = new(Library, "Game.Time.SpeedIn3D", 37.5f);

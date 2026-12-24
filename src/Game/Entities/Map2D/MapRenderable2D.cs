@@ -13,7 +13,6 @@ public class MapRenderable2D : Component
 {
     readonly LogicalMap2D _logicalMap;
     readonly IMapLayer _mapLayer;
-    int _fastFrames;
     int _mapFrame;
 
     public MapRenderable2D(LogicalMap2D logicalMap, ITileGraphics tileset, IGameFactory factory, Vector2 tileSize)
@@ -29,16 +28,7 @@ public class MapRenderable2D : Component
         On<ToggleOverlayEvent>(_ => _mapLayer.IsOverlayActive = !_mapLayer.IsOverlayActive);
         After<DebugFlagEvent>(_ => _mapLayer.DebugFlags = ReadVar(V.User.Debug.DebugFlags));
 
-        On<FastClockEvent>(e =>
-        {
-            _fastFrames += e.Frames;
-            var newMapFrame = _fastFrames / ReadVar(V.Game.Time.FastTicksPerMapTileFrame);
-            if (newMapFrame != _mapFrame)
-            {
-                _mapFrame = newMapFrame;
-                _mapLayer.FrameNumber = _mapFrame;
-            }
-        });
+        On<SlowClockEvent>(_ => _mapLayer.FrameNumber = ++_mapFrame);
     }
 
     public Vector2 TileSize { get; }

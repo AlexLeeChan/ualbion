@@ -27,6 +27,7 @@ public class MapRenderable3D : GameComponent
     // bool _isSorting;
     bool _fullUpdate = true;
     int _frameCount;
+    bool _isNextFrame;
     float _shadeFactor = -1; // Current state of the eyes
     int _extraLight;
 
@@ -112,6 +113,7 @@ public class MapRenderable3D : GameComponent
         ArgumentNullException.ThrowIfNull(labyrinthData);
 
         On<PrepareFrameEvent>(_ => Update());
+        On<SlowClockEvent>(_ => _isNextFrame = true);
         On<EngineUpdateEvent>(e => UpdateLight(e.DeltaSeconds));
         On<AmbientLightEvent>(e => _extraLight += e.Delta); // For testing
         // On<SortMapTilesEvent>(e => _isSorting = e.IsSorting);
@@ -250,12 +252,11 @@ public class MapRenderable3D : GameComponent
 
         RecomputeFog(); // #39: cheap; only writes the uniform when the fog params actually change
 
-        var frameCount =  (Resolve<IGameState>()?.TickCount ?? 0) / ReadVar(V.Game.Time.FastTicksPerMapTileFrame);
-
-        if (_frameCount != frameCount)
+        if (_isNextFrame)
         {
+            _isNextFrame = false;
             _dirty.UnionWith(_tilemap.AnimatedTiles);
-            _frameCount = frameCount;
+            _frameCount++;
         }
 
         if (_fullUpdate)

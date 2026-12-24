@@ -206,7 +206,7 @@ public class SessionTests
         Assert.Equal((MapId)Base.Map.TorontoBegin, map.MapId);
         Assert.False(game.Exchange.Resolve<IScreenFade>().IsDark, "The picture is black");
         Assert.Equal(map.MapData.PaletteId.ToUInt32(), game.Exchange.Resolve<IPaletteManager>().Day.Id);
-        Assert.Contains(game.Exchange.EnumerateRecipients(typeof(FastClockEvent)), x => x.GetType().Name == "MapRenderable2D");
+        Assert.Contains(game.Exchange.EnumerateRecipients(typeof(SlowClockEvent)), x => x.GetType().Name == "MapRenderable2D");
     }
 
     // Everything that still receives events, by type
