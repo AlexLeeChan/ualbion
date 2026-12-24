@@ -42,6 +42,97 @@ public class ComponentTests
         Assert.Equal(2, c.Handled);
     }
 
+    class DetachComponent : Component
+    {
+        public int Heard { get; private set; }
+        public int Unsubscriptions { get; private set; }
+        public Action WhenUnsubscribed { get; init; }
+        public DetachComponent() => On<BasicEvent>(_ => Heard++);
+        public T Add<T>(T child) where T : IComponent => AttachChild(child);
+        public void Clear() => RemoveAllChildren();
+        public int ChildCount => Children.Count;
+        protected override void Unsubscribed() { Unsubscriptions++; WhenUnsubscribed?.Invoke(); }
+    }
+
+    static void AssertDetached(EventExchange x, params DetachComponent[] components)
+    {
+        x.Raise(new BasicEvent(), null);
+        foreach (var c in components)
+        {
+            Assert.Equal(1, c.Unsubscriptions);
+            Assert.Equal(0, c.Heard);
+            Assert.False(c.IsSubscribed);
+            Assert.DoesNotContain(c, x.EnumerateRecipients(typeof(BasicEvent)));
+        }
+    }
+
+    [Fact]
+    public void DetachLeadsBackToItselfTest() // E.g. a script that stops the video whose end it was waiting for
+    {
+        var x = new EventExchange(new BasicLogExchange());
+        var parent = new DetachComponent();
+        x.Attach(parent);
+        var first = parent.Add(new DetachComponent());
+        var second = parent.Add(new DetachComponent());
+        var grandChild = new DetachComponent();
+        var third = parent.Add(new DetachComponent { WhenUnsubscribed = parent.Clear });
+        third.Add(grandChild);
+
+        parent.Clear();
+        Assert.Equal(0, parent.ChildCount);
+        AssertDetached(x, first, second, third, grandChild);
+        x.Attach(third); // Nothing is left of the state that it was in
+        Assert.True(third.IsSubscribed);
+        Assert.True(grandChild.IsSubscribed);
+    }
+
+    [Fact]
+    public void ComponentRemovesItselfWhileBeingRemovedTest()
+    {
+        var x = new EventExchange(new BasicLogExchange());
+        var parent = new DetachComponent();
+        DetachComponent child = null;
+        // ReSharper disable once AccessToModifiedClosure
+        child = new DetachComponent { WhenUnsubscribed = () => { child.Remove(); x.Raise(new BasicEvent(), child); } };
+        x.Attach(parent);
+        parent.Add(child);
+        child.Remove();
+        Assert.Equal(0, parent.ChildCount);
+        AssertDetached(x, child);
+    }
+
+    [Fact]
+    public void LateChildOfInactiveParentIsDetachedTest()
+    {
+        var x = new EventExchange(new BasicLogExchange());
+        var scene = new DetachComponent();
+        x.Attach(scene);
+        var parent = scene.Add(new DetachComponent());
+        scene.IsActive = false;
+        var child = parent.Add(new DetachComponent());
+        parent.Remove();
+        AssertDetached(x, parent, child);
+    }
+
+    [Fact]
+    public void ErrorWhileDetachingIsLoggedTest()
+    {
+        var x = new EventExchange(new BasicLogExchange());
+        var log = new BasicComponent();
+        LogEvent error = null;
+        log.AddHandler<LogEvent>(e => error = e);
+        x.Attach(log);
+
+        var parent = new DetachComponent { WhenUnsubscribed = () => throw new InvalidOperationException("Broken") };
+        x.Attach(parent);
+        var child = parent.Add(new DetachComponent());
+        parent.Remove();
+        AssertDetached(x, parent, child);
+        Assert.NotNull(error);
+        Assert.Equal(LogLevel.Error, error.Severity);
+        Assert.Contains("Broken", error.Message, StringComparison.Ordinal);
+    }
+
     public interface IBasicInterface { }
     public class BasicImplementation : IBasicInterface { }
 

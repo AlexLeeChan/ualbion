@@ -210,6 +210,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             {
                 _lastError = $"{ex.GetType().Name}: {ex.Message}";
                 _lastErrorDetail = ex.ToString(); // Full stack for /lasterror
+                Error($"[Harness] {ex}");
                 TryWriteError(req.Context, HttpStatusCode.InternalServerError, _lastError);
             }
             finally
