@@ -121,6 +121,9 @@ public class CharacterSheet : ICharacterSheet
     public ushort DescriptionTextNum { get; set; } // TODO: Use AssetId if possible
     // ReSharper restore InconsistentNaming
 
+    // One bit for each spell of a school. The first spell has bit 1, bit 0 is never used. The strengths begin with the first spell.
+    static uint KnownSpellBit(int offsetInClass) => 2U << offsetInClass;
+
     static byte[] GetKnownSpellBytes(CharacterSheet sheet, ISpellManager spellManager)
     {
         var knownSpells = new uint[SpellSchoolCount];
@@ -128,7 +131,7 @@ public class CharacterSheet : ICharacterSheet
         {
             var spell = spellManager.GetSpellOrDefault(spellId);
             if (spell == null) continue;
-            knownSpells[(int)spell.Class] |= 1U << spell.OffsetInClass;
+            knownSpells[(int)spell.Class] |= KnownSpellBit(spell.OffsetInClass);
         }
 
         return [..knownSpells.Select(BitConverter.GetBytes).SelectMany(x => x)];
@@ -155,13 +158,11 @@ public class CharacterSheet : ICharacterSheet
     {
         for (int school = 0; school < SpellSchoolCount; school++)
         {
-            byte knownSpells = 0;
+            uint knownSpells = BitConverter.ToUInt32(knownSpellBytes, school * sizeof(uint));
             for (byte offset = 0; offset < MaxSpellsPerSchool; offset++)
             {
-                if (offset % 8 == 0)
-                    knownSpells = knownSpellBytes[school * 4 + offset / 8];
                 int i = school * MaxSpellsPerSchool + offset;
-                bool isKnown = (knownSpells & (1 << (offset % 8))) != 0;
+                bool isKnown = (knownSpells & KnownSpellBit(offset)) != 0;
                 ushort spellStrength = BitConverter.ToUInt16(spellStrengthBytes, i * sizeof(ushort));
                 var spellId = spellManager.GetSpellId((SpellClass)school, offset);
 

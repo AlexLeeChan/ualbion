@@ -63,7 +63,7 @@ public class EventAction
     public static EventAction ForSpell(ActionType type, SpellData spell, PartyMemberId caster, Func<AlbionTask<bool>> deed)
     {
         ArgumentNullException.ThrowIfNull(spell);
-        return new EventAction(type, spell.OffsetInClass, new AssetId(AssetType.Unknown, (int)spell.Class))
+        return new EventAction(type, (byte)(spell.OffsetInClass + 1), new AssetId(AssetType.Unknown, (int)spell.Class))
         {
             Actor = ActionActor.PartyMember,
             ActorId = caster,

@@ -131,7 +131,7 @@ public class SheetApplier : Component
     void ApplySpells(CharacterSheet sheet, ChangeSpellsEvent spellsEvent)
     {
         var spellManager = Resolve<ISpellManager>();
-        var spellId = spellManager.GetSpellId(spellsEvent.School, (byte)spellsEvent.SpellNumber);
+        var spellId = spellManager.GetSpellId(spellsEvent.School, (byte)(spellsEvent.SpellNumber - 1)); // The first one has number 1
         var known = sheet.Magic.KnownSpells.Contains(spellId);
 
         switch (known)
@@ -140,14 +140,7 @@ public class SheetApplier : Component
                 sheet.Magic.KnownSpells.Remove(spellId);
                 break;
             case false when spellsEvent.Operation is NumericOperation.SetToMaximum or NumericOperation.Toggle:
-                sheet.Magic.KnownSpells.Add(spellId);
-                // Learning seeds the spell's mastery at 4 × MagicTalent (RE batch 4,
-                // the LearnSpells service handler) when no strength exists yet.
-                if (!sheet.Magic.SpellStrengths.ContainsKey(spellId))
-                {
-                    int talent = sheet.Attributes?.MagicTalent?.Current ?? 0;
-                    sheet.Magic.SpellStrengths[spellId] = (ushort)Math.Min(ushort.MaxValue, 4 * talent);
-                }
+                sheet.Magic.KnownSpells.Add(spellId); // How well he does it stands in his data already
                 break;
         }
     }

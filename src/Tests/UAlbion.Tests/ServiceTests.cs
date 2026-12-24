@@ -479,8 +479,8 @@ public class ServiceTests
         player.Game.Do("add_party_member PartyMember.Sira"); // Level 4
         player.SetGold(("Tom", 1000), ("Sira", 0));
 
-        // The third is Hurry (10), the 7th Light healing (3), the 8th Blinding spark, which she knows
-        Assert.True(player.Visit("LearnSpells 255 255 255 0 110 0", 2, 8, 7, Yes));
+        // The second is Hurry (10), the 8th Blinding spark (3), the 7th Light healing, which she knows
+        Assert.True(player.Visit("LearnSpells 255 255 255 0 110 0", 2, 7, 8, Yes));
         Assert.Equal(18, player.List.Count);
         Assert.DoesNotContain(player.List, x => string.Concat(x.Text.GetBlocks().Select(y => y.Text)).Contains("DELETED", StringComparison.Ordinal));
         Assert.Equal(
@@ -488,8 +488,8 @@ public class ServiceTests
             player.Hints);
         Assert.Contains("33.0", Assert.Single(player.Questions));
         Assert.Equal(["InvMsg_XLearnedTheSpell"], player.Messages);
-        Assert.Contains((SpellId)Base.Spell.LightHealing, player["Sira"].Magic.KnownSpells);
-        Assert.Equal(4 * 85, player["Sira"].Magic.SpellStrengths[Base.Spell.LightHealing]);
+        Assert.Contains((SpellId)Base.Spell.BlindingSpark, player["Sira"].Magic.KnownSpells);
+        Assert.Equal(4 * 85, player["Sira"].Magic.SpellStrengths[Base.Spell.BlindingSpark]);
         Assert.Equal(670, player.Gold("Tom") + player.Gold("Drirr") + player.Gold("Sira"));
 
         player.SetLife("Sira", 0); // She can't listen
@@ -500,7 +500,7 @@ public class ServiceTests
     [GameDataFact]
     public void ScrollsTeachSpellsTest()
     {
-        var scroll = (ItemId)Base.Item.LightHealing;
+        var scroll = (ItemId)Base.Item.BlindingSpark;
         var player = new ServicePlayer("Drirr");
         void Read(string name) => player.Play(new ReadSpellScrollEvent(player.Slot(name, scroll).Id));
         player.Give("Tom", scroll, 2);
@@ -511,7 +511,7 @@ public class ServiceTests
         player.Clear();
         Read("Tom");
         Assert.Equal(["InvMsg_XLearnedTheSpell"], player.Messages);
-        Assert.Contains((SpellId)Base.Spell.LightHealing, player["Sira"].Magic.KnownSpells);
+        Assert.Contains((SpellId)Base.Spell.BlindingSpark, player["Sira"].Magic.KnownSpells);
         Assert.Equal(1, player.Slot("Tom", scroll).Amount);
 
         player.Clear();
@@ -644,7 +644,11 @@ public class ServiceTests
             player.SetGold(("Tom", 30000));
             player.Sheet("Tom").Combat.LifePoints.Max = 100; // Or the curse and the poison kill him in the first night
             foreach (var name in player.Game.Members.ToArray())
+            {
                 player.SetLife(name, 1);
+                player.Sheet(name).Level = 30; // Good enough for all spells
+            }
+
             player.Game.Do("change PartyMember.Tom TrainingPoints SetAmount 99");
             player.Afflict("Tom", PlayerCondition.Poisoned);
             player.Wear("Tom", ItemSlotId.Neck, Base.Item.PowerAmulet, ItemSlotFlags.Cursed | ItemSlotFlags.Broken);
