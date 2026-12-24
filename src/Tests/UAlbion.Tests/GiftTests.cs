@@ -195,6 +195,17 @@ public class GiftTests(ITestOutputHelper output)
         Assert.Equal((40, 22, 1), (Count(tom, Base.Item.Torch), Count(tom, Base.Item.Sword), Count(tom, Base.Item.TheSeed)));
         Assert.Empty(Told(game));
 
+        // The cheapest heap: a dagger goes before the swords, and a thing that nobody buys is not cheap
+        var (dagger, sword) = (game.Assets.LoadItem(Base.Item.Dagger), game.Assets.LoadItem(Base.Item.Sword));
+        Assert.True(dagger.Value < sword.Value);
+        var priceless = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Item).Select(x => game.Assets.LoadItem(x)).First(x => x is { Value: 0 } && (x.Flags & ItemFlags.PlotItem) == 0);
+        FillTom(game, (x, i) => x.Set(i switch { 5 => Base.Item.Dagger, 6 => priceless.Id, _ => Base.Item.Sword }, 1));
+        Fill(game, Base.PartyMember.Drirr, Base.PartySheet.Drirr, (_, _) => { });
+        Give();
+        Assert.Equal((0, 22, 1), (Count(tom, Base.Item.Dagger), Count(tom, Base.Item.Sword), Count(tom, priceless.Id)));
+        Assert.Equal(1, Count(drirr, Base.Item.Dagger));
+        game.Observer.Seen.Clear();
+
         // 23 important things and a sword: it goes to the first who has room
         FillTom(game, (x, i) => x.Set(i == 11 ? Base.Item.Sword : Base.Item.StrengthAmulet, 1, i == 11 ? ItemSlotFlags.Broken : 0));
         Fill(game, Base.PartyMember.Drirr, Base.PartySheet.Drirr, (x, _) => x.Set(Base.Item.Dagger, 1));
