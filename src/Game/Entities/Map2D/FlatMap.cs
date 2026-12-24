@@ -184,8 +184,10 @@ public class FlatMap : GameComponent, IMap
             await TriggerSquares(PartyPosition.X, PartyPosition.Y);
     }
 
+    // One after the other, until one of them leads away
     async AlbionTask FireEventChains(TriggerType type, bool log)
     {
+        var exchange = Exchange;
         var zones = ZoneListPool.Shared.Borrow();
         _logicalMap.GetZonesOfType(zones, type.ToBitField());
 
@@ -196,6 +198,9 @@ public class FlatMap : GameComponent, IMap
 
             foreach (var zone in zones)
             {
+                if (!IsSubscribed)
+                    break;
+
                 // 0xFFFF = "no chain" sentinel: legitimate for zones whose trigger mask was
                 // set by a change_icon Trigger without an event chain (e.g. cross-map lever
                 // effects replayed on entry). The tile-entry paths skip these via the
@@ -211,13 +216,12 @@ public class FlatMap : GameComponent, IMap
                     )
                 );
             }
-
-            if (!log)
-                Raise(new SetLogLevelEvent(LogLevel.Info));
         }
         finally
         {
             ZoneListPool.Shared.Return(zones);
+            if (!log)
+                exchange?.Raise(new SetLogLevelEvent(LogLevel.Info), this); // Also when the party has left this map
         }
     }
 

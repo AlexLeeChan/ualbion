@@ -138,8 +138,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                     break;
             }
         });
-        On<ModifyDaysEvent>(OnModifyDays);
-        On<ModifyHoursEvent>(OnModifyHours);
+        OnAsync<ModifyDaysEvent>(OnModifyDays);
+        OnAsync<ModifyHoursEvent>(OnModifyHours);
         On<ModifyMTicksEvent>(OnModifyMTicks);
         OnAsync<TrapEvent>(OnTrap);
         // In 1/60 s, 0 = until the player clicks or presses a key (Pause_event)
@@ -326,7 +326,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     // Whoever changes the time makes everybody forget how tired he was
     void ForgetTiredness() => _game.HoursSinceResting = 0;
 
-    void OnModifyDays(ModifyDaysEvent e) // Only SetAmount + AddAmount
+    async AlbionTask OnModifyDays(ModifyDaysEvent e) // Only SetAmount + AddAmount
     {
         ForgetTiredness();
         switch (e.Operation)
@@ -343,12 +343,12 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             case NumericOperation.AddAmount:
                 // Was `for (i < Amount) AdvanceTimeInHours(Amount * HoursPerDay)` — advanced
                 // Amount² days instead of Amount.
-                AdvanceTimeInHours(e.Amount * HoursPerDay);
+                await AdvanceTimeInHours(e.Amount * HoursPerDay);
                 break;
         }
     }
 
-    void OnModifyHours(ModifyHoursEvent e) // Only SetAmount + AddAmount
+    async AlbionTask OnModifyHours(ModifyHoursEvent e) // Only SetAmount + AddAmount
     {
         ForgetTiredness();
         switch (e.Operation)
@@ -362,7 +362,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             case NumericOperation.AddAmount:
                 // AdvanceTimeInHours already adds the hours — the extra ElapsedTime add here
                 // doubled every time advance (rest for 8h moved the clock 16h).
-                AdvanceTimeInHours(e.Amount);
+                await AdvanceTimeInHours(e.Amount);
                 break;
         }
     }
@@ -431,8 +431,10 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     /// <summary>Nobody gets tired while he sleeps or waits, nor in the spaceship.</summary>
     bool GrowsTired => !_isSkippingTime && ((TryResolve<IMapManager>()?.Current?.MapData as BaseMapData)?.Flags & MapFlags.TorontoAutomap) is not > 0;
 
-    void AdvanceTimeInHours(int hours)
+    async AlbionTask AdvanceTimeInHours(int hours)
     {
+        var game = _game;
+        var map = MapId;
         _isSkippingTime = true;
         // The original advances bulk time (rest, wait, inn stays) through the normal
         // hour tick (fcn.000439b3), so the per-hour processing — EveryHour map event
@@ -440,17 +442,20 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         // every hour skipped. GameClock only detects hour crossings from incremental
         // frame time, so we fire the events here. (No double-fire: GameClock re-reads
         // state.Time each frame, so it never sees the jump as a crossing.)
-        for (int i = 0; i < hours; i++)
+        // What an hour brings is over before the next one begins. If it leads the party to another map,
+        // e.g. to the feast in the town hall, then nobody waits or sleeps any longer.
+        for (int i = 0; i < hours && _game == game && MapId == map; i++)
         {
             var before = Time;
             _game.ElapsedTime += TimeSpan.FromHours(1);
-            ProcessHourElapsed(); // Raise skips the handlers of the sender
-            Raise(HourElapsedEvent.Instance);
-            if (Time.Date != before.Date)
-                Raise(DayElapsedEvent.Instance);
+            ProcessHourElapsed(); // RaiseA skips the handlers of the sender
+            await RaiseA(HourElapsedEvent.Instance);
+            if (_game == game && Time.Date != before.Date)
+                await RaiseA(DayElapsedEvent.Instance);
         }
 
-        _isSkippingTime = false;
+        if (_game == game) // Otherwise somebody has loaded another game meanwhile
+            _isSkippingTime = false;
     }
 
     void ProcessHourElapsed()
@@ -1000,7 +1005,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             Raise(new SharePartyFoodEvent(-eaten));
 
         // Whole hours, also until dawn: whoever goes to sleep at 22:23 gets up at 7:23
-        OnModifyHours(new ModifyHoursEvent(NumericOperation.AddAmount, (ushort)hours));
+        await OnModifyHours(new ModifyHoursEvent(NumericOperation.AddAmount, (ushort)hours));
         ForgetTiredness();
         Info($"The party rests for {hours} hours.");
     }
@@ -1047,7 +1052,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (hours <= 0 || _game == null)
             return;
 
-        AdvanceTimeInHours(hours);
+        await AdvanceTimeInHours(hours);
         Info($"The party waits for {hours} hours.");
     }
 

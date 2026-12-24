@@ -49,15 +49,14 @@ public class DungeonMap : GameComponent, IMap
         _sceneObjects = new($"MapObjects_{mapId}");
 
         OnAsync<TriggerMapTileEvent>(TileTriggered);
-        On<MapInitEvent>(e =>
+        OnAsync<MapInitEvent>(e =>
         {
             _isArriving = !e.IsSavedGame;
-            if (!e.IsSavedGame)
-                FireEventChains(TriggerType.MapInit, true);
+            return e.IsSavedGame ? AlbionTask.CompletedTask : FireEventChains(TriggerType.MapInit, true);
         });
-        On<StepElapsedEvent>(_ => OnStep());
-        On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
-        On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
+        OnAsync<StepElapsedEvent>(_ => OnStep());
+        OnAsync<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
+        OnAsync<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
         On<PartyJumpEvent>(e => _jumpGoal = (e.X, e.Y));
         OnAsync<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
         On<NpcEnteredTileEvent>(OnNpcEnteredTile);
@@ -125,14 +124,14 @@ public class DungeonMap : GameComponent, IMap
 
     // The original goes on in steps of 75 seconds. With each of them everything happens again that happens to somebody who enters
     // the field of the party, e.g. in a fire (Next_step)
-    void OnStep()
+    async AlbionTask OnStep()
     {
         if (_logicalMap == null || Resolve<IEventManager>().Contexts.Count > 0)
             return;
 
-        FireEventChains(TriggerType.EveryStep, false);
-        if (_automap != null)
-            _ = TriggerField(_automap.PartyTile.X, _automap.PartyTile.Y);
+        await FireEventChains(TriggerType.EveryStep, false);
+        if (IsSubscribed && _automap != null && Resolve<IEventManager>().Contexts.Count == 0) // Otherwise the party has left
+            await TriggerField(_automap.PartyTile.X, _automap.PartyTile.Y);
     }
 
     // The points one can travel to on the automap, and by magic (Check_for_new_goto_points)
@@ -500,8 +499,10 @@ public class DungeonMap : GameComponent, IMap
         await RaiseA(new TriggerChainEvent(_mapData, zone.EventIndex, source) { UsedItem = usedItem }); // The clock stands still until it's over
     }
 
-    void FireEventChains(TriggerType type, bool log)
+    // One after the other, until one of them leads away
+    async AlbionTask FireEventChains(TriggerType type, bool log)
     {
+        var exchange = Exchange;
         var zones = ZoneListPool.Shared.Borrow();
         _mapData.GetZonesOfType(zones, type.ToBitField());
 
@@ -512,22 +513,24 @@ public class DungeonMap : GameComponent, IMap
 
             foreach (var zone in zones)
             {
+                if (!IsSubscribed)
+                    break;
+
                 // 0xFFFF = "no chain" sentinel: legitimate for zones whose trigger mask was
                 // set by a change_icon Trigger without an event chain (e.g. a Kenget6 lever
                 // recording a change onto Kenget7, replayed on entry). Skip, don't throw.
                 if (zone.EventIndex == EventNode.UnusedEventId)
                     continue;
 
-                Raise(new TriggerChainEvent(_mapData, zone.EventIndex,
+                await RaiseA(new TriggerChainEvent(_mapData, zone.EventIndex,
                     new EventSource(_mapData.Id, type, zone.X, zone.Y)));
             }
-
-            if (!log)
-                Raise(new SetLogLevelEvent(LogLevel.Info));
         }
         finally
         {
             ZoneListPool.Shared.Return(zones);
+            if (!log)
+                exchange?.Raise(new SetLogLevelEvent(LogLevel.Info), this); // Also when the party has left this map
         }
     }
 }
