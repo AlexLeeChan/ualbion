@@ -103,7 +103,7 @@ public static class Collision3DStep
         }
 
         // (3) object-group overlap on the destination tile
-        return !detector.HitsObjectAt(nx, nz, collisionClass);
+        return !detector.IsInTheWay(posX, posZ, nx, nz, collisionClass);
     }
 
     static int Zone(float fx, float fz, float m)

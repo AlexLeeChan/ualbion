@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Game.Entities.Map2D;
@@ -68,10 +69,11 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
         return false;
     }
 
-    public bool HitsObjectAt(float posX, float posZ, int collisionClass)
+    public bool HitsObjectAt(float posX, float posZ, int collisionClass) => IsInTheWay(float.NaN, float.NaN, posX, posZ, collisionClass);
+    public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass)
     {
-        int tx = (int)MathF.Floor(posX);
-        int tz = (int)MathF.Floor(posZ);
+        int tx = (int)MathF.Floor(toX);
+        int tz = (int)MathF.Floor(toZ);
         if (tx < 0 || tz < 0 || tx >= _logicalMap.Width || tz >= _logicalMap.Height)
             return false;
 
@@ -81,15 +83,27 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
             return false;
 
         float tileSize = TileSize;
-        return Hits(group, _logicalMap.Labyrinth, (posX - tx) * tileSize, (tz + 1 - posZ) * tileSize, collisionClass);
+        // Only the things of the goal's own field count, so somebody who comes from another field isn't inside of any of them
+        bool isSameField = MathF.Floor(fromX) == tx && MathF.Floor(fromZ) == tz;
+        var from = isSameField ? new Vector2(fromX - tx, tz + 1 - fromZ) * tileSize : new Vector2(float.NaN);
+        return Hits(group, _logicalMap.Labyrinth, from, new Vector2(toX - tx, tz + 1 - toZ) * tileSize, collisionClass);
     }
 
     /// <summary>
     /// Is a point inside one of the solid objects of a group (Check_3D_object_group_collision)?
-    /// All coordinates are in cm, from the south-west corner of the field, or of the field that a person is standing in.
+    /// All coordinates are in cm to the east and north, from the south-west corner of the field, or of the field that a person is standing in.
     /// </summary>
-    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, float east, float north, int collisionClass)
+    /// <param name="group">The objects</param>
+    /// <param name="labyrinth">Holds their sizes</param>
+    /// <param name="from">
+    /// Where the mover is now. If that is in the same object, he may go on as long as he doesn't get deeper into it. NaN = he isn't anywhere yet
+    /// </param>
+    /// <param name="middle">Of somebody who consists of these objects. They are one body then, otherwise the way out of one part would lead into the next</param>
+    /// <param name="goal">The point in question</param>
+    /// <param name="collisionClass">Of the mover</param>
+    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, Vector2 from, Vector2 goal, int collisionClass, Vector2? middle = null)
     {
+        bool wasInside = false, isInside = false;
         uint bit = ClassBit(collisionClass);
         foreach (var sub in group.SubObjects)
         {
@@ -102,10 +116,18 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
 
             int half = info.MapWidth / 2;
             var place = labyrinth.Place(sub);
-            if (east >= place.X - half && east < place.X + half && north >= place.Z - half && north < place.Z + half)
+            var centre = new Vector2(place.X, place.Z);
+            bool contains(Vector2 p) => p.X >= centre.X - half && p.X < centre.X + half && p.Y >= centre.Y - half && p.Y < centre.Y + half;
+            var (was, @is) = (contains(from), contains(goal));
+            if (middle == null && @is && !(was && Distance(goal, centre) >= Distance(from, centre)))
                 return true;
+
+            wasInside |= was;
+            isInside |= @is;
         }
 
-        return false;
+        return middle is { } m && isInside && !(wasInside && Distance(goal, m) >= Distance(from, m));
     }
+
+    static float Distance(Vector2 a, Vector2 b) => MathF.Max(MathF.Abs(a.X - b.X), MathF.Abs(a.Y - b.Y));
 }

@@ -20,6 +20,13 @@ public interface IMovementCollider
     /// </summary>
     bool HitsObjectAt(float posX, float posZ, int collisionClass) => false;
 
+    /// <summary>
+    /// Does a step end inside of something solid? Whoever is already inside of it may take every step that doesn't lead deeper into it:
+    /// somebody may have come to the field where the party arrives. In the original a step is longer than half a body, so the party gets
+    /// out with the first one (Try_3D_move only looks at the end of the step). Ours are cut into pieces.
+    /// </summary>
+    bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass) => HitsObjectAt(toX, toZ, collisionClass);
+
     /// <summary>Combined point query (tile + object) — used by pathing glue and the
     /// stuck-escape check, not by the faithful per-step mover.</summary>
     bool IsBlockedAt(float posX, float posZ, int collisionClass)

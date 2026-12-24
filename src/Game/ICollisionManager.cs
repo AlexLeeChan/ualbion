@@ -7,6 +7,9 @@ public interface ICollisionManager
     bool IsTileBlocked(int tileX, int tileY, int collisionClass);
     /// <summary>Faithful 3D object overlap — see <see cref="IMovementCollider.HitsObjectAt"/>.</summary>
     bool HitsObjectAt(float posX, float posZ, int collisionClass);
+    /// <summary>See <see cref="IMovementCollider.IsInTheWay"/>.</summary>
+    bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass) => HitsObjectAt(toX, toZ, collisionClass);
+
     /// <summary>Combined point query — see <see cref="IMovementCollider.IsBlockedAt"/>.</summary>
     bool IsBlockedAt(float posX, float posZ, int collisionClass);
     void Register(IMovementCollider collider);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Core;
@@ -171,12 +171,12 @@ public class Walking3DTests
     public void ObjectsAreMeasuredFromTheSouthWestCorner()
     {
         var group = Group(new SubObject(0, 100, 0, 400), new SubObject(1, 300, 0, 100));
-        Assert.True(Collider3D.Hits(group, Lab, 100, 400, 0));
-        Assert.True(Collider3D.Hits(group, Lab, 50, 350, 0));
-        Assert.False(Collider3D.Hits(group, Lab, 150, 400, 0)); // The far edge doesn't belong to it
-        Assert.False(Collider3D.Hits(group, Lab, 100, 100, 0));
-        Assert.False(Collider3D.Hits(group, Lab, 300, 100, 0)); // Not solid
-        Assert.False(Collider3D.Hits(group, Lab, 100, 400, 1)); // Not solid for ghosts
+        Assert.True(Collider3D.Hits(group, Lab, new Vector2(float.NaN), new Vector2(100, 400), 0));
+        Assert.True(Collider3D.Hits(group, Lab, new Vector2(float.NaN), new Vector2(50, 350), 0));
+        Assert.False(Collider3D.Hits(group, Lab, new Vector2(float.NaN), new Vector2(150, 400), 0)); // The far edge doesn't belong to it
+        Assert.False(Collider3D.Hits(group, Lab, new Vector2(float.NaN), new Vector2(100, 100), 0));
+        Assert.False(Collider3D.Hits(group, Lab, new Vector2(float.NaN), new Vector2(300, 100), 0)); // Not solid
+        Assert.False(Collider3D.Hits(group, Lab, new Vector2(float.NaN), new Vector2(100, 400), 1)); // Not solid for ghosts
     }
 
     [Theory]
@@ -189,15 +189,15 @@ public class Walking3DTests
         var lab = new LabyrinthData { WallWidth = (ushort)log };
         lab.Objects.Add(new LabyrinthObject { MapWidth = 20, MapHeight = 180, Collision = 8 });
         Assert.Equal(new Vector3(400, 200, 100) * scale, lab.Place(new SubObject(0, 400, 200, 100)));
-        Assert.True(Collider3D.Hits(Group(new SubObject(0, 400, 200, 100)), lab, 400 * scale, 100 * scale, 0));
-        Assert.False(Collider3D.Hits(Group(new SubObject(0, 400, 200, 100)), lab, 400 * scale + 10, 100 * scale, 0));
+        Assert.True(Collider3D.Hits(Group(new SubObject(0, 400, 200, 100)), lab, new Vector2(float.NaN), new Vector2(400 * scale, 100 * scale), 0));
+        Assert.False(Collider3D.Hits(Group(new SubObject(0, 400, 200, 100)), lab, new Vector2(float.NaN), new Vector2(400 * scale + 10, 100 * scale), 0));
     }
 
     [Fact]
     public void PeopleAreInTheWayWhereTheyAre()
     {
         var person = Group(new SubObject(0, 256, 0, 256));
-        bool hits(float x, float y, bool original = false) => NpcBodyCollider3D.Hits(person, Lab, 5.5f, 5.5f, x, y, 0, original);
+        bool hits(float x, float y, bool original = false) => NpcBodyCollider3D.Hits(person, Lab, new Vector2(5.5f), new Vector2(float.NaN), new Vector2(x, y), 0, original);
         Assert.True(hits(5.5f, 5.5f));
         Assert.True(hits(5.59f, 5.41f));
         Assert.False(hits(5.61f, 5.5f));

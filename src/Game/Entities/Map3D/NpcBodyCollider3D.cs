@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets.Labyrinth;
 
@@ -11,7 +12,7 @@ public interface INpcBodies
     /// <summary>The one who is moving at the moment, he isn't in his own way</summary>
     Npc3D Mover { get; set; }
     IEnumerable<Npc3D> All { get; }
-    bool Hits(ObjectGroup group, System.Numerics.Vector2 position, float posX, float posZ, int collisionClass);
+    bool Hits(ObjectGroup group, Vector2 position, Vector2 from, Vector2 goal, int collisionClass);
 }
 
 /// <summary>
@@ -40,17 +41,18 @@ public class NpcBodyCollider3D(
         base.Unsubscribed();
     }
 
-    public bool Hits(ObjectGroup group, System.Numerics.Vector2 position, float posX, float posZ, int collisionClass) =>
-        group != null && Hits(group, _labyrinth, position.X, position.Y, posX, posZ, collisionClass, ReadVar(V.User.Gameplay.OriginalFaults));
+    public bool Hits(ObjectGroup group, Vector2 position, Vector2 from, Vector2 goal, int collisionClass) =>
+        group != null && Hits(group, _labyrinth, position, from, goal, collisionClass, ReadVar(V.User.Gameplay.OriginalFaults));
 
     public bool IsOccupied(int fromX, int fromY, int toX, int toY) => false;
     public bool IsTileBlocked(int tileX, int tileY, int collisionClass) => false;
 
-    public bool HitsObjectAt(float posX, float posZ, int collisionClass)
+    public bool HitsObjectAt(float posX, float posZ, int collisionClass) => IsInTheWay(float.NaN, float.NaN, posX, posZ, collisionClass);
+    public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass)
     {
         bool original = ReadVar(V.User.Gameplay.OriginalFaults);
         foreach (var npc in _npcs.Values)
-            if (npc != Mover && npc.IsPresent && npc.Group is { } group && Hits(group, _labyrinth, npc.Position.X, npc.Position.Y, posX, posZ, collisionClass, original))
+            if (npc != Mover && npc.IsPresent && npc.Group is { } group && Hits(group, _labyrinth, npc.Position, new Vector2(fromX, fromZ), new Vector2(toX, toZ), collisionClass, original))
                 return true;
 
         return false;
@@ -58,26 +60,29 @@ public class NpcBodyCollider3D(
 
     /// <param name="group">What the person consists of</param>
     /// <param name="labyrinth">Holds the sizes</param>
-    /// <param name="x">Middle of the person, in fields</param>
-    /// <param name="y">Same</param>
-    /// <param name="posX">The point in question</param>
-    /// <param name="posZ">Same</param>
+    /// <param name="position">Middle of the person, in fields to the east and south</param>
+    /// <param name="from">Where the mover is now, NaN = nowhere yet</param>
+    /// <param name="goal">The point in question</param>
     /// <param name="collisionClass">Of whoever wants to go there</param>
     /// <param name="original">
     /// The original adds the way to the person instead of subtracting it. In the field of somebody who stands in the middle his
     /// body has half its size, and a second one hangs on the border of the field in front of him.
     /// </param>
-    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, float x, float y, float posX, float posZ, int collisionClass, bool original)
+    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, Vector2 position, Vector2 from, Vector2 goal, int collisionClass, bool original)
     {
-        float dx = posX - x;
-        float dy = y - posZ; // From south to north
-        if (MathF.Abs(dx) >= 1 || MathF.Abs(dy) >= 1)
+        var way = goal - position;
+        if (MathF.Abs(way.X) >= 1 || MathF.Abs(way.Y) >= 1)
             return false;
 
-        float size = labyrinth.EffectiveWallWidth;
-        var (east, north) = original
-            ? (posX - MathF.Floor(posX) + dx, MathF.Floor(posZ) + 1 - posZ + dy)
-            : (dx + 0.5f, dy + 0.5f);
-        return Collider3D.Hits(group, labyrinth, east * size, north * size, collisionClass);
+        // In the group of the person, to the east and north
+        Vector2 local(Vector2 p)
+        {
+            var (dx, dy) = (p.X - position.X, position.Y - p.Y);
+            return labyrinth.EffectiveWallWidth * (original
+                ? new Vector2(p.X - MathF.Floor(p.X) + dx, MathF.Floor(p.Y) + 1 - p.Y + dy)
+                : new Vector2(dx + 0.5f, dy + 0.5f));
+        }
+
+        return Collider3D.Hits(group, labyrinth, local(from), local(goal), collisionClass, local(position));
     }
 }
