@@ -34,7 +34,6 @@ public class Movement3D : Component
 
     readonly ICamera _camera;
     bool _noClip;
-    bool _overloadNotified;
     float _remainingTurn;
     float _frameSeconds = 1 / 60.0f;
     int _tileX = -1;
@@ -96,12 +95,9 @@ public class Movement3D : Component
         var overloaded = State.Player.PartyEncumbrance.FirstOverloaded(TryResolve<IParty>());
         if (overloaded != null)
         {
-            if (!_overloadNotified)
-                ShowOverloadWarning(overloaded);
-            _overloadNotified = true;
+            ShowOverloadWarning(overloaded); // At every attempt, as the message vanishes after a while (Before_move)
             return;
         }
-        _overloadNotified = false;
 
         var distance = Vector3.Transform(
             new Vector3(e.Velocity.X * SidewaysSpeed, 0, -e.Velocity.Y * (e.Velocity.Y > 0 ? ForwardSpeed : BackwardSpeed)) * _frameSeconds,

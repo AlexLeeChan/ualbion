@@ -25,7 +25,6 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
     readonly (int, bool)[] _playerOffsets = new (int, bool)[SavedGame.MaxPartySize]; // int = trail offset, bool = isMoving
     readonly Queue<(int X, int Y)> _scriptedSteps = [];
     Vector2 _direction;
-    bool _overloadNotified;
     int _trailOffset;
     public Direction FacingDirection => _state.FacingDirection;
     public (int X, int Y) Position => _state.HasTarget ? (_state.MoveToX, _state.MoveToY) : (_state.X, _state.Y);
@@ -150,13 +149,12 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             var overloaded = State.Player.PartyEncumbrance.FirstOverloaded(TryResolve<IParty>());
             if (overloaded != null)
             {
-                if (!_overloadNotified) { ShowOverloadWarning(overloaded); _overloadNotified = true; }
+                ShowOverloadWarning(overloaded); // At every attempt, as the message vanishes after a while (Before_move)
                 _direction = Vector2.Zero;
                 MoveFollowers();
                 return;
             }
         }
-        _overloadNotified = false;
 
         if (Movement2D.Update(_state,
                 _settings,
