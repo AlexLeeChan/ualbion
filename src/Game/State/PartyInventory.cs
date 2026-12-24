@@ -9,6 +9,7 @@ using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Events.Transitions;
 using UAlbion.Game.State.Player;
@@ -23,6 +24,8 @@ public class PartyInventory : Component
     {
         _getInventory = getInventory;
         On<InventoryTakeAllEvent>(TakeAll);
+        On<SharePartyGoldEvent>(e => Share(x => x.Gold, e.Amount));
+        On<SharePartyFoodEvent>(e => Share(x => x.Rations, e.Amount));
         On<ModifyGoldEvent>(e => ChangePartyItemAmount(AssetId.Gold, e.Operation, e.Amount));
         On<ModifyRationsEvent>(e => ChangePartyItemAmount(AssetId.Rations, e.Operation, e.Amount));
         // SCRIPT-01: honour the NumericOperation (Subtract must REMOVE, SetToMinimum clears) like
@@ -76,6 +79,18 @@ public class PartyInventory : Component
         foreach(var memberId in changedMembers)
             Raise(new InventoryChangedEvent(new InventoryId(memberId)));
         Raise(new InventoryChangedEvent(new InventoryId(e.ChestId)));
+    }
+
+    void Share(Func<Inventory, ItemSlot> getSlot, int amount)
+    {
+        var members = Resolve<IParty>().StatusBarOrder.Select(x => x.Id).ToArray();
+        var slots = members.Select(x => getSlot(_getInventory(new InventoryId(x)))).ToArray();
+        var result = ServiceRules.Share(slots.Select(x => (int)x.Amount).ToArray(), amount, ReadVar(V.User.Gameplay.OriginalFaults));
+        for (int i = 0; i < slots.Length; i++)
+        {
+            slots[i].Amount = (ushort)result[i];
+            Raise(new InventoryChangedEvent(new InventoryId(members[i])));
+        }
     }
 
     static void SetLastResult(bool result) => ((EventContext)Context).LastEventResult = result;
