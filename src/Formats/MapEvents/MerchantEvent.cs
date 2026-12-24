@@ -1,4 +1,5 @@
 ﻿using UAlbion.Api.Eventing;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 
 namespace UAlbion.Formats.MapEvents;
@@ -15,6 +16,11 @@ public class MerchantEvent : Event
 
     [EventPart("id")] public MerchantId MerchantId { get; }
     [EventPart("partyMember")] public PartyMemberId PartyMemberId { get; }
-    // Per-shop buy/sell percent (the opening PlaceActionEvent.Unk6). 100 = price == item Value.
+    // The prices of the shop, in percent of the value of a thing
     [EventPart("pricePercent", true, (ushort)100)] public ushort PricePercent { get; }
+
+    public bool OnlySells { get; init; } // Those who sell spell scrolls don't buy anything
+    public StringId? GreetingText { get; init; } // Shown when the shop opens
+    public StringId? BuyText { get; init; } // The question whether the player wants to pay
+    public StringId? BoughtText { get; init; } // Shown afterwards
 }

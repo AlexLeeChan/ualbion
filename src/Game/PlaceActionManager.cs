@@ -1,514 +1,408 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.State;
+using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
 
 namespace UAlbion.Game;
 
 /// <summary>
-/// Handles the NPC service events (PlaceActionEvent) fired from conversation chains —
-/// previously these had NO handler, so trainers, healers, taverns and food vendors were
-/// silent no-ops. All 12 dispatcher types are now implemented (RE batch 4 decoded the
-/// dispatcher fcn.000666e9 + table 0x13eaf0; prices are gold-tenths, paid from POOLED
-/// party gold like the original's fcn.00067b9c):
-///   Heal        — unk6 = gold per missing LP
-///   Cure        — unk6 = flat gold, clears Poisoned/Ill
-///   RemoveCurse — unk6 = flat gold, DESTROYS all cursed equipped items
-///   AskOpinion  — identify: price = item value × unk6/100, sets the ExtraInfo flag
-///   RestoreItemEnergy — unk6 = gold per charge (spell items), enchant counter +1/service
-///   SleepInRoom — unk6 = flat gold, rests 8 hours
-///   Merchant / ScrollMerchant — open the merchant screen for merchant id = unk8
-///   OrderFood   — unk6 = gold per ration
-///   LearnCloseCombat — unk6 = gold per +1 skill point (costs 1 training point too)
-///   LearnSpells — school = unk5; price = unk6 × spell level requirement; learning sets
-///                 the known bit and initial mastery = 4 × MagicTalent
-/// Unk2 (intro/greeting text, RE 5D), Unk3 (confirm-text override) and Unk4 (success
-/// text) are all resolved against the firing event set's text set: Unk2 is shown when
-/// the service starts, Unk3 as a YesNoPrompt before it runs, Unk4 on completion.
+/// The things one can buy in conversations and at certain places: training, healing, cures, a bed for the night, food,
+/// spells, repairs and so on, and the way to the merchants.
+///
+/// Most of them go like this: the player chooses what he wants, is told the price, and agrees. Every service has its
+/// usual texts, but an event can bring its own. The event only counts as successful when something was bought, as many
+/// chains ask for that afterwards.
+///
+/// Trainers and those who examine, repair or recharge things only deal with the leader and what he carries.
 /// </summary>
-public class PlaceActionManager : GameComponent
+public class PlaceActionManager : GameServiceComponent<IPlaceActionManager>, IPlaceActionManager
 {
-    public PlaceActionManager()
+    /// <summary>One visit</summary>
+    record Service(PlaceActionEvent Event, StringSetId Texts)
     {
-        OnAsync<PlaceActionEvent>(OnPlaceAction);
-        On<ServiceHealEvent>(DoHeal);
-        On<ServiceTrainEvent>(DoTrain);
-        On<ServiceBuyFoodEvent>(DoBuyFood);
-        On<ServiceSpellListEvent>(ShowSpellList);
-        On<ServiceLearnSpellEvent>(DoLearnSpell);
-        On<ServiceRepairEvent>(DoRepair);
-        On<ServiceRechargeEvent>(DoRecharge);
-        On<ServiceIdentifyEvent>(DoIdentify);
+        public int Price => Event.Price;
+        public int Value => Event.Value;
+        public StringId? Text(byte number) =>
+            number == PlaceActionEvent.StandardText || Texts.IsNone ? null : new StringId(Texts, number);
+
+        public StringId Text(byte number, TextId standard) => Text(number) ?? new StringId(standard);
     }
 
-    [Event("svc_heal")] public record ServiceHealEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("rate")] ushort GoldPerLp) : EventRecord;
-    [Event("svc_train")] public record ServiceTrainEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("skill")] Skill Skill, [property: EventPart("gold")] ushort Gold) : EventRecord;
-    [Event("svc_food")] public record ServiceBuyFoodEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("price")] ushort Price, [property: EventPart("amount")] ushort Amount) : EventRecord;
-    [Event("svc_spells")] public record ServiceSpellListEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("school")] UAlbion.Formats.Assets.SpellClass School, [property: EventPart("rate")] ushort GoldPerLevel) : EventRecord;
-    [Event("svc_learn")] public record ServiceLearnSpellEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("school")] UAlbion.Formats.Assets.SpellClass School, [property: EventPart("num")] ushort SpellNumber, [property: EventPart("price")] ushort Price) : EventRecord;
-    [Event("svc_repair")] public record ServiceRepairEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("slot")] UAlbion.Formats.Assets.Inv.ItemSlotId SlotId, [property: EventPart("price")] ushort Price) : EventRecord;
-    [Event("svc_recharge")] public record ServiceRechargeEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("slot")] UAlbion.Formats.Assets.Inv.ItemSlotId SlotId, [property: EventPart("charges")] ushort Charges, [property: EventPart("price")] ushort Price) : EventRecord;
-    [Event("svc_identify")] public record ServiceIdentifyEvent([property: EventPart("member")] PartyMemberId MemberId, [property: EventPart("slot")] UAlbion.Formats.Assets.Inv.ItemSlotId SlotId, [property: EventPart("price")] ushort Price) : EventRecord;
+    public int LastPrice { get; private set; }
 
-    // The success text (Unk4) for the most recent service offer — shown by the Do*
-    // handlers when the service completes (the menus run asynchronously, so the text
-    // id is held between the offer and the execution like the original's globals).
-    StringId? _pendingSuccessText;
+    public PlaceActionManager() => OnAsync<PlaceActionEvent>(OnPlaceAction);
 
-    void ShowSuccessText()
-    {
-        if (_pendingSuccessText == null)
-            return;
-        var tf = Resolve<ITextFormatter>();
-        Raise(new DescriptionTextEvent(tf.Format(_pendingSuccessText.Value)));
-        _pendingSuccessText = null;
-    }
+    IParty Party => Resolve<IParty>();
+    PartyMemberId Leader => Party.Leader.Id;
+    ICharacterSheet Sheet(PartyMemberId id) => Resolve<IGameState>().GetSheet(id.ToSheet());
+    bool HasOriginalFaults => ReadVar(V.User.Gameplay.OriginalFaults);
 
     async AlbionTask OnPlaceAction(PlaceActionEvent e)
     {
-        // Unk3 = confirm-text override, Unk4 = success text (RE batch 4) — string ids
-        // into the firing event set's text set.
         var context = Context as EventContext;
-        var textSet = context?.EventSet?.StringSetId ?? StringSetId.None;
-        // 0xFF = "per-service default dialog" (RE docs/re/RE_COMBAT.md +4/Unk4 note) — the Do*
-        // handlers already show their own defaults, so no custom success text. Formatting
-        // 255 as a literal string index produced "!MISSING STRING EventText.X:255!".
-        _pendingSuccessText = e.Unk4 != 0 && e.Unk4 != 0xFF && !textSet.IsNone ? new StringId(textSet, e.Unk4) : null;
+        var service = new Service(e, context?.EventSet?.StringSetId ?? StringSetId.None);
+        SetSubject(Leader);
 
-        // Unk2 = intro/greeting text shown when the service starts (RE 5D: every
-        // handler does `if (Unk2 != 0xFF) ShowDialog(text[Unk2])`).
-        if (e.Unk2 != 0xFF && e.Unk2 != 0 && !textSet.IsNone)
+        bool success = await (e.Type switch
         {
-            var tfIntro = Resolve<ITextFormatter>();
-            Raise(new DescriptionTextEvent(tfIntro.Format(new StringId(textSet, e.Unk2))));
-        }
+            PlaceActionType.LearnCloseCombat => Train(service),
+            PlaceActionType.Heal => Heal(service),
+            PlaceActionType.Cure => Cure(service),
+            PlaceActionType.RemoveCurse => RemoveCurse(service),
+            PlaceActionType.AskOpinion => Examine(service),
+            PlaceActionType.RestoreItemEnergy => Recharge(service),
+            PlaceActionType.SleepInRoom => Sleep(service),
+            PlaceActionType.Merchant => Trade(service),
+            PlaceActionType.ScrollMerchant => Trade(service),
+            PlaceActionType.OrderFood => BuyFood(service),
+            PlaceActionType.LearnSpells => LearnSpell(service),
+            PlaceActionType.RepairItem => Repair(service),
+            _ => AlbionTask.FromResult(false) // The original has a number for journeys, but nobody sells any
+        });
 
-        if (e.Unk3 != 0 && !textSet.IsNone)
-        {
-            // Unk3 = price-confirm text; 0xFF = the default confirm (RE: "That costs %d.%d
-            // gold", a dialog-table string UAlbion hasn't mapped). Use the closest system
-            // text per service (Sleep -> "Rest for 8 hours?"); other services skip the
-            // custom confirm rather than show a missing-string box.
-            // PLACEHOLDER: map the original's default price-confirm dialog string.
-            StringId? confirmText = e.Unk3 != 0xFF
-                ? new StringId(textSet, e.Unk3)
-                : e.Type == PlaceActionType.SleepInRoom
-                    ? new StringId(Base.SystemText.MapPopup_ReallyRest)
-                    : null;
-
-            if (confirmText != null)
-            {
-                bool confirmed = await RaiseQueryA(new YesNoPromptEvent(confirmText.Value));
-                if (!confirmed)
-                {
-                    _pendingSuccessText = null;
-                    return;
-                }
-            }
-        }
-
-        switch (e.Type)
-        {
-            case PlaceActionType.Heal:              ShowHealMenu(e.Unk6); break;
-            case PlaceActionType.Cure:              Cure(e.Unk6); break;
-            case PlaceActionType.SleepInRoom:       Sleep(e.Unk6); break;
-            case PlaceActionType.OrderFood:         ShowFoodMenu(e.Unk6); break;
-            case PlaceActionType.LearnCloseCombat:  ShowTrainMenu(TrainedSkill(e.Unk5), e.Unk6); break;
-            case PlaceActionType.LearnSpells:       ShowLearnSpellsMenu((UAlbion.Formats.Assets.SpellClass)e.Unk5, e.Unk6); break;
-            case PlaceActionType.RepairItem:        ShowRepairMenu(e.Unk6); break;
-            case PlaceActionType.RestoreItemEnergy: ShowRechargeMenu(e.Unk6); break;
-            case PlaceActionType.RemoveCurse:       RemoveCurse(e.Unk6); break;
-            case PlaceActionType.AskOpinion:        ShowIdentifyMenu(e.Unk6); break;
-            case PlaceActionType.Merchant:
-            case PlaceActionType.ScrollMerchant:
-                // ScrollMerchant shares the Merchant handler verbatim in the original
-                // (identical function pointer); wares = the merchant inventory in Unk8. Unk6 is
-                // the per-shop buy/sell percent (RE docs/re/RE_MERCHANT.md), same as Repair/Identify use.
-                Raise(new MerchantEvent(new MerchantId(AssetType.Merchant, e.Unk8), PartyMemberId.None, e.Unk6));
-                break;
-            default:
-                Info($"[PlaceAction] {e.Type} not implemented yet (unk2={e.Unk2} unk5={e.Unk5} unk6={e.Unk6})");
-                break;
-        }
+        if (context != null) // The deeds change it too
+            context.LastEventResult = success;
     }
 
-    IPlayer Leader => Resolve<IParty>().Leader;
+    // ------------------------------------------------------------------ talking and paying
 
-    int PartyGold()
+    void SetSubject(PartyMemberId id) => Raise(new SetContextEvent(ContextType.Subject, id));
+    AlbionTask Say(TextId text) => RaiseA(new ShowMessageEvent(text));
+    async AlbionTask<bool> Refuse(TextId text)
     {
-        int total = 0;
-        foreach (var member in Resolve<IParty>().StatusBarOrder)
-            total += member?.Effective?.Inventory?.Gold?.Amount ?? 0;
-        return total;
+        await Say(text);
+        return false;
     }
 
-    bool TrySpendGold(int amount)
+    AlbionTask SayAfterwards(Service service, TextId standard)
     {
-        // Pooled party gold (the original's fcn.00067b9c): deducted member by member.
-        if (amount < 0 || PartyGold() < amount)
-        {
-            Info($"[PlaceAction] Not enough gold ({PartyGold()} < {amount})");
+        var own = service.Text(service.Event.ActionText);
+        return own is { } id ? RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format(id))) : Say(standard);
+    }
+
+    public async AlbionTask<bool> AskAndPay(int price, StringId? question)
+    {
+        if (price == 0)
+            return true;
+
+        LastPrice = price;
+        if (price > Party.TotalGold)
+            return await Refuse(Base.SystemText.Shop_ThePartyDoesNotHaveEnoughGold);
+
+        var tf = Resolve<ITextFormatter>();
+        var prompt = question is { } id
+            ? new YesNoPromptEvent(id)
+            : new YesNoPromptEvent(Base.SystemText.Shop_ThatllBeNNCoinsDoYouWantToBuyIt)
+                { Text = tf.Format(Base.SystemText.Shop_ThatllBeNNCoinsDoYouWantToBuyIt, price / 10, price % 10) };
+
+        if (!await RaiseQueryA(prompt))
             return false;
-        }
 
-        int remaining = amount;
-        foreach (var member in Resolve<IParty>().StatusBarOrder)
-        {
-            if (remaining <= 0)
-                break;
-            int gold = member?.Effective?.Inventory?.Gold?.Amount ?? 0;
-            if (gold <= 0)
-                continue;
-            int take = Math.Min(gold, remaining);
-            Raise(new DataChangeEvent(new TargetId(AssetType.PartyMember, member.Id.Id), ChangeProperty.Gold, NumericOperation.SubtractAmount, (ushort)take));
-            remaining -= take;
-        }
+        Raise(new SharePartyGoldEvent(-price));
         return true;
     }
 
-    void ShowMenu(string heading, List<ContextMenuOption> options)
-    {
-        if (options.Count == 0)
-            return;
-        var window = Resolve<UAlbion.Core.IGameWindow>();
-        var cursor = Resolve<Input.ICursorManager>();
-        Raise(new ContextMenuEvent(window.PixelToUi(cursor.Position), new LiteralText(heading), options));
-    }
+    AlbionTask<bool> AskAndPay(Service service, int price) => AskAndPay(price, service.Text(service.Event.BuyText));
 
-    void ShowHealMenu(ushort goldPerLp)
+    /// <summary>Returns 0 if the player changed his mind, or null if he can't even pay for one</summary>
+    async AlbionTask<int?> AskHowMany(int wanted, int price, StringId question)
     {
-        var party = Resolve<IParty>();
-        var language = ReadVar(V.User.Gameplay.Language);
-        var options = new List<ContextMenuOption>();
-        foreach (var member in party.StatusBarOrder)
-        {
-            var lp = member.Effective?.Combat?.LifePoints;
-            if (lp == null || lp.Current >= lp.Max)
-                continue;
-            int missing = lp.Max - lp.Current;
-            int cost = missing * goldPerLp;
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{member.Effective.GetName(language)} ({missing} LP, {cost} gold)"),
-                new ServiceHealEvent(member.Id, goldPerLp),
-                ContextMenuGroup.Actions));
-        }
-        ShowMenu("Heal", options);
-    }
+        int max = ServiceRules.Affordable(wanted, price, Party.TotalGold);
+        if (max > 0)
+            return await RaiseQueryA(new NumericPromptEvent(question, 0, max) { Start = 1 });
 
-    void DoHeal(ServiceHealEvent e)
-    {
-        var party = Resolve<IParty>();
-        foreach (var member in party.StatusBarOrder)
-        {
-            if (member.Id != e.MemberId)
-                continue;
-            var lp = member.Effective?.Combat?.LifePoints;
-            if (lp == null) return;
-            int missing = lp.Max - lp.Current;
-            if (missing <= 0 || !TrySpendGold(missing * e.GoldPerLp))
-                return;
-            Raise(new DataChangeEvent(new TargetId(AssetType.PartyMember, e.MemberId.Id), ChangeProperty.Health, NumericOperation.AddAmount, (ushort)missing));
-            Info($"[PlaceAction] Healed {e.MemberId} for {missing} LP ({missing * e.GoldPerLp} gold)");
-            ShowSuccessText();
-            return;
-        }
-    }
-
-    void Cure(ushort gold)
-    {
-        if (!TrySpendGold(gold))
-            return;
-        var party = Resolve<IParty>();
-        foreach (var member in party.StatusBarOrder)
-        {
-            var target = new TargetId(AssetType.PartyMember, member.Id.Id);
-            Raise(new ChangeStatusEvent(target, PlayerCondition.Poisoned, NumericOperation.SubtractAmount, 1));
-            Raise(new ChangeStatusEvent(target, PlayerCondition.Ill, NumericOperation.SubtractAmount, 1));
-        }
-        Info($"[PlaceAction] Cured the party ({gold} gold)");
-        ShowSuccessText();
-    }
-
-    void Sleep(ushort gold)
-    {
-        if (!TrySpendGold(gold))
-            return;
-        Info($"[PlaceAction] Sleeping in room ({gold} gold)");
-        ShowSuccessText();
-        Raise(new RestEvent(8));
-    }
-
-    void ShowFoodMenu(ushort price)
-    {
-        var options = new List<ContextMenuOption>();
-        foreach (ushort amount in new ushort[] { 1, 5, 10 })
-        {
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{amount} rations ({amount * price} gold)"),
-                new ServiceBuyFoodEvent(Leader.Id, price, amount),
-                ContextMenuGroup.Actions));
-        }
-        ShowMenu("Order food", options);
-    }
-
-    void DoBuyFood(ServiceBuyFoodEvent e)
-    {
-        if (!TrySpendGold(e.Price * e.Amount))
-            return;
-        Raise(new DataChangeEvent(new TargetId(AssetType.PartyMember, e.MemberId.Id), ChangeProperty.Food, NumericOperation.AddAmount, e.Amount));
-        Info($"[PlaceAction] Bought {e.Amount} rations ({e.Price * e.Amount} gold)");
-        ShowSuccessText();
-    }
-
-    // The "LearnCloseCombat" service (type 0x0) is the generic skill trainer; Unk5 selects
-    // WHICH skill (RE fcn.000667ea reads Unk5 0x17800e into the skill getter/setter): 0 =
-    // Melee, 1 = Ranged, 2 = Critical-Hit (Maini @ Kounos), 3 = Lock-Picking — matching the
-    // consecutive skill offsets 0x7A/0x82/0x8A/0x92 and the Skill enum order. Previously
-    // hardcoded to Melee, so the Ranged / Critical / Lock-Picking trainers did nothing.
-    static Skill TrainedSkill(int unk5) => unk5 switch
-    {
-        1 => Skill.Ranged,
-        2 => Skill.CriticalChance,
-        3 => Skill.LockPicking,
-        _ => Skill.Melee,
-    };
-
-    void ShowTrainMenu(Skill skill, ushort goldPerPoint)
-    {
-        var party = Resolve<IParty>();
-        var language = ReadVar(V.User.Gameplay.Language);
-        var options = new List<ContextMenuOption>();
-        foreach (var member in party.StatusBarOrder)
-        {
-            int tp = member.Effective?.Combat?.TrainingPoints ?? 0;
-            if (tp < 1)
-                continue;
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{member.Effective.GetName(language)} (+1, 1 TP + {goldPerPoint} gold)"),
-                new ServiceTrainEvent(member.Id, skill, goldPerPoint),
-                ContextMenuGroup.Actions));
-        }
-        ShowMenu("Train", options);
-    }
-
-    void DoTrain(ServiceTrainEvent e)
-    {
-        var party = Resolve<IParty>();
-        foreach (var member in party.StatusBarOrder)
-        {
-            if (member.Id != e.MemberId)
-                continue;
-            int tp = member.Effective?.Combat?.TrainingPoints ?? 0;
-            if (tp < 1 || !TrySpendGold(e.Gold))
-                return;
-            var target = new TargetId(AssetType.PartyMember, e.MemberId.Id);
-            Raise(new DataChangeEvent(target, ChangeProperty.TrainingPoints, NumericOperation.SubtractAmount, 1));
-            Raise(new ChangeSkillEvent(target, e.Skill, NumericOperation.AddAmount, 1));
-            Info($"[PlaceAction] Trained {e.MemberId} {e.Skill} +1 (1 TP + {e.Gold} gold)");
-            ShowSuccessText();
-            return;
-        }
-    }
-
-    IPlayer FindMember(PartyMemberId id)
-    {
-        foreach (var member in Resolve<IParty>().StatusBarOrder)
-            if (member.Id == id)
-                return member;
+        await Say(Base.SystemText.Shop_ThePartyDoesNotHaveEnoughGold);
         return null;
     }
 
-    // --- LearnSpells (type 0xB, RE batch 4): school = Unk5, the 30 school spells gated
-    // by SpellData.LevelRequirement vs the member's level; price = Unk6 × LevelRequirement;
-    // learning sets the known bit + initial mastery 4 × MagicTalent (no SLP cost). ---
-
-    void ShowLearnSpellsMenu(UAlbion.Formats.Assets.SpellClass school, ushort goldPerLevel)
+    /// <summary>
+    /// Ask which of the party is meant. Those who don't need it are shown, but can't be chosen. Returns none if the
+    /// player changed his mind, or if there is nobody.
+    /// </summary>
+    async AlbionTask<PartyMemberId> AskWho(
+        Func<IPlayer, bool> needsIt,
+        StringId question,
+        TextId refusal,
+        TextId nobody)
     {
-        var party = Resolve<IParty>();
-        var language = ReadVar(V.User.Gameplay.Language);
-        var schoolFlag = (SpellClasses)(1 << (int)school);
-        var options = new List<ContextMenuOption>();
-        foreach (var member in party.StatusBarOrder)
+        var refusals = Party.StatusBarOrder.Where(x => !needsIt(x)).ToDictionary(x => x.Id, _ => refusal);
+        if (refusals.Count == Party.StatusBarOrder.Count)
         {
-            if (((member.Effective?.Magic?.SpellClasses ?? SpellClasses.None) & schoolFlag) == 0)
-                continue;
-            options.Add(new ContextMenuOption(
-                new LiteralText(member.Effective.GetName(language)),
-                new ServiceSpellListEvent(member.Id, school, goldPerLevel),
-                ContextMenuGroup.Actions));
+            await Say(nobody);
+            return PartyMemberId.None;
         }
-        ShowMenu("Learn spells", options);
+
+        var id = await RaiseQueryA(new PartyMemberPromptEvent(question) { Refusals = refusals });
+        if (!id.IsNone)
+            SetSubject(id);
+        return id;
     }
 
-    void ShowSpellList(ServiceSpellListEvent e)
+    // ------------------------------------------------------------------ people
+
+    async AlbionTask<bool> Train(Service service)
     {
-        var member = FindMember(e.MemberId);
-        if (member == null)
-            return;
-        var spellManager = Resolve<UAlbion.Formats.ISpellManager>();
-        int level = member.Effective?.Level ?? 1;
-        var known = member.Effective?.Magic?.KnownSpells;
-        var options = new List<ContextMenuOption>();
-        for (byte n = 0; n < 30; n++)
-        {
-            var spellId = spellManager.GetSpellId(e.School, n);
-            if (spellId.IsNone)
-                continue;
-            var spell = spellManager.GetSpellOrDefault(spellId);
-            if (spell == null || spell.LevelRequirement > level)
-                continue;
-            if (spell.LevelRequirement == 0)
-                continue; // unused slots in the school's 30-entry table (no real spell)
-            if (known != null && known.Contains(spellId))
-                continue;
-            int price = e.GoldPerLevel * spell.LevelRequirement;
-            string spellName = spell.Name.IsNone
-                ? spellId.ToString().Split('.')[^1]
-                : Assets.LoadStringSafe(spell.Name);
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{spellName} ({(decimal)price / 10:0.#} gold)"),
-                new ServiceLearnSpellEvent(e.MemberId, e.School, n, (ushort)price),
-                ContextMenuGroup.Actions));
-        }
-        ShowMenu("Learn which spell?", options);
+        var id = Leader;
+        var skill = (Skill)service.Value;
+        var sheet = Sheet(id);
+        var value = sheet.Skills.GetSkill(skill);
+        int points = sheet.Combat.TrainingPoints;
+        if (points == 0)
+            return await Refuse(Base.SystemText.Shop_ThereAreNoTrainingPointsLeft);
+
+        // While he is exhausted the real value is kept behind the current one
+        int current = !HasOriginalFaults && value.Backup > 0 ? value.Backup : value.Current;
+        if (current >= value.Max)
+            return await Refuse(Base.SystemText.Shop_ThereIsNothingICanTeachYouNow);
+
+        var question = service.Text(service.Event.SelectorText, Base.SystemText.Shop_ByHowManyPointsDoYouWantToImproveYourSkill);
+        int amount = await AskHowMany(Math.Min(value.Max - current, points), service.Price, question) ?? 0;
+        if (amount == 0 || !await AskAndPay(service, amount * service.Price))
+            return false;
+
+        Raise(new ChangeSkillEvent(id, skill, NumericOperation.AddAmount, (ushort)amount));
+        Raise(new DataChangeEvent(id, ChangeProperty.TrainingPoints, NumericOperation.SubtractAmount, (ushort)amount));
+        await SayAfterwards(service, Base.SystemText.Shop_LeaderTakesIntensiveTraining);
+        return true;
     }
 
-    void DoLearnSpell(ServiceLearnSpellEvent e)
+    static int MissingLife(IPlayer player) => player.Effective.Combat.LifePoints.Max - player.Effective.Combat.LifePoints.Current;
+    async AlbionTask<bool> Heal(Service service)
     {
-        if (FindMember(e.MemberId) == null || !TrySpendGold(e.Price))
-            return;
-        // SheetApplier sets the known bit and seeds mastery = 4 × MagicTalent.
-        Raise(new ChangeSpellsEvent(new TargetId(AssetType.PartyMember, e.MemberId.Id), e.School, e.SpellNumber, NumericOperation.SetToMaximum));
-        Info($"[PlaceAction] {e.MemberId} learned {e.School} spell {e.SpellNumber} ({e.Price} gold-tenths)");
-        ShowSuccessText();
+        var id = await AskWho(
+            x => MissingLife(x) > 0,
+            service.Text(service.Event.SelectorText, Base.SystemText.Shop_WhoDoYouWantMeToHeal),
+            Base.SystemText.Shop_ThisPersonDoesntNeedHealing,
+            Base.SystemText.Shop_NoOneInThisPartyNeedsHealing);
+
+        if (id.IsNone)
+            return false;
+
+        var question = new StringId((TextId)Base.SystemText.Shop_HowManyLifePointsDoYouWantMeToHeal);
+        int amount = await AskHowMany(MissingLife(Party[id]), service.Price, question) ?? 0;
+        if (amount == 0 || !await AskAndPay(service, amount * service.Price))
+            return false;
+
+        Raise(new DataChangeEvent(id, ChangeProperty.Health, NumericOperation.AddAmount, (ushort)amount));
+        await SayAfterwards(service, Base.SystemText.Shop_XsLifePointsHaveBeenRestored);
+        return true;
     }
 
-    // --- RepairItem (type 0xC): price = item value × Unk6/100; clears the Broken flag. ---
-
-    void ShowRepairMenu(ushort pricePct)
+    async AlbionTask<bool> Cure(Service service)
     {
-        var options = new List<ContextMenuOption>();
-        ForEachItemSlot((member, slotId, slot, item) =>
-        {
-            if ((slot.Flags & UAlbion.Formats.Assets.Inv.ItemSlotFlags.Broken) == 0)
-                return;
-            int price = Math.Max(1, item.Value * pricePct / 100);
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{ItemName(item)} ({(decimal)price / 10:0.#} gold)"),
-                new ServiceRepairEvent(member.Id, slotId, (ushort)price),
-                ContextMenuGroup.Actions));
-        });
-        ShowMenu("Repair what?", options);
+        // The original offers to heal people who are only exhausted or paralysed, but then has nothing to offer.
+        PlayerConditions Conditions(IPlayer x) => Sheet(x.Id).Combat.Conditions;
+        bool NeedsIt(IPlayer x) => HasOriginalFaults
+            ? Conditions(x) != 0
+            : ServiceRules.CurableConditions(Conditions(x)).Any();
+
+        var id = await AskWho(
+            NeedsIt,
+            service.Text(service.Event.SelectorText, Base.SystemText.Shop_WhoDoYouWantMeToHeal),
+            Base.SystemText.Shop_ThisPersonDoesntNeedHealing,
+            Base.SystemText.Shop_NoOneInThisPartyNeedsHealing);
+
+        if (id.IsNone)
+            return false;
+
+        var conditions = ServiceRules.CurableConditions(Conditions(Party[id])).ToArray();
+        var tf = Resolve<ITextFormatter>();
+        var options = conditions
+            .Select(x => new ListPromptOption(tf.Format((Base.SystemText)((int)Base.SystemText.Condition_Unconscious + (int)x))))
+            .ToArray();
+
+        int choice = await AskWhich(Base.SystemText.Shop_HealWhichCondition, options);
+        if (choice < 0 || !await AskAndPay(service, ServiceRules.CurePrice(conditions[choice], service.Price)))
+            return false;
+
+        Raise(new ChangeStatusEvent(id, conditions[choice], NumericOperation.SetToMinimum));
+        await SayAfterwards(service, Base.SystemText.Shop_XIsHealed);
+        return true;
     }
 
-    void DoRepair(ServiceRepairEvent e)
+    async AlbionTask<bool> RemoveCurse(Service service)
     {
-        if (!TrySpendGold(e.Price))
-            return;
-        Raise(new RepairInventorySlotEvent(e.MemberId, e.SlotId));
-        ShowSuccessText();
+        var id = await AskWho(
+            x => x.Effective.Inventory.EnumerateBodyParts().Any(IsCursed),
+            new StringId((TextId)Base.SystemText.Shop_WhoseCursedItemsDoYouWantMeToRemove),
+            Base.SystemText.Shop_ThisPersonDoesNotCarryAnyCursedItems,
+            Base.SystemText.Shop_NoneOfYouCarriesAnyCursedItems);
+
+        if (id.IsNone || !await AskAndPay(service, service.Price))
+            return false;
+
+        Raise(new DestroyCursedEquipmentEvent(id));
+        await SayAfterwards(service, Base.SystemText.Shop_XsCursedItemsHaveBeenRemoved);
+        return true;
     }
 
-    // --- RestoreItemEnergy (type 0x5): spell items only; price = Unk6 per charge,
-    // count = min(missing, affordable); enchant counter +1 per service. ---
+    static bool IsCursed(IReadOnlyItemSlot slot) => slot.Item.Type == AssetType.Item && (slot.Flags & ItemSlotFlags.Cursed) != 0;
 
-    void ShowRechargeMenu(ushort pricePerCharge)
+    async AlbionTask<int> AskWhich(TextId question, ListPromptOption[] options) =>
+        options.Length == 0 ? -1 : await RaiseQueryA(new ListPromptEvent(question, options));
+
+    async AlbionTask<bool> LearnSpell(Service service)
     {
-        var options = new List<ContextMenuOption>();
-        ForEachItemSlot((member, slotId, slot, item) =>
-        {
-            if (item.Spell.IsNone || item.MaxCharges == 0 || slot.Charges >= item.MaxCharges)
-                return;
-            int missing = item.MaxCharges - slot.Charges;
-            int affordable = pricePerCharge > 0 ? PartyGold() / pricePerCharge : missing;
-            int count = Math.Min(missing, affordable);
-            if (count <= 0)
-                return;
-            int price = count * pricePerCharge;
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{ItemName(item)} (+{count} charges, {(decimal)price / 10:0.#} gold)"),
-                new ServiceRechargeEvent(member.Id, slotId, (ushort)count, (ushort)price),
-                ContextMenuGroup.Actions));
-        });
-        ShowMenu("Recharge what?", options);
-    }
+        // As in the original the last one who knows the school. There is never more than one in the game.
+        var school = (SpellClass)service.Value;
+        var player = Party.StatusBarOrder.LastOrDefault(x =>
+            (Sheet(x.Id).Combat.Conditions & PlayerConditions.Unconscious) == 0
+            && (Sheet(x.Id).Magic.SpellClasses & school.ToFlag()) != 0);
 
-    void DoRecharge(ServiceRechargeEvent e)
-    {
-        if (!TrySpendGold(e.Price))
-            return;
-        Raise(new RechargeInventorySlotEvent(e.MemberId, e.SlotId, e.Charges));
-        ShowSuccessText();
-    }
+        if (player == null)
+            return await Refuse(Base.SystemText.Shop_NoOneInYourPartyCanLearnMyKindOfMagic);
 
-    // --- RemoveCurse (type 0x3): flat price; DESTROYS all cursed equipped items. ---
-
-    void RemoveCurse(ushort gold)
-    {
-        if (!TrySpendGold(gold))
-            return;
-        foreach (var member in Resolve<IParty>().StatusBarOrder)
-            Raise(new DestroyCursedEquipmentEvent(member.Id));
-        Info($"[PlaceAction] Removed curses ({gold} gold-tenths) — cursed equipment destroyed");
-    }
-
-    // --- AskOpinion (type 0x4): identify — price = item value × Unk6/100, sets ExtraInfo. ---
-
-    void ShowIdentifyMenu(ushort pricePct)
-    {
-        var options = new List<ContextMenuOption>();
-        ForEachItemSlot((member, slotId, slot, item) =>
-        {
-            if ((slot.Flags & UAlbion.Formats.Assets.Inv.ItemSlotFlags.ExtraInfo) != 0)
-                return;
-            int price = Math.Max(1, item.Value * pricePct / 100);
-            options.Add(new ContextMenuOption(
-                new LiteralText($"{ItemName(item)} ({(decimal)price / 10:0.#} gold)"),
-                new ServiceIdentifyEvent(member.Id, slotId, (ushort)price),
-                ContextMenuGroup.Actions));
-        });
-        ShowMenu("Identify what?", options);
-    }
-
-    void DoIdentify(ServiceIdentifyEvent e)
-    {
-        if (!TrySpendGold(e.Price))
-            return;
-        Raise(new IdentifyInventorySlotEvent(e.MemberId, e.SlotId));
-        ShowSuccessText();
-    }
-
-    // --- helpers ---
-
-    string ItemName(UAlbion.Formats.Assets.Inv.ItemData item)
-        => Assets.LoadStringSafe(item.Name);
-
-    void ForEachItemSlot(Action<IPlayer, UAlbion.Formats.Assets.Inv.ItemSlotId, UAlbion.Formats.Assets.Inv.IReadOnlyItemSlot, UAlbion.Formats.Assets.Inv.ItemData> visit)
-    {
-        foreach (var member in Resolve<IParty>().StatusBarOrder)
-        {
-            var inv = member?.Effective?.Inventory;
-            if (inv == null)
-                continue;
-            for (var slotId = (UAlbion.Formats.Assets.Inv.ItemSlotId)0; slotId < UAlbion.Formats.Assets.Inv.ItemSlotId.FullSlotCount; slotId++)
+        SetSubject(player.Id);
+        var sheet = Sheet(player.Id);
+        var spells = GetSpells(school).ToArray();
+        var options = spells
+            .Select(x => new ListPromptOption(new LiteralText($"{Assets.LoadStringSafe(x.Name)} ({x.LevelRequirement})"))
             {
-                var slot = inv.GetSlot(slotId);
-                if (slot == null || slot.Item.Type != AssetType.Item)
-                    continue;
-                var item = Assets.LoadItem(slot.Item);
-                if (item == null)
-                    continue;
-                visit(member, slotId, slot, item);
-            }
-        }
+                Refusal = sheet.Magic.KnownSpells.Contains(x.Id) ? Base.SystemText.InvMsg_ThisSpellIsAlreadyKnown
+                    : x.LevelRequirement > sheet.Level ? Base.SystemText.InvMsg_ThisSpellsLevelIsTooHigh
+                    : TextId.None
+            })
+            .ToArray();
+
+        int choice = await AskWhich(Base.SystemText.Shop_LearnWhichSpell, options);
+        if (choice < 0 || !await AskAndPay(service, service.Price * spells[choice].LevelRequirement))
+            return false;
+
+        Raise(new LearnSpellEvent(player.Id.ToSheet(), spells[choice].Id));
+        await SayAfterwards(service, Base.SystemText.InvMsg_XLearnedTheSpell);
+        return true;
+    }
+
+    const int SpellsPerSchool = 30;
+    IEnumerable<SpellData> GetSpells(SpellClass school)
+    {
+        var manager = Resolve<ISpellManager>();
+        for (byte i = 0; i < SpellsPerSchool; i++)
+            if (ServiceRules.IsRealSpell(school, i) && manager.GetSpellOrDefault(manager.GetSpellId(school, i)) is { } spell)
+                yield return spell;
+    }
+
+    // ------------------------------------------------------------------ the whole party
+
+    async AlbionTask<bool> Sleep(Service service)
+    {
+        // Those who are unconscious are carried up for free
+        int living = Party.StatusBarOrder.Count(x => (Sheet(x.Id).Combat.Conditions & PlayerConditions.Unconscious) == 0);
+        if (living == 0 || !await AskAndPay(service, living * service.Price))
+            return false;
+
+        await SayAfterwards(service, Base.SystemText.Shop_LeaderAndHisCompanionsAreLedToTheirRoomsWhereTheySpendAPeacefulNight);
+        await RaiseA(new SleepAtInnEvent(service.Value));
+        return true;
+    }
+
+    async AlbionTask<bool> BuyFood(Service service)
+    {
+        var question = service.Text(service.Event.SelectorText, Base.SystemText.Shop_HowManyRationsDoYouWantToBuy);
+        int amount = await AskHowMany(ServiceRules.MaxCarried, service.Price, question) ?? 0;
+        if (amount == 0 || !await AskAndPay(service, amount * service.Price))
+            return false;
+
+        Raise(new SharePartyFoodEvent(amount));
+        await SayAfterwards(service, Base.SystemText.Shop_TheRationsHaveBeenBought);
+        return true;
+    }
+
+    bool _hasBought;
+    public void OnBought() => _hasBought = true;
+    async AlbionTask<bool> Trade(Service service)
+    {
+        var e = service.Event;
+        _hasBought = false;
+        await RaiseA(new MerchantEvent(new MerchantId(AssetType.Merchant, e.MerchantNumber), PartyMemberId.None, e.Price)
+        {
+            OnlySells = e.Type == PlaceActionType.ScrollMerchant,
+            GreetingText = service.Text(e.SelectorText),
+            BuyText = service.Text(e.BuyText),
+            BoughtText = service.Text(e.ActionText)
+        });
+        return _hasBought;
+    }
+
+    // ------------------------------------------------------------------ things
+
+    /// <summary>Let the player choose one of the leader's things. Returns null if he doesn't want to.</summary>
+    async AlbionTask<(ItemPromptOption Slot, ItemData Item)?> AskForItem(
+        Service service,
+        TextId question,
+        Func<IReadOnlyItemSlot, ItemData, TextId> getRefusal)
+    {
+        var inventory = Party.Leader.Effective.Inventory;
+        var options = Enumerable.Range(0, inventory.Slots.Count)
+            .Select(x => (Id: (ItemSlotId)x, Slot: inventory.Slots[x]))
+            .Where(x => x.Slot.Item.Type == AssetType.Item)
+            .OrderBy(x => x.Id.IsBodyPart() ? 0 : 1)
+            .Select(x => new ItemPromptOption(x.Id, x.Slot, getRefusal(x.Slot, Assets.LoadItem(x.Slot.Item))))
+            .ToArray();
+
+        int choice = await RaiseQueryA(new ItemPromptEvent(service.Text(service.Event.SelectorText, question), options));
+        return choice < 0 ? null : (options[choice], Assets.LoadItem(options[choice].Slot.Item));
+    }
+
+    async AlbionTask<bool> Examine(Service service)
+    {
+        var id = Leader;
+        var choice = await AskForItem(service, Base.SystemText.Shop_WhichItemDoYouWantMeToExamine, (slot, _) =>
+            (slot.Flags & ItemSlotFlags.ExtraInfo) != 0 ? Base.SystemText.Shop_ThisItemHasAlreadyBeenExamined : TextId.None);
+
+        if (choice is not var (slot, item) || !await AskAndPay(service, ServiceRules.ItemServicePrice(item.Value, service.Price)))
+            return false;
+
+        Raise(new IdentifyInventorySlotEvent(id, slot.Id));
+        await SayAfterwards(service, Base.SystemText.Shop_TheItemHasBeenExaminedInformationIsNowAvailable);
+        return true;
+    }
+
+    async AlbionTask<bool> Repair(Service service)
+    {
+        var id = Leader;
+        var choice = await AskForItem(service, Base.SystemText.Shop_RepairWhichItem, (slot, _) =>
+            (slot.Flags & ItemSlotFlags.Broken) == 0 ? Base.SystemText.Shop_ThisItemIsNotBroken : TextId.None);
+
+        if (choice is not var (slot, item) || !await AskAndPay(service, ServiceRules.ItemServicePrice(item.Value, service.Price)))
+            return false;
+
+        Raise(new RepairInventorySlotEvent(id, slot.Id));
+        await SayAfterwards(service, Base.SystemText.Shop_TheItemHasBeenRepaired);
+        return true;
+    }
+
+    async AlbionTask<bool> Recharge(Service service)
+    {
+        var id = Leader;
+        var choice = await AskForItem(service, Base.SystemText.Shop_WhichItemDoYouWantToBeRecharged, (slot, item) =>
+            item.Spell.IsNone ? Base.SystemText.Magic_ThisIsNotAMagicalItem
+            : slot.Charges >= item.MaxCharges ? Base.SystemText.Shop_ThisItemIsAlreadyFullyCharged
+            : slot.Enchantment >= item.MaxEnchantmentCount ? Base.SystemText.Shop_ThisItemCannotBeRechargedAnymore
+            : TextId.None);
+
+        if (choice is not var (slot, item))
+            return false;
+
+        var question = new StringId((TextId)Base.SystemText.Shop_RestoreHowManyCharges);
+        int amount = await AskHowMany(item.MaxCharges - slot.Slot.Charges, service.Price, question) ?? 0;
+        if (amount == 0 || !await AskAndPay(service, amount * service.Price))
+            return false;
+
+        Raise(new RechargeInventorySlotEvent(id, slot.Id, (ushort)amount));
+        await SayAfterwards(service, Base.SystemText.Shop_ThisItemHasBeenChargedWithMagicalEnergy);
+        return true;
     }
 }

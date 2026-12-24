@@ -192,10 +192,12 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
 
     // Gold is stored in tenths; the original renders prices as "<whole>.<tenth>" with a
     // hardcoded '.' in every language (no currency symbol) — so no i18n separator needed.
-    static (Token, object) SubstitutePrice(object active) =>
-        active is not ItemData item
-            ? (Token.Text, "{PRIC}")
-            : (Token.Text, $"{item.Value / 10}.{item.Value % 10}");
+    (Token, object) SubstitutePrice(object active) =>
+        active is ItemData item
+            ? (Token.Text, FormatPrice(item.Value))
+            : (Token.Text, TryResolve<IPlaceActionManager>() is { } services ? FormatPrice(services.LastPrice) : "{PRIC}");
+
+    static string FormatPrice(int price) => $"{price / 10}.{price % 10}";
 
     (Token, object) SubstituteName(object active)
     {

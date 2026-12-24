@@ -43,7 +43,7 @@ public class EventCoverageTests
         [typeof(QueryDemoVersionEvent)] = "This isn't the demo",
     };
 
-    static IEnumerable<(AssetId Source, IEvent Event)> EnumerateEvents(IAssetManager assets)
+    internal static IEnumerable<(AssetId Source, IEvent Event)> EnumerateEvents(IAssetManager assets)
     {
         foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map))
             if (assets.LoadMap(id) is BaseMapData map)

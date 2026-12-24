@@ -39,6 +39,10 @@ public class PartyMember : GameComponent, IPlayer
             return;
 
         _base.Magic.KnownSpells.Add(e.Spell);
+
+        // Whoever learns something new is a beginner, even if his sheet says that he'd be good at it. That only
+        // counts for spells which he gets by an event.
+        _base.Magic.SpellStrengths[e.Spell] = (ushort)(4 * Effective.Attributes.MagicTalent.Current);
         UpdateSheet();
     }
 

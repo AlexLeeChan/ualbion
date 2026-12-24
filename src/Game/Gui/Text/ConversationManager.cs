@@ -74,7 +74,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
 
             for (int i = 0; i < set.Events.Count; i++)
                 if (set.Events[i].Event is PlaceActionEvent pa)
-                    Info($"  event@{i}: PlaceAction {pa.Type} unk2={pa.Unk2} unk3={pa.Unk3} unk4={pa.Unk4} unk5={pa.Unk5} unk6={pa.Unk6} unk8={pa.Unk8}");
+                    Info($"  event@{i}: PlaceAction {pa}");
         }
     }
 
