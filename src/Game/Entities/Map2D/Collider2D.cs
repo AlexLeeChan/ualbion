@@ -27,13 +27,12 @@ public class Collider2D : Component, IMovementCollider
         int dy = Math.Sign(toY - fromY);
         var sourcePassability = _getPassability(fromX, fromY);
         var destPassability = _getPassability(toX, toY);
-        bool sourceOk = IsAllowed(dx, dy, sourcePassability);
-        bool destOk = IsAllowed(-dx, -dy, destPassability);
+        bool sourceOk = IsAllowed(dx, dy, sourcePassability); // Whoever stands on a solid square can still leave it
+        bool destOk = IsAllowed(-dx, -dy, destPassability) && (destPassability & Passability.Solid) == 0;
         return !sourceOk || !destOk;
     }
 
     static bool IsAllowed(int dx, int dy, Passability passability) =>
-        (passability & Passability.Solid) == 0 &&
         dx switch
         {
             > 0 when (passability & Passability.BlockEast) != 0 => false,

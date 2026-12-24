@@ -59,6 +59,7 @@ public class Movement3D : Component
         On<PartyTurn3DEvent>(OnSnapTurn);
         On<PartyTurnEvent>(OnTurn);
         On<FastClockEvent>(OnTick);
+        On<PartyJumpEvent>(e => (_lastTileX, _lastTileY) = (e.X, e.Y)); // That is no step. Whoever teleports takes care of the goal
         On<UAlbion.Core.Events.EngineUpdateEvent>(e => _frameDt = Math.Clamp(e.DeltaSeconds, 0.001f, 0.05f));
         On<NoClipEvent>(_ =>
         {
@@ -141,10 +142,11 @@ public class Movement3D : Component
         if (tileX == _lastTileX && tileY == _lastTileY)
             return;
 
-        if (_lastTileX != int.MinValue)
-            Raise(new PlayerEnteredTileEvent(tileX, tileY));
+        bool isFirst = _lastTileX == int.MinValue;
         _lastTileX = tileX;
         _lastTileY = tileY;
+        if (!isFirst)
+            Raise(new PlayerEnteredTileEvent(tileX, tileY));
     }
 
     /// <summary>

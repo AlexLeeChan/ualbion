@@ -41,7 +41,7 @@ public class FlatMap : GameComponent, IMap
         _mapData = mapData ?? throw new ArgumentNullException(nameof(mapData));
         _sceneObjects = new($"MapObjects_{mapId}");
 
-        On<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
+        OnAsync<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
         On<NpcEnteredTileEvent>(OnNpcEnteredTile);
         On<ChangeIconEvent>(ChangeIcon);
         OnAsync<MapInitEvent>(e => e.IsSavedGame ? AlbionTask.CompletedTask : FireEventChains(TriggerType.MapInit, true));
@@ -225,17 +225,17 @@ public class FlatMap : GameComponent, IMap
         Raise(new TriggerChainEvent(_logicalMap.EventSet, zone.EventIndex, source));
     }
 
-    void OnPlayerEnteredTile(PlayerEnteredTileEvent e)
+    AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e)
     {
         var zone = _logicalMap.GetOffsetZone(e.X, e.Y);
         if (zone?.Node == null)
-            return;
+            return AlbionTask.CompletedTask;
 
         if ((zone.Trigger & TriggerTypes.Normal) == 0)
-            return;
+            return AlbionTask.CompletedTask;
 
         var source = new EventSource(_mapData.Id, TriggerType.Normal, zone.X, zone.Y);
-        Raise(new TriggerChainEvent(_mapData, zone.EventIndex, source));
+        return RaiseA(new TriggerChainEvent(_mapData, zone.EventIndex, source));
     }
 
     void TileTriggered(TriggerMapTileEvent e)

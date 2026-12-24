@@ -112,16 +112,43 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
 
     async AlbionTask Teleport(TeleportEvent e)
     {
+        if (e.ExitType == MapExitType.EndSequence) // The last event of the game
+        {
+            Raise(new PushSceneEvent(SceneId.MainMenu));
+            return;
+        }
+
+        var (x, y) = GetGoal(e);
+        var mapId = e.MapId.IsNone ? Current?.MapId ?? MapId.None : e.MapId;
+
         // Raise event rather than calling directly so that GameState.Map will get updated.
         // Need to explicitly pass null sender as this class handles the event.
-        if (e.MapId != Current?.MapId)
-            await Exchange.RaiseA(new LoadMapEvent(e.MapId), null); 
+        if (mapId != Current?.MapId)
+        {
+            await Exchange.RaiseA(new LoadMapEvent(mapId), null);
+            if (mapId != Current?.MapId) // The first event of the map has already led somewhere else
+                return;
+        }
 
-        Raise(new PartyJumpEvent(e.X, e.Y));
+        Raise(new PartyJumpEvent(x, y));
 
         if (e.Direction != Direction.Unchanged)
             Raise(new PartyTurnEvent(e.Direction));
 
-        Raise(new CameraJumpEvent(e.X, e.Y));
+        Raise(new CameraJumpEvent(x, y));
+
+        // Something may be waiting there. Much of the story begins this way.
+        await RaiseA(new PlayerEnteredTileEvent(x, y));
+    }
+
+    /// <summary>The square where a teleport leads. It can depend on the place where the party is now.</summary>
+    (int X, int Y) GetGoal(TeleportEvent e)
+    {
+        var position = TryResolve<IParty>()?.Leader?.GetPosition() ?? default;
+        int x = (int)position.X;
+        int y = (int)(Current?.MapType == MapType.ThreeD ? position.Z : position.Y);
+        return (
+            e.ExitType is MapExitType.RelativeX or MapExitType.RelativeXY ? x + (sbyte)e.X : e.X == 0 ? x : e.X,
+            e.ExitType is MapExitType.RelativeY or MapExitType.RelativeXY ? y + (sbyte)e.Y : e.Y == 0 ? y : e.Y);
     }
 }

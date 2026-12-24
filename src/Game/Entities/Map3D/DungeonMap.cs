@@ -45,7 +45,7 @@ public class DungeonMap : GameComponent, IMap
         On<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
         On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
-        On<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
+        OnAsync<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
         On<ChangeNpcMovementEvent>(OnChangeNpcMovement);
         On<ChangeNpcSpriteEvent>(OnChangeNpcSprite);
         On<ChangeIconEvent>(ChangeIcon);
@@ -93,7 +93,7 @@ public class DungeonMap : GameComponent, IMap
         _logicalMap.Modify(x, y, e.ChangeType, temp, e.Layers, e.Value);
     }
 
-    void OnPlayerEnteredTile(PlayerEnteredTileEvent e)
+    AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e)
     {
         _automap?.MarkDiscovered(e.X, e.Y);
 
@@ -120,13 +120,13 @@ public class DungeonMap : GameComponent, IMap
         // from Movement3D once the camera position crosses a tile boundary.
         var zone = _logicalMap?.GetOffsetZone(e.X, e.Y);
         if (zone?.Node == null)
-            return;
+            return AlbionTask.CompletedTask;
 
         if ((zone.Trigger & TriggerTypes.Normal) == 0)
-            return;
+            return AlbionTask.CompletedTask;
 
         var source = new EventSource(_mapData.Id, TriggerType.Normal, zone.X, zone.Y);
-        Raise(new TriggerChainEvent(_mapData, zone.EventIndex, source));
+        return RaiseA(new TriggerChainEvent(_mapData, zone.EventIndex, source));
     }
 
     public override string ToString() => $"DungeonMap:{MapId} TileSize: {TileSize}";
