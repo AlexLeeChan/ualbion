@@ -2,6 +2,7 @@
 using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -14,17 +15,28 @@ namespace UAlbion.Game.Gui.Status;
 public class StatusBar : Dialog
 {
     const int MaxPortraits = SavedGame.MaxPartySize;
+    const float MessageSeconds = 200 / 20f; // It stays for 200 pictures of the original (Update_Permanent_text_object). We take 20 per second, as in 3D
     readonly UiSpriteElement _sprite;
     readonly StatusBarPortrait[] _portraits;
     readonly TextFilter _hoverSource = new(x => { x.Alignment = TextAlignment.Center; return true; });
     readonly TextFilter _descriptionSource = new(x => { x.Alignment = TextAlignment.Left; return true; });
     readonly FixedPosition _hoverTextContainer;
     readonly FixedPosition _descriptionTextContainer;
+    float _remainingSeconds; // Of the message
 
     public StatusBar() : base(DialogPositioning.StatusBar)
     {
         On<HoverTextEvent>(e => _hoverSource.Source = e.Source);
-        On<DescriptionTextEvent>(e => _descriptionSource.Source = e.Source);
+        On<DescriptionTextEvent>(e => (_descriptionSource.Source, _remainingSeconds) = (e.Source, MessageSeconds));
+        On<EngineUpdateEvent>(e =>
+        {
+            if (_remainingSeconds <= 0)
+                return;
+
+            _remainingSeconds -= e.DeltaSeconds;
+            if (_remainingSeconds <= 0)
+                _descriptionSource.Source = null;
+        });
 
         _sprite = AttachChild(new UiSpriteElement(Base.UiBackground.Slab));
         _sprite.SubId = 1;
