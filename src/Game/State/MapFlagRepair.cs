@@ -31,6 +31,7 @@ public sealed class MapFlagRepair
     readonly Dictionary<int, BaseMapData> _maps = [];
     readonly FlagRules _people = new();
     readonly FlagRules _chains = new();
+    readonly HashSet<(int From, int To)> _copies = [];
 
     /// <summary>What can be switched off at all</summary>
     sealed class FlagRules
@@ -137,7 +138,12 @@ public sealed class MapFlagRepair
                 if (map.Npcs[i] is { Id.IsNone: false } npc && (npc.Type == NpcType.Monster || npc.Id.Type == AssetType.MonsterGroup))
                     _people.Known.Add((id, i));
 
-            // The original also switches off what belongs to a chest that has nothing left
+            // Whoever joins the party is away from his place, without any event that says so
+            for (int i = 0; i < map.Npcs.Count; i++)
+                if (map.Npcs[i] is { Id.IsNone: false, Type: NpcType.Party })
+                    _people.OnlyInOriginal.Add((id, i));
+
+            // What belongs to a chest that has nothing left is switched off
             foreach (var node in map.Events.Where(x => x.Event is ChestEvent))
                 _chains.OnlyInOriginal.Add((id, map.GetChainForEvent(node.Id)));
         }
@@ -145,6 +151,21 @@ public sealed class MapFlagRepair
         foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.EventSet).Select(x => (EventSetId)x).ToList())
             if (assets.LoadEventSet(id) is { } set)
                 AddEvents(assets, set, null);
+
+        AddCopies(_people);
+        AddCopies(_chains);
+    }
+
+    /// <summary>
+    /// When the inside of the Former Building changes for good, the original wants to give the flags of the old map (122) to the new one
+    /// (164). But it forgets that they begin with map 1, so what it copies are those of the next maps, 123 to 165. What nobody can
+    /// switch off on map 165 can be off there all the same, as soon as somebody has emptied chests in the cellar of the hunters.
+    /// </summary>
+    void AddCopies(FlagRules rules)
+    {
+        foreach (var (from, to) in _copies)
+            foreach (var number in rules.Known.Concat(rules.OnlyInOriginal).Where(x => x.Map == from + 1).Select(x => x.Number).Concat(rules.OnSomeMap).ToList())
+                rules.OnlyInOriginal.Add((to + 1, number));
     }
 
     void AddEvents(IAssetManager assets, IEventSet set, int? map)
@@ -170,6 +191,10 @@ public sealed class MapFlagRepair
 
         switch (e)
         {
+            case CloneAutomapEvent copy: _copies.Add((copy.From.Id, copy.To.Id)); break;
+            case RemovePartyMemberEvent leaving when HomeNpcIndex.TryDecode(leaving.Unk6, out var home, out var slot):
+                _people.OnlyInOriginal.Add((home.Id, slot)); // Where he was while he was with the party
+                break;
             case ModifyNpcOffEvent { Operation: not SwitchOperation.Clear } off: add(_people, off.Map, off.NpcNum); break;
             case NpcOffEvent off: add(_people, MapId.None, off.NpcNum); break;
             case EventChainOffEvent { Operation: not SwitchOperation.Clear } off: add(_chains, off.Map, off.ChainNumber); break;

@@ -165,6 +165,45 @@ public class MapFlagTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Whole games of the original, late in the story: many are absent, chests are empty, and in the Former Building the flags of the
+    /// hunters' cellar have been copied to a map where nobody can set them. Most of these games were once taken for
+    /// mixed ones, and people who had gone came back.
+    /// </summary>
+    [GameDataFact]
+    public void LateGamesOfTheOriginalStayAsTheyAre()
+    {
+        var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+        var repair = new MapFlagRepair(assets);
+        var (people, chains) = FindFlags(assets);
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => (MapId)x).ToList())
+        {
+            if (assets.LoadMap(id) is not BaseMapData map)
+                continue;
+
+            chains.AddRange(map.Events.Where(x => x.Event is ChestEvent).Select(x => (id.Id, (int)map.GetChainForEvent(x.Id))));
+            people.AddRange(Enumerable.Range(0, map.Npcs.Count).Where(i => map.Npcs[i] is { Id.IsNone: false, Type: NpcType.Party }).Select(i => (id.Id, i)));
+        }
+
+        var random = new Random(6);
+        int copied = 0;
+        for (int n = 0; n < 200; n++)
+        {
+            double share = 0.1 + 0.8 * random.NextDouble();
+            var absent = people.Where(_ => random.NextDouble() < share).Append((300, 12)).Append((300, 23)).Distinct().Order().ToList();
+            var off = chains.Where(x => x.Map != 165 && random.NextDouble() < share).Append((300, 2)).Distinct().ToList();
+            var copies = off.Where(x => x.Item1 == 123).Select(x => (165, x.Item2)).ToList();
+            copied += copies.Count;
+            off = off.Concat(copies).Distinct().Order().ToList();
+            var game = Build(absent, off);
+            repair.Apply(game);
+            Assert.Equal(absent, game.AbsentPeople);
+            Assert.Equal(off, game.DisabledChains);
+        }
+
+        Assert.True(copied > 200);
+    }
+
+    /// <summary>
     /// Begun in the original and continued by us. Only what could be either is cleared, so a beaten monster may be back. But nobody is
     /// missing, and no event either, that would be there in one of the two readings.
     /// </summary>

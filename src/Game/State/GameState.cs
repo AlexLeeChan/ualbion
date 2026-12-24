@@ -163,6 +163,16 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 _game.Automaps[new AutomapId(e.To.Id)] = (byte[])bytes.Clone();
             else
                 Info($"[CloneAutomap] no discovery data for {e.From}, nothing to copy to {e.To}");
+
+            // What has been changed for good, and the points one can travel to. The original also copies who is absent and which chains
+            // are off, but from and to the wrong maps, see MapFlagRepair. So nothing of that has ever been seen, and we leave it.
+            foreach (var change in _game.PermanentMapChanges.Where(x => x.MapId == e.From).ToList())
+                _game.PermanentMapChanges.Update(e.To, change.X, change.Y, change.ChangeType, change.Layers, change.Value);
+
+            if (Assets.LoadMap(e.From) is MapData3D from && Assets.LoadMap(e.To) is MapData3D to)
+                foreach (var point in from.Automap)
+                    if (to.Automap.Find(p => p.X == point.X && p.Y == point.Y) is { } same)
+                        _game.SetAutomapMarkerFound(same.MarkerId, _game.IsAutomapMarkerFound(point.MarkerId));
         });
         OnAsync<PartyWaitEvent>(OnWait);
         OnAsync<RestEvent>(OnRest);
