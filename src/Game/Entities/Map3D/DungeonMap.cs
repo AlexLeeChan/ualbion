@@ -105,7 +105,7 @@ public class DungeonMap : GameComponent, IMap
 
         byte x = relative ? (byte)(e.X + context.Source.X) : (byte)e.X;
         byte y = relative ? (byte)(e.Y + context.Source.Y) : (byte)e.Y;
-        _logicalMap.Modify(x, y, e.ChangeType, temp, e.Layers, e.Value);
+        _logicalMap.Modify(x, y, e.ChangeType, temp, e.Layers, e.Value, e.MapId);
     }
 
     AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e)

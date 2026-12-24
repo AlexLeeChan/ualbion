@@ -75,11 +75,17 @@ public abstract class LogicalMap : Component
         return zone;
     }
 
-    public void Modify(byte x, byte y, IconChangeType changeType, bool isTemporary, ChangeIconLayers layers, ushort value)
+    /// <param name="mapId">The change can be meant for another map. There it is seen when the party arrives.</param>
+    public void Modify(byte x, byte y, IconChangeType changeType, bool isTemporary, ChangeIconLayers layers, ushort value, MapId mapId = default)
     {
-        ApplyChange(x, y, changeType, layers, value);
+        if (mapId.IsNone)
+            mapId = Id;
+
+        if (mapId == Id)
+            ApplyChange(x, y, changeType, layers, value);
+
         var collection = isTemporary ? TempChanges : PermChanges;
-        collection.Update(Id, x, y, changeType, layers, value);
+        collection.Update(mapId, x, y, changeType, layers, value);
     }
 
     public void GetZonesOfType(List<MapEventZone> result, TriggerTypes triggerType) => _mapData.GetZonesOfType(result, triggerType);

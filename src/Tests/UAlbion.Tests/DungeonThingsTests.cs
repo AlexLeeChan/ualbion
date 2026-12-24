@@ -73,6 +73,25 @@ public class DungeonThingsTests(ITestOutputHelper output)
         Assert.Empty(ThingsAt(game, 32, 7).Intersect(burning));
     }
 
+    /// <summary>One lever of the data works on another map. The place with the same coordinates on this one stays as it is.</summary>
+    [GameDataFact]
+    public void ALeverOfAnotherMap()
+    {
+        var game = Enter(new MapId(153), 5, 5);
+        var far = new MapId(152);
+        MapData3D data() => (MapData3D)game.Exchange.Resolve<IMapManager>().Current.MapData;
+        byte wall() => data().Contents[25 * data().Width + 3];
+        var here = wall();
+        var lever = data().Events.Select(x => x.Event).OfType<ChangeIconEvent>().Single(x => x.MapId == far);
+        Assert.NotEqual(lever.Value, here);
+
+        game.Exchange.Raise(lever, null);
+        Assert.Equal(here, wall());
+        game.Exchange.Raise(new LoadMapEvent(far) { IsSavedGame = true }, null);
+        Assert.Equal((byte)lever.Value, wall());
+        Assert.Empty(game.Observer.Errors);
+    }
+
     // Where events of this map put something, and what
     static HashSet<(int X, int Y, ushort Value)> FindChanges(MapData3D data)
     {
