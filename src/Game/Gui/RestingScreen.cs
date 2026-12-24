@@ -1,0 +1,27 @@
+using UAlbion.Core;
+using UAlbion.Api.Visual;
+using UAlbion.Formats.Ids;
+using UAlbion.Game.Gui.Controls;
+
+namespace UAlbion.Game.Gui;
+
+/// <summary>The picture of the camp fire, in front of the map and behind all windows</summary>
+public class RestingScreen : GameComponent
+{
+    const int Width = 360, Height = 192; // Everything above the status bar
+
+    protected override void Subscribed()
+    {
+        if (Children.Count > 0)
+            return;
+
+        AttachChild(new UiFixedPositionElement(Base.UiBackground.Slab, UiConstants.UiExtents, Game.Combat.BattleView.BackdropLayer));
+        var picture = (SpriteId)(Config.AssetId)(PictureId)Base.Picture.PartyResting;
+        if (Assets.LoadTexture(picture) is not { Regions.Count: > 0 } texture)
+            return;
+
+        var size = texture.LogicalSize(0);
+        var place = new Rectangle((Width - (int)size.X) / 2, (Height - (int)size.Y) / 2, (int)size.X, (int)size.Y);
+        AttachChild(new UiFixedPositionElement(picture, place, Game.Combat.BattleView.BackdropLayer + 1));
+    }
+}

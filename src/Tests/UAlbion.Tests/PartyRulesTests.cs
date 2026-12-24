@@ -148,6 +148,7 @@ public class PartyRulesTests
         }
 
         // Not even those who have none
+        game.Do("change PartyMember.Sira Food SetAmount 0"); // Outside they share it
         game.Do("change PartyMember.Tom Health SetAmount 1");
         game.Do("change PartyMember.Tom Food SetAmount 1");
         game.Do("rest 8");

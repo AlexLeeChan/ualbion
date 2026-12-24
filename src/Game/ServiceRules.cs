@@ -18,6 +18,9 @@ public static class ServiceRules
     /// <summary>Recovery of a night outside. At an inn the innkeeper decides.</summary>
     public const int CampRecoveryPercent = 50;
 
+    /// <summary>What somebody eats when the party camps outside</summary>
+    public const int RationsPerNight = 2;
+
     const int RestHours = 8;
     const int Dawn = 7;
     const int EndOfNight = 4;
@@ -79,14 +82,15 @@ public static class ServiceRules
     /// </summary>
     /// <param name="held">What each of the party has</param>
     /// <param name="change">Positive if the party gets something</param>
+    /// <param name="headsAtFirst">The original begins to share out food as if there were twice as many people. 0 = as many as there are</param>
     /// <param name="stopEarly">In the original the rest is forgotten when those who come last can't pay their share</param>
     /// <returns>What each of the party has afterwards</returns>
-    public static int[] Share(IReadOnlyList<int> held, int change, bool stopEarly = false)
+    public static int[] Share(IReadOnlyList<int> held, int change, bool stopEarly = false, int headsAtFirst = 0)
     {
         ArgumentNullException.ThrowIfNull(held);
         var result = held.ToArray();
         int left = Math.Abs(change);
-        int heads = held.Count;
+        int heads = headsAtFirst > 0 ? headsAtFirst : held.Count;
         int Room(int x) => change > 0 ? MaxCarried - x : x;
 
         while (left > 0)
