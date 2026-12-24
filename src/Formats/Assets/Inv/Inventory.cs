@@ -81,7 +81,7 @@ public class Inventory : IInventory
         if (s.IsCommenting())
             s.Begin(invId.ToString());
 
-        if (type == InventoryType.Player)
+        if (type is InventoryType.Player or InventoryType.Monster) // First what they wear, then the backpack
         {
             S(nameof(inv.Neck), inv.Neck, ItemSlotId.Neck);
             S(nameof(inv.Head), inv.Head, ItemSlotId.Head);

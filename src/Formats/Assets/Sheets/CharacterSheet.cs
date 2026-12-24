@@ -339,7 +339,6 @@ public class CharacterSheet : ICharacterSheet
         // Must be a monster
         Inventory.SerdesMonster(id.Id, sheet.Inventory, mapping, s);
         sheet.Monster = MonsterData.Serdes(sheet.Monster, mapping, s);
-        // sheet.UnkMonster = s.Bytes(nameof(UnkMonster), sheet.UnkMonster, 328);
         ApiUtil.Assert(s.Offset - initialOffset == MonsterSheetSize, $"Expected monster character sheet to be {MonsterSheetSize} bytes"); // 1214=4BE
         s.End();
         return sheet;
@@ -351,6 +350,6 @@ public class CharacterSheet : ICharacterSheet
         Serdes(Id, this, AssetMapping.Global, writer, spellManager);
 
         using var reader = AlbionSerdes.CreateReader(writer.GetMemory());
-        return Serdes(Id, this, AssetMapping.Global, reader, spellManager);
+        return Serdes(Id, null, AssetMapping.Global, reader, spellManager); // Into a new sheet, this one is shared
     }
 }

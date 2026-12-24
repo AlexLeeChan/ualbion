@@ -27,20 +27,19 @@ public class MonsterData
     {
         m ??= new MonsterData();
         var initial = s.Offset;
-        s.Pad(0x36);
-        m.CombatGfx = SpriteId.SerdesU8(nameof(CombatGfx), m.CombatGfx, AssetType.MonsterGfx, mapping, s); // 36
-        m.Unk37 = s.UInt8(nameof(Unk37), m.Unk37); // 37
-        s.Pad(2); // 38
+        m.CombatGfx = SpriteId.SerdesU8(nameof(CombatGfx), m.CombatGfx, AssetType.MonsterGfx, mapping, s); // 0
+        m.Unk37 = s.UInt8(nameof(Unk37), m.Unk37); // 1
+        s.Pad(2); // 2
 
         // 0x20 bytes per anim
-        SerdesAnimation("Move", CombatAnimationId.Move, m.Animations, s);       // 3A
-        SerdesAnimation("Melee", CombatAnimationId.Melee, m.Animations, s);     // 5A
-        SerdesAnimation("Ranged", CombatAnimationId.Ranged, m.Animations, s);   // 7A
-        SerdesAnimation("Magic", CombatAnimationId.Magic, m.Animations, s);     // 9A
-        SerdesAnimation("Hit", CombatAnimationId.Hit, m.Animations, s);         // BA
-        SerdesAnimation("Die", CombatAnimationId.Die, m.Animations, s);         // DA
-        SerdesAnimation("Initial", CombatAnimationId.Initial, m.Animations, s); // FA
-        SerdesAnimation("Retreat", CombatAnimationId.Retreat, m.Animations, s); // 11A
+        SerdesAnimation("Move", CombatAnimationId.Move, m.Animations, s);       // 4
+        SerdesAnimation("Melee", CombatAnimationId.Melee, m.Animations, s);     // 24
+        SerdesAnimation("Ranged", CombatAnimationId.Ranged, m.Animations, s);   // 44
+        SerdesAnimation("Magic", CombatAnimationId.Magic, m.Animations, s);     // 64
+        SerdesAnimation("Hit", CombatAnimationId.Hit, m.Animations, s);         // 84
+        SerdesAnimation("Die", CombatAnimationId.Die, m.Animations, s);         // A4
+        SerdesAnimation("Initial", CombatAnimationId.Initial, m.Animations, s); // C4
+        SerdesAnimation("Retreat", CombatAnimationId.Retreat, m.Animations, s); // E4
 
         byte[] lengths = null;
         if (s.IsWriting())
@@ -72,8 +71,8 @@ public class MonsterData
         m.HeightPercentage = s.Int16(nameof(HeightPercentage), m.HeightPercentage);
 
         var totalLength = s.Offset - initial;
-        if (totalLength != 0x148)
-            throw new FormatException($"Expected to process 0x148 bytes, but actually got {totalLength}");
+        if (totalLength != 0x112)
+            throw new FormatException($"Expected to process 0x112 bytes, but actually got {totalLength}");
 
         return m;
     }
