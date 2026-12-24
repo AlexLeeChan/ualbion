@@ -69,8 +69,9 @@ namespace UAlbion.Game.Veldrid.Diag;
 ///   POST /event/raw   "load_game 7"     → fire any UAlbion event by its `-c` text form
 ///   POST /event       { name, args }    → same, but JSON-structured
 ///   POST /key         { key, frames? }  → simulate a keypress (held N frames) through the input pipeline
+///   POST /key         { text }          → the same for typed letters
 ///   POST /click       { id }            → synthetic click on UI element by stable ID
-///   POST /click/at    { x, y, button? } → synthetic click at screen coordinates
+///   POST /click/at    { x, y, button?, ms? } → synthetic click at screen coordinates, held for a while with ms
 ///   POST /screenshot                    → image/png of the current frame (501 if unavailable)
 ///   POST /quit                          → graceful shutdown
 /// </code>
@@ -181,6 +182,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
         }
 
         ReleaseExpiredHeldKeys();
+        ReleaseHeldButton();
         RaisePendingInputs();
 
         // Screenshots are fulfilled on PreSwapBuffersEvent, which stops firing while the
@@ -1476,6 +1478,9 @@ public sealed class HarnessHttpServer : Component, IDisposable
         if (map == null || collider == null)
             return "{\"rows\":[]}";
 
+        if (map.MapType == UAlbion.Formats.Assets.Maps.MapType.ThreeD)
+            return BuildWalkMap3D(map.Width, map.Height, collider);
+
         (int X, int Y)[] ways = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
         var sb = new StringBuilder("{\"width\":").Append(map.Width).Append(",\"height\":").Append(map.Height).Append(",\"rows\":[");
         for (int y = 0; y < map.Height; y++)
@@ -1492,6 +1497,35 @@ public sealed class HarnessHttpServer : Component, IDisposable
                 }
 
                 sb.Append(open.ToString("x2", CultureInfo.InvariantCulture));
+            }
+
+            sb.Append('"');
+        }
+
+        return sb.Append("]}").ToString();
+    }
+
+    // In 3D things can stand in the middle of a square with room beside them, so there every square has 4 x 4 points: 1 = the party can
+    // stand there. It keeps a quarter of a square away from walls.
+    static string BuildWalkMap3D(int width, int height, UAlbion.Game.ICollisionManager collider)
+    {
+        const int points = 4;
+        var solid = new bool[width + 2, height + 2];
+        for (int y = -1; y <= height; y++)
+            for (int x = -1; x <= width; x++)
+                solid[x + 1, y + 1] = x < 0 || y < 0 || x >= width || y >= height || collider.IsTileBlocked(x, y, 0);
+
+        var sb = new StringBuilder("{\"width\":").Append(width).Append(",\"height\":").Append(height).Append(",\"points\":").Append(points).Append(",\"rows\":[");
+        for (int y = 0; y < height * points; y++)
+        {
+            sb.Append(y > 0 ? ",\"" : "\"");
+            for (int x = 0; x < width * points; x++)
+            {
+                int dx = (x % points) switch { 0 => -1, points - 1 => 1, _ => 0 }, dy = (y % points) switch { 0 => -1, points - 1 => 1, _ => 0 };
+                int tx = x / points + 1, ty = y / points + 1;
+                bool isFree = !solid[tx, ty] && !solid[tx + dx, ty] && !solid[tx, ty + dy] && !solid[tx + dx, ty + dy]
+                    && !collider.HitsObjectAt((x + 0.5f) / points, (y + 0.5f) / points, 0);
+                sb.Append(isFree ? '1' : '0');
             }
 
             sb.Append('"');
@@ -1712,6 +1746,13 @@ public sealed class HarnessHttpServer : Component, IDisposable
         try
         {
             using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("text", out var typed)) // The letters that belong to the keys, e.g. for the name of a saved game
+            {
+                Raise(new KeyboardInputEvent { DeltaSeconds = 0, KeyEvents = [], InputEvents = typed.GetString()!.EnumerateRunes().ToArray() });
+                WriteJson(ctx, "{\"ok\":true}");
+                return;
+            }
+
             keyName = doc.RootElement.GetProperty("key").GetString();
             if (doc.RootElement.TryGetProperty("frames", out var f)) frames = f.GetInt32();
             if (doc.RootElement.TryGetProperty("ms", out var ms)) milliseconds = ms.GetInt32();
@@ -2026,10 +2067,23 @@ public sealed class HarnessHttpServer : Component, IDisposable
         WriteJson(ctx, $"{{\"ok\":true,\"id\":{JsonString(id)},\"kind\":{JsonString(found.GetType().Name)},\"button\":{JsonString(button)}}}");
     }
 
+    // While a button is held, the mouse stays where it was pressed
+    (MouseInputEvent Release, DateTime Time)? _heldButton;
+    void ReleaseHeldButton()
+    {
+        if (_heldButton is not { } held)
+            return;
+
+        bool isOver = DateTime.UtcNow >= held.Time;
+        if (isOver)
+            _heldButton = null;
+        Raise(isOver ? held.Release : new MouseInputEvent { MousePosition = held.Release.MousePosition, MouseEvents = [] });
+    }
+
     void HandleClickAt(HttpListenerContext ctx)
     {
         string body = ReadBody(ctx);
-        int x, y; string buttonName = "left";
+        int x, y, milliseconds = 0; string buttonName = "left";
         try
         {
             using var doc = JsonDocument.Parse(body);
@@ -2037,8 +2091,10 @@ public sealed class HarnessHttpServer : Component, IDisposable
             y = doc.RootElement.GetProperty("y").GetInt32();
             if (doc.RootElement.TryGetProperty("button", out var b))
                 buttonName = b.GetString() ?? "left";
+            if (doc.RootElement.TryGetProperty("ms", out var ms))
+                milliseconds = ms.GetInt32();
         }
-        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {x,y[,button]}: " + ex.Message); return; }
+        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {x,y[,button][,ms]}: " + ex.Message); return; }
 
         var button = buttonName.ToLowerInvariant() switch
         {
@@ -2052,7 +2108,10 @@ public sealed class HarnessHttpServer : Component, IDisposable
         var down = new MouseInputEvent { MousePosition = pos, MouseEvents = new List<MouseButtonEvent> { new(0, 0, button, true, 1) } };
         var up   = new MouseInputEvent { MousePosition = pos, MouseEvents = new List<MouseButtonEvent> { new(0, 0, button, false, 1) } };
         Raise(down);
-        Raise(up);
+        if (milliseconds > 0)
+            _heldButton = (up, DateTime.UtcNow.AddMilliseconds(milliseconds));
+        else
+            Raise(up);
         WriteJson(ctx, $"{{\"ok\":true,\"x\":{x},\"y\":{y},\"button\":{JsonString(buttonName)}}}");
     }
 
