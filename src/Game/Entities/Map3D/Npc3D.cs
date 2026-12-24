@@ -67,13 +67,13 @@ public class Npc3D : GameComponent
 
         On<FastClockEvent>(e => Update(e.Frames / 60.0f));
         OnAsync<TriggerPersonEvent>(e => e.NpcNum == _number ? e.Run(Exchange, HasEvent ? BuildEvent(e.Type) : null) : AlbionTask.CompletedTask);
-        On<TalkTo3DEvent>(e =>
+        OnAsync<TalkTo3DEvent>(e =>
         {
             if (e.NpcNum != _number || SelectionHandler3D.BuildNpcInteraction(_state, Assets) is not { } talk)
-                return;
+                return AlbionTask.CompletedTask;
 
             Raise(new PartyFace3DEvent(_position.X, _position.Y));
-            Raise(talk);
+            return RaiseA(talk);
         });
     }
 

@@ -497,7 +497,7 @@ public class DungeonMap : GameComponent, IMap
         }
 
         var source = new EventSource(_mapData.Id, e.Type, zone.X, zone.Y);
-        Raise(new TriggerChainEvent(_mapData, zone.EventIndex, source) { UsedItem = usedItem });
+        await RaiseA(new TriggerChainEvent(_mapData, zone.EventIndex, source) { UsedItem = usedItem }); // The clock stands still until it's over
     }
 
     void FireEventChains(TriggerType type, bool log)

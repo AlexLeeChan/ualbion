@@ -280,7 +280,7 @@ public class FlatMap : GameComponent, IMap
         }
 
         var source = new EventSource(_mapData.Id, e.Type, zone.X, zone.Y);
-        Raise(new TriggerChainEvent(_logicalMap.EventSet, zone.EventIndex, source) { UsedItem = usedItem });
+        await RaiseA(new TriggerChainEvent(_logicalMap.EventSet, zone.EventIndex, source) { UsedItem = usedItem }); // The clock stands still until it's over
     }
 
     void ChangeIcon(ChangeIconEvent e)
