@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
@@ -32,7 +34,8 @@ public class DungeonMap : GameComponent, IMap
     (int X, int Y)? _jumpGoal; // Where the last teleport led, until the party arrives
     bool _isArriving = true;
     TilemapRequest _tilemapProperties;
-    readonly System.Collections.Generic.Dictionary<int, Npc3D> _npc3ds = [];
+    readonly Dictionary<int, Npc3D> _npc3ds = [];
+    readonly Dictionary<(int X, int Y), List<MapObject>> _things = [];
     float _backgroundRed;
     float _backgroundGreen;
     float _backgroundBlue;
@@ -314,17 +317,37 @@ public class DungeonMap : GameComponent, IMap
 
         game.MapIdForNpcs = MapId;
 
-        // Build props
         for (int y = 0; y < _logicalMap.Height; y++)
-        {
             for (int x = 0; x < _logicalMap.Width; x++)
-            {
-                var group = _logicalMap.GetObject(x, y);
-                if (group == null) continue;
-                foreach (var subObject in group.SubObjects)
-                    _sceneObjects.Add(MapObject.Build(x + 0.5f, y + 0.5f, _labyrinthData, subObject, properties));
-            }
-        }
+                BuildThings(x, y);
+
+        // Whatever an event puts there or takes away can be seen at once
+        _logicalMap.Dirty += (_, e) =>
+        {
+            if (e.Type == IconChangeType.Wall)
+                BuildThings(e.X, e.Y);
+        };
+    }
+
+    // Walls and things share one number per field, so a wall can take the place of things as well
+    void BuildThings(int x, int y)
+    {
+        if (_things.Remove((x, y), out var old))
+            foreach (var thing in old)
+                _sceneObjects.Remove(thing);
+
+        if (_logicalMap.GetObject(x, y) is not { } group)
+            return;
+
+        var things = group.SubObjects
+            .Select(subObject => MapObject.Build(x + 0.5f, y + 0.5f, _labyrinthData, subObject, _tilemapProperties))
+            .Where(thing => thing != null)
+            .ToList();
+
+        foreach (var thing in things)
+            _sceneObjects.Add(thing);
+
+        _things[(x, y)] = things;
     }
 
     protected override void Subscribed()

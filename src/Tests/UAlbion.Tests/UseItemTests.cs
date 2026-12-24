@@ -19,7 +19,7 @@ public class UseItemTests
     /// <summary>
     /// As nobody walks around with something in his hand, the map asks for it. Returns the things that were offered.
     /// </summary>
-    static string[] Use(HeadlessGame game, int x, int y, ItemId? item)
+    internal static string[] Use(HeadlessGame game, int x, int y, ItemId? item)
     {
         game.Exchange.Raise(new TriggerMapTileEvent(TriggerType.UseItem, x, y), null);
         Assert.Single(game.Windows.OfType<ItemPromptDialog>());
