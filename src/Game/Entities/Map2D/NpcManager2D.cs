@@ -361,6 +361,6 @@ class NpcManager2D : Component
             return;
         }
 
-        npc.Receive(npcEvent, this);
+        npc.Apply(npcEvent);
     }
 }

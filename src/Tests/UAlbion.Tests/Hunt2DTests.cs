@@ -330,6 +330,89 @@ public class Hunt2DTests(ITestOutputHelper output)
         Assert.Equal(place, At(monster));
     }
 
+    /// <summary>
+    /// A script takes somebody over in the middle of a step: he still gets to the next square, without a jump of his picture, and all the steps of
+    /// the script count from there (Lock_NPC, Move_locked_NPC)
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(0.1f)]
+    [InlineData(0.4f)]
+    [InlineData(0.7f)]
+    public void ScriptsBeginOnTheNextSquare(float seconds)
+    {
+        var (game, number, monster) = Meet("Map.Nakiridaani", 5);
+        Assert.True(RunUntil(game, 2, () => (monster.OldX, monster.OldY) != (monster.MoveToX, monster.MoveToY)));
+        var start = (monster.MoveToX, monster.MoveToY);
+        Assert.True(RunUntil(game, 2, () => (monster.MoveToX, monster.MoveToY) != start)); // The next step begins
+        game.Run(seconds);
+        var (from, goal, picture) = ((monster.OldX, monster.OldY), (X: monster.MoveToX, Y: monster.MoveToY), monster.PixelX);
+        Assert.NotEqual(from, goal);
+
+        game.Exchange.Raise(new NpcLockEvent((byte)number), null);
+        game.Run(1 / 30f);
+        Assert.InRange(Math.Abs(monster.PixelX - picture), 0, 5);
+        game.Run(1);
+        Assert.Equal((goal.X, goal.Y), At(monster));
+        Assert.Equal((goal.X * 16f, goal.Y * 16f), (monster.PixelX, monster.PixelY));
+
+        game.Exchange.Raise(new NpcMoveEvent((byte)number, 0, 1), null);
+        game.Run(1);
+        Assert.Equal((goal.X, goal.Y + 1), At(monster));
+    }
+
+    /// <summary>Somebody who is put somewhere else in the middle of a step doesn't slide back, and nothing holds him there afterwards</summary>
+    [GameDataTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhoeverJumpsForgetsHisStep(bool isLocked)
+    {
+        var (game, number, monster) = Meet("Map.Nakiridaani", 5);
+        var (x, y) = At(monster);
+        if (isLocked)
+            game.Exchange.Raise(new NpcLockEvent((byte)number), null);
+        game.Exchange.Raise(new NpcMoveEvent((byte)number, 0, 1), null);
+        game.Run(0.1f);
+        game.Exchange.Raise(new NpcJumpEvent((byte)number, x, y), null);
+        Assert.False(monster.HasTarget);
+        Assert.Equal((x, y), At(monster));
+        if (isLocked)
+        {
+            game.Run(1.5f);
+            Assert.Equal((x, y), At(monster));
+            Assert.Equal((x * 16f, y * 16f), (monster.PixelX, monster.PixelY));
+            return;
+        }
+
+        game.Run(1.2f); // Hunts again with the next step
+        Assert.NotEqual((x, y), At(monster));
+    }
+
+    /// <summary>The party is put somewhere else while it turns: there it walks at once, whatever it was doing before</summary>
+    [GameDataFact]
+    public void ThePartyJumpsWithoutItsPast()
+    {
+        float Walk(bool turnsFirst)
+        {
+            var game = Play("Map.TorontoBegin 33 77");
+            game.Do("party_turn East");
+            void Go(int x, int y)
+            {
+                game.Exchange.Raise(new PartyMoveEvent(x, y), null);
+                game.Run(1 / 60f);
+            }
+
+            if (turnsFirst)
+                Go(0, -1);
+            game.Exchange.Raise(new PartyTurnEvent(UAlbion.Formats.Direction.East), null);
+            game.Exchange.Raise(new PartyJumpEvent(33, 77), null);
+            Go(1, 0);
+            return game.Party.Leader.GetPosition().X;
+        }
+
+        Assert.True(Walk(false) > 33);
+        Assert.Equal(Walk(false), Walk(true));
+    }
+
     /// <summary>Nothing moves while the menu of the right button is open, as in the original. Afterwards the hunt goes on</summary>
     [GameDataFact]
     public void TheMenuStopsEverybody()
