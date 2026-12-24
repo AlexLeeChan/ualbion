@@ -34,7 +34,6 @@
   "Game.UI.Transitions.ItemMovementTransitionTimeSeconds": 0.2,
   "Game.UI.Transitions.MaxDiscardTransitions": 24,
 
-  "Game.Visual.Camera2D.LerpRate": 3.0,
   "Game.Visual.Camera2D.TileOffsetX": 1.0,
   "Game.Visual.Camera2D.TileOffsetY": 0.4375,
   "Core.Visual.Skybox.VisibleProportion": 0.8,

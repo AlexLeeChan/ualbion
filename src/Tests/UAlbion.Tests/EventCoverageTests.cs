@@ -98,7 +98,7 @@ public class EventCoverageTests
     // doors and services. For them only the first test applies.
     const string NotRun = """
         Ambient ChangeIcon ChangeNpcMovement Chest Door EndDialogue FadeFromBlack FadeFromWhite FadeToBlack
-        FadeToWhite GameUpdate NpcJump NpcLock NpcMove NpcTurn NpcUnlock PartyJump PartyMove
+        FadeToWhite NpcJump NpcLock NpcMove NpcTurn NpcUnlock PartyMove
         PartyOff PartyOn PartyTurn PlaceAction Song SoundEffect SoundFxOff Spinner Teleport Wipe
         """;
 

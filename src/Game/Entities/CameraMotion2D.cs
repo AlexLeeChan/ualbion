@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api;
@@ -6,6 +6,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
@@ -16,17 +17,26 @@ namespace UAlbion.Game.Entities;
 /// The party is in the middle of what can be seen of the map above the status bar (Calculate_2D_camera_target_position): 16 pixels to the right
 /// of its square and 8 above the lowest row of it. Nothing beyond the edges of the map is seen, as long as it is large enough (Init_scroll).
 /// The first row and the first column of our maps are made up, so the corner of the original is at (1,1) here.
+/// Per picture of the original (3/60 s) it goes an eighth of the way that is left, rounded up to whole pixels (Draw_2D_map). It moves together with
+/// everybody on the map, so it stands still during texts and fades. A script may lock it on its way: then it only goes on to where the party was
+/// in the last picture, and only while there are pictures.
 /// Scripts move the camera by pixels, see <see cref="SceneCameraMoveEvent"/>, <see cref="SceneCameraJumpEvent"/> and <see cref="SceneViewEvent"/>.
 /// </summary>
 public class CameraMotion2D : Component
 {
     const int StatusBarHeight = 48;
+    const int TicksPerPicture = 3;
+    const float TicksPerSecond = 60;
     static readonly Vector2 View = new(360, 192); // Of the original
 
     readonly ICamera _camera;
     Vector3 _position; // What is in the middle above the status bar
     Vector3 _velocity;
     bool _locked;
+    Vector2? _target; // Where the party was in the picture before. Null = has arrived
+    Vector2 _step; // For each tick of a picture
+    int _tick;
+    float _pause; // Seconds
     float? _chosenMagnification; // Set while a scene has the view of the original
 
     public CameraMotion2D(ICamera camera)
@@ -34,12 +44,26 @@ public class CameraMotion2D : Component
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
 
         On<EngineUpdateEvent>(Update);
+        After<FastClockEvent>(_ => Tick()); // After the party has taken its step
+        On<GameUpdateEvent>(_ => BeginPicture()); // Scripts count in whole pictures
+        On<PauseEvent>(e => _pause = e.Length / TicksPerSecond);
+        On<ShowMapEvent>(_ => // Draws a picture
+        {
+            BeginPicture();
+            for (int i = 0; i < TicksPerPicture; i++)
+                Tick();
+        });
+        On<PartyJumpEvent>(e => // Takes the camera along, even if it is locked (Initialize_2D_position)
+        {
+            if (TryResolve<IMapManager>()?.Current is { } map)
+                MoveTo(GetPosition(map, new Vector3(e.X, e.Y, 0)));
+        });
         On<BeginFrameEvent>(_ => _velocity = Vector3.Zero);
         On<CameraLockEvent>(_ => _locked = true);
         On<CameraUnlockEvent>(_ => _locked = false);
         // Map scripts (e.g. ShuttleCrashed_166) often camera_lock for a cutscene and then change
         // map without unlocking; the original engine resumes following the party on map load.
-        On<MapInitEvent>(_ => { _locked = false; EndSceneView(); });
+        On<MapInitEvent>(_ => { (_locked, _pause) = (false, 0); EndSceneView(); });
         On<ScriptEndedEvent>(_ => EndSceneView());
         On<SceneViewEvent>(_ => BeginSceneView());
         On<SceneCameraJumpEvent>(e => MoveTo(new Vector2(e.X, e.Y) + GetCorner() + View / 2));
@@ -50,8 +74,9 @@ public class CameraMotion2D : Component
             var map = TryResolve<IMapManager>()?.Current;
             _position = map == null
                 ? new Vector3(e.X, e.Y, e.Z ?? _camera.Position.Z)
-                : new Vector3(e.X, e.Y, 0) * map.TileSize + Offset * map.TileSize + new Vector3(0.1f, 0.1f, e.Z ?? map.BaseCameraHeight);
+                : new Vector3(GetPosition(map, new Vector3(e.X, e.Y, 0)), e.Z ?? map.BaseCameraHeight);
 
+            Stop();
             Place(map);
         });
 
@@ -70,15 +95,45 @@ public class CameraMotion2D : Component
     void MoveTo(Vector2 position)
     {
         _position = new Vector3(position, _position.Z);
+        Stop();
         Place(TryResolve<IMapManager>()?.Current);
     }
 
+    void Stop() => (_target, _step) = (null, Vector2.Zero);
+
+    void BeginPicture()
+    {
+        _tick = 0;
+        if (!_locked && GetPartyPosition() is { } position)
+            _target = position;
+    }
+
+    void Tick()
+    {
+        if (_tick == 0 && _target is { } target)
+        {
+            var way = target - new Vector2(_position.X, _position.Y);
+            _step = new Vector2(GetStep(way.X), GetStep(way.Y)) / TicksPerPicture;
+        }
+
+        _position += new Vector3(_step, 0);
+        if (++_tick < TicksPerPicture)
+            return;
+
+        _position = new Vector3(MathF.Round(_position.X, 2), MathF.Round(_position.Y, 2), _position.Z); // Thirds don't add up
+        BeginPicture();
+    }
+
+    /// <summary>In whole pixels, but not farther than the way</summary>
+    static float GetStep(float way) => Math.Sign(way) * MathF.Min(MathF.Ceiling(Math.Abs(way) / 8), Math.Abs(way));
+
     void BeginSceneView()
     {
+        var before = GetPartyPosition(); // Near the edges it depends on how much of the map is seen
         _chosenMagnification ??= _camera.Magnification;
         Raise(new CameraMagnificationEvent(Math.Max(1, Resolve<IGameWindow>().GuiScale)));
-        if (GetPartyPosition() is { } position && !_locked)
-            MoveTo(position);
+        if (!_locked && before is { } old && GetPartyPosition() is { } position)
+            MoveTo(new Vector2(_position.X, _position.Y) + position - old);
     }
 
     void EndSceneView()
@@ -97,7 +152,12 @@ public class CameraMotion2D : Component
         if (map == null || party == null || !party.StatusBarOrder.Any() || party.Leader == null)
             return null;
 
-        var position = (party.Leader.GetPosition() + Offset) * map.TileSize;
+        return GetPosition(map, party.Leader.GetPosition());
+    }
+
+    Vector2 GetPosition(IMap map, Vector3 tile)
+    {
+        var position = (tile + Offset) * map.TileSize;
         return Vector2.Max(new Vector2(position.X, position.Y), GetCorner() + GetVisibleSize() / 2); // The camera itself stops there too, and scripts go on from there
     }
 
@@ -136,17 +196,6 @@ public class CameraMotion2D : Component
             _camera.Position = position;
     }
 
-    /// <summary>
-    /// The nearer the slower, but at least one pixel per picture of the original (Draw_2D_map), so that the camera arrives soon.
-    /// Scenes that lock it on its way would otherwise begin a few pixels off.
-    /// </summary>
-    static float Approach(float from, float to, float rate, float seconds)
-    {
-        const float picturesPerSecond = 20;
-        float step = (Math.Abs(to - from) * rate + picturesPerSecond) * seconds;
-        return Math.Abs(to - from) <= step ? to : from + Math.Sign(to - from) * step;
-    }
-
     void Update(EngineUpdateEvent e)
     {
         var map = TryResolve<IMapManager>()?.Current;
@@ -156,20 +205,14 @@ public class CameraMotion2D : Component
         if (map == null && _velocity == Vector3.Zero) // Somebody else may have placed the camera
             return;
 
-        if (_locked)
+        _position += _velocity * e.DeltaSeconds;
+        if (_pause > 0) // The original draws as many pictures of the map as it can then. Here one per tick
         {
-            _position += _velocity * e.DeltaSeconds;
-        }
-        else
-        {
-            if (GetPartyPosition() is not { } posXy)
-                return;
+            if (TryResolve<IVideoManager>() is not { IsMapFrozen: true })
+                for (float ticks = Math.Min(_pause, e.DeltaSeconds) * TicksPerSecond * TicksPerPicture; ticks > 0; ticks--)
+                    Tick();
 
-            var rate = ReadVar(V.Game.Visual.Camera2D.LerpRate);
-            _position = new Vector3(
-                Approach(_position.X, posXy.X, rate, e.DeltaSeconds),
-                Approach(_position.Y, posXy.Y, rate, e.DeltaSeconds),
-                map.BaseCameraHeight);
+            _pause -= e.DeltaSeconds;
         }
 
         Place(map);

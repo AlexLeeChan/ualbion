@@ -106,7 +106,6 @@ public class GameVars
         public Camera2DVars Camera2D { get; } = new();
         public class Camera2DVars
         {
-            public FloatVar LerpRate    { get; } = new(Library, "Game.Visual.Camera2D.LerpRate", 3.0f);
             public FloatVar TileOffsetX { get; } = new(Library, "Game.Visual.Camera2D.TileOffsetX", 1.0f);
             public FloatVar TileOffsetY { get; } = new(Library, "Game.Visual.Camera2D.TileOffsetY", 0.4375f);
         }

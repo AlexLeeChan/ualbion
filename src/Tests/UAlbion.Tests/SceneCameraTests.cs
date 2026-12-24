@@ -5,6 +5,12 @@ using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Config;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Game.Events;
 using UAlbion.Game.State;
 using Xunit;
 
@@ -121,4 +127,58 @@ public class SceneCameraTests
     [InlineData(500, 2000, 516)] // Smaller than the window: in its middle
     public void KeepInsideTest(float x, float visible, float expected) =>
         Assert.Equal(expected, UAlbion.Game.Entities.CameraMotion2D.KeepInside(new Vector2(x, x), new Vector2(visible, visible), new Vector2(16, 16), new Vector2(1016, 1016)).X);
+
+    static void Script(HeadlessGame game, params string[] lines)
+    {
+        var events = new EventNode[lines.Length];
+        for (ushort i = 0; i < events.Length; i++) events[i] = new EventNode(i, Event.Parse(lines[i], out _));
+        for (int i = 0; i < events.Length - 1; i++) events[i].Next = events[i + 1];
+        var map = game.Exchange.Resolve<UAlbion.Game.IMapManager>().Current;
+        var set = new ScriptEventSet(new ScriptId(AssetType.Script, 1), map.MapId.ToMapText(), events);
+        var task = game.Exchange.RaiseA(new TriggerChainEvent(set, 0, new EventSource(map.MapId, TriggerType.Default)), null);
+        for (int i = 0; !task.IsCompleted && i < 1000; i++)
+            game.Run(1 / 31.0f);
+        Assert.True(task.IsCompleted);
+    }
+
+    /// <summary>
+    /// The camera follows by an eighth of the way per picture, in whole pixels. Whoever locks it on its way finds it where it is in the original.
+    /// In script 10 an animation with a piece of the forest begins there.
+    /// </summary>
+    [GameDataFact]
+    public void LockedOnItsWayTest()
+    {
+        var game = Start("Map.113 150 40");
+        game.Run(2);
+        game.Exchange.Raise(new UAlbion.Game.Events.StopClockEvent(), null);
+        Script(game, "party_jump 150 40");
+        float start = Corner(game).X;
+
+        // The same with whole numbers: first the picture is drawn, then the party moves
+        int camera = 0, party = 0;
+        void Pictures(int count, int perPicture)
+        {
+            for (int i = 0; i < count; i++, party += perPicture)
+                camera += (party - camera + 7) / 8;
+        }
+
+        Script(game, Enumerable.Range(0, 12).SelectMany(_ => new[] { "party_move 1 0", "update 4" }).Append("update 5").Append("camera_lock").ToArray());
+        Pictures(48, 4);
+        Pictures(5, 0);
+        Assert.InRange(party - camera, 5, 20); // Still on its way
+        Assert.Equal(start + camera, Corner(game).X, 0.05f);
+        float locked = Corner(game).X;
+
+        game.Run(1); // As during a text
+        Assert.Equal(locked, Corner(game).X);
+
+        Script(game, "party_move -1 0", "update 2"); // It goes on, but only to where the party was when it was locked
+        Pictures(2, 0);
+        Assert.Equal(start + camera, Corner(game).X, 0.05f);
+        Script(game, "update 40");
+        Assert.Equal(start + party, Corner(game).X, 0.05f);
+
+        Script(game, "party_jump 140 40"); // Takes it along, locked or not
+        Assert.Equal(start - 160, Corner(game).X, 0.05f);
+    }
 }
