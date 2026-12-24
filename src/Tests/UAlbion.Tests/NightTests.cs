@@ -79,6 +79,38 @@ public class NightTests
         }
     }
 
+    /// <summary>The murder must not be hidden behind the camp fire. Only the words before the way to the town hall stand in front of it</summary>
+    [GameDataFact]
+    public void TheMurderIsSeenByThoseWhoSleptAsWell()
+    {
+        var game = InTheHouseOfTheHunters(37);
+        var before = game.State.Time;
+        game.Exchange.RaiseA(new RestEvent(8), null);
+        game.Run(0.1f);
+        Assert.True(IsCampFireShown(game));
+        Until(game, () => IsTalking(game), () => Assert.False(IsCampFireShown(game) && MapOf(game) != Base.Map.HunterClan));
+        Assert.Equal((MapId)Base.Map.JirinaarTownHall, MapOf(game));
+
+        // Frill hears a farewell, and the night is over although only three of eight hours have passed
+        var player = new ConversationPlayer(BlockId.MainText, null);
+        game.Exchange.Attach(player);
+        player.Play(game, () => !IsTalking(game));
+        Until(game, () => game.Exchange.Resolve<IEventManager>().Contexts.Count == 0);
+        Assert.InRange((game.State.Time - before).TotalHours, 3, 3.5);
+        Assert.False(IsCampFireShown(game));
+    }
+
+    /// <summary>Another scene of the map may begin in the night as well</summary>
+    [GameDataFact]
+    public void AnySceneTakesTheScreenFromTheCampFire()
+    {
+        var game = InTheHouseOfTheHunters(0);
+        game.Exchange.RaiseA(new SleepAtInnEvent(50), null);
+        Assert.True(IsCampFireShown(game));
+        Raise(game, new DoScriptEvent(Base.Script.GiriaSeesTomIsUp_111));
+        Assert.False(IsCampFireShown(game));
+    }
+
     /// <summary>A game that is loaded in the middle of the night, or that ends there, leaves nothing of the night behind</summary>
     [GameDataTheory]
     [InlineData(false)]

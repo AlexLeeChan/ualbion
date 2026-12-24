@@ -1,6 +1,7 @@
 using UAlbion.Core;
 using UAlbion.Api.Visual;
 using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 
@@ -16,6 +17,11 @@ public class RestingScreen : GameComponent
         // Whoever has put up the picture may never come back to take it away: the end of a game breaks off everything that is still waiting
         On<SessionEndingEvent>(_ => Remove());
         On<GameOverEvent>(_ => Remove());
+
+        // An hour of the night can bring a scene or lead away, e.g. to the feast in Jirinaar. That is seen on the map (Do_script, Do_map_exit).
+        // Only texts stand in front of the camp fire
+        On<DoScriptEvent>(_ => Remove());
+        On<UnloadMapEvent>(_ => Remove());
     }
 
     protected override void Subscribed()
