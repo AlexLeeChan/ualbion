@@ -20,31 +20,35 @@ public class Video : GameComponent
     TextureDirtyEvent _dirtyEvent;
     PaletteId _previousPaletteId;
     int _lastPaletteVersion;
-    int _lastCycle;
+    int _framesToPlay;
+    Action _afterFrames;
 
     event Action Complete;
-
-    /// <summary>Fires every time the animation wraps back to frame 0 (looping videos).</summary>
-    public event Action CycleCompleted;
-
-    /// <summary>Fires once when the video stops existing for any reason — load failure or
-    /// removal (stop_anim / map unload / natural completion). Anything awaiting cycles
-    /// (the script `play n` pacing primitive) MUST also hook this, or a missing FLIC would
-    /// deadlock the whole cutscene chain.</summary>
-    event Action Ended;
-    bool _endedFired;
 
     /// <summary>True once the video is unusable (failed to load or was removed).</summary>
     public bool IsDead { get; private set; }
 
-    public Video OnEnded(Action continuation) { Ended += continuation; return this; }
+    /// <summary>
+    /// Show the next pictures of a looping video, which stands still otherwise. The continuation is also called when
+    /// the video disappears before (stop_anim, another map, or it couldn't be loaded), so that no script waits forever.
+    /// </summary>
+    public void Play(int frames, Action continuation)
+    {
+        FinishFrames();
+        (_framesToPlay, _afterFrames) = (frames, continuation);
+    }
+
+    void FinishFrames()
+    {
+        var continuation = _afterFrames;
+        (_framesToPlay, _afterFrames) = (0, null);
+        continuation?.Invoke();
+    }
 
     void FireEnded()
     {
         IsDead = true;
-        if (_endedFired) return;
-        _endedFired = true;
-        Ended?.Invoke();
+        FinishFrames();
     }
 
     /// <param name="uiPosition">When set, the video renders at this UI-pixel position
@@ -60,7 +64,7 @@ public class Video : GameComponent
 
     void OnIdleClock(IdleClockEvent _)
     {
-        if (_player == null)
+        if (_player == null || _looping && _framesToPlay == 0)
             return;
 
         if (!_looping && _player.Frame == _player.FrameCount - 2)
@@ -72,13 +76,6 @@ public class Video : GameComponent
         else
         {
             _player.NextFrame();
-            if (_player.Cycle != _lastCycle) // Frame==0 misses wraps on ring-frame FLICs
-            {
-                _lastCycle = _player.Cycle;
-                CycleCompleted?.Invoke();
-                if (Exchange == null) // The script was only waiting for this to stop the video
-                    return;
-            }
 
             // Multi-scene FLICs (endgame montage etc.) carry palette chunks mid-stream; the
             // palette manager copied the entries at load, so re-raise on change or every
@@ -90,6 +87,8 @@ public class Video : GameComponent
             }
 
             Raise(_dirtyEvent);
+            if (_looping && --_framesToPlay == 0)
+                FinishFrames();
         }
     }
 

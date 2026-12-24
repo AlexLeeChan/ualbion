@@ -15,11 +15,11 @@ namespace UAlbion.Game;
 ///   play_anim   — fullscreen video, blocks the chain until done (cutscenes).
 ///   show_pic / show_picture — fullscreen still picture under subsequent overlays
 ///                 (e.g. Picture.ScoutShip, the intro cockpit).
-///   start_anim &lt;flic&gt; &lt;x&gt; &lt;y&gt; &lt;layer&gt; — positioned looping animation at UI pixels
+///   start_anim &lt;flic&gt; &lt;x&gt; &lt;y&gt; &lt;layer&gt; — positioned animation at UI pixels
 ///                 (the cockpit window star/planet anims). Layer semantics undecoded;
 ///                 defensible default: drawn above the picture in start order.
-///   play &lt;n&gt;    — waits until the current positioned anim completes n full cycles;
-///                 the script language's pacing primitive.
+///   play &lt;n&gt;    — shows the next n pictures of it, from the beginning again after the last one.
+///                 In between it stands still.
 ///   stop_anim   — removes all overlays. Overlays also clear on map unload.
 /// </summary>
 public class VideoManager : Component
@@ -32,7 +32,7 @@ public class VideoManager : Component
         OnAsync<PlayAnimationEvent>(Play);
         On<StartAnimEvent>(Start);
         On<StopAnimEvent>(_ => Clear());
-        OnAsync<PlayEvent>(PlayCycles);
+        OnAsync<PlayEvent>(PlayFrames);
         On<ShowPicEvent>(e => ShowPicture(e.PicId, e.X ?? 0, e.Y ?? 0));
         On<ShowPictureEvent>(e => ShowPicture(e.PictureId, e.X, e.Y));
         On<UnloadMapEvent>(_ => Clear());
@@ -47,45 +47,23 @@ public class VideoManager : Component
 
     void Start(StartAnimEvent e)
     {
-        // start_anim <flicId> <x> <y> <layer>: positioned looping overlay. The flic id
+        // start_anim <flicId> <x> <y> <layer>: positioned overlay. The flic id
         // indexes the same FLICS0.XLD as the cutscene videos (only ids 1..19 are named
         // in Base.Video; the intro cockpit anims are unnamed entries).
         _currentAnim?.Remove();
         _currentAnim = AttachChild(new Video(new VideoId(AssetType.Video, e.Unk1), true, new Vector2(e.Unk2, e.Unk3)));
     }
 
-    AlbionTask PlayCycles(PlayEvent e)
+    AlbionTask PlayFrames(PlayEvent e)
     {
-        // play <n>: let the current overlay anim run n full cycles before the script
-        // continues — the original's pacing primitive for scripted sequences.
         // A dead anim (missing FLIC asset, stop_anim, map unload) must complete the wait
         // immediately: pacing is cosmetic, and blocking would soft-lock the cutscene chain
         // (this deadlocked the intro flight script when a cockpit FLIC failed to load).
         if (_currentAnim == null || _currentAnim.IsDead || e.Unknown <= 0)
             return AlbionTask.CompletedTask;
 
-        var source = new AlbionTaskCore("VideoManager.PlayCycles");
-        int remaining = e.Unknown;
-        var anim = _currentAnim;
-        bool done = false;
-
-        void Finish()
-        {
-            if (done) return;
-            done = true;
-            anim.CycleCompleted -= OnCycle;
-            source.Complete();
-        }
-
-        void OnCycle()
-        {
-            if (--remaining > 0)
-                return;
-            Finish();
-        }
-
-        anim.CycleCompleted += OnCycle;
-        anim.OnEnded(Finish);
+        var source = new AlbionTaskCore("VideoManager.PlayFrames");
+        _currentAnim.Play(e.Unknown, source.Complete);
         return source.UntypedTask;
     }
 

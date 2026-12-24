@@ -29,7 +29,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
     {
         OnAsync<EncounterEvent>(Fight);
         OnAsync<EndCombatEvent>(OnCombatEnded);
-        OnAsync<GameCompleteEvent>(_ => PlayEndgameAsync());
+
         OnAsync<GameOverEvent>(_ => PartyWipedAsync());
         // A load / new game / scenario warp mid-combat must tear the battle down — the old
         // battle otherwise survives with stale sheet references and eats every combat event.
@@ -155,12 +155,8 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
             return PartyWipedAsync();
         }
 
-        // The final boss "asks for surrender" once the party is mostly downed (combat outcome 4,
-        // docs/re/RE_ASK_SURRENDER.md) — that IS the win. Drive the canonical endgame terminal. The boss
-        // map's continuation chain still runs (it pops back to the map), but the surrender outcome
-        // is the engine-side signal that the game is won, so we sequence the ending here. (B3.)
-        if (e.Result == CombatResult.Surrender)
-            return PlayEndgameAsync();
+        // When the last enemy gives up nothing special happens here: the event chain of its map goes on, shows the
+        // films and leads to the last map.
         return AlbionTask.CompletedTask;
     }
 
@@ -177,13 +173,4 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         Raise(new PushSceneEvent(SceneId.MainMenu));
     }
 
-    // The end-of-game sequence: the four Endgame FLICs (Seed detonation / outro / credits) in
-    // order, then a terminal return to the main menu. Mirrors PartyWipedAsync's video→menu shape.
-    // Reached on boss surrender or an explicit game_complete script opcode. (B3 terminal win-state.)
-    async AlbionTask PlayEndgameAsync()
-    {
-        foreach (var video in new[] { Base.Video.Endgame1, Base.Video.Endgame2, Base.Video.Endgame3, Base.Video.Endgame4 })
-            await RaiseA(new PlayAnimationEvent(video, 0, 0, 0, 0, 0, 0));
-        Raise(new PushSceneEvent(SceneId.MainMenu));
-    }
 }
