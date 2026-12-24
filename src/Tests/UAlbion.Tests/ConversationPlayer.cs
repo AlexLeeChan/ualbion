@@ -47,6 +47,9 @@ class ConversationPlayer : Component
         _wasAsked = wanted == BlockId.MainText;
     }
 
+    /// <summary>Knows the answer to the present question, for a talk that has to lead somewhere. Null if it doesn't matter</summary>
+    public Func<BlockId?> Answer { get; init; }
+
     /// <summary>What the other one said, without anything but the letters</summary>
     public List<string> Said { get; } = [];
     public static string Letters(string s) => string.Concat(s.Where(char.IsLetter));
@@ -111,6 +114,12 @@ class ConversationPlayer : Component
             ConversationOption Pick(BlockId id) => options.Find(x => x.BlockId == null
                 ? GetText(x) == game.Assets.LoadStringSafe(OptionTexts[id])
                 : (int)x.BlockId == OwnWords.IndexOf(id));
+            if (Answer?.Invoke() is { } answer && options.Find(x => x.BlockId == answer) is { } known)
+            {
+                known.Trigger();
+                return;
+            }
+
             var option = _wasAsked ? null : Pick(_wanted);
             if (option != null)
                 _wasAsked = true;
