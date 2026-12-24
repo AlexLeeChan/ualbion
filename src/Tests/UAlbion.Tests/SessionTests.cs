@@ -55,6 +55,7 @@ public class SessionTests
         ["black"] = ["fill_screen_0", "party_off", "update 40"],
         ["wipe"] = ["wipe 2"],
         ["pause"] = ["pause 200"],
+        ["night"] = ["sleep_at_inn 50"], // At its first message
         ["chest"] = ["chest Chest.Unknown1_Empty Item.Pistol 0 255 255"],
         ["door"] = ["door Door.HClan_HunterClanKey Item.HunterClanKey 100 255 255"],
         ["script"] = ["do_script Script.AkiirsMurder_113"],

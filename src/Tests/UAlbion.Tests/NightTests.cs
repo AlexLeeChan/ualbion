@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Core.Events;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Game;
+using UAlbion.Game.Events;
+using UAlbion.Game.Gui;
+using UAlbion.Game.State;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>Nights and long waits in which something happens. Works with the real maps.</summary>
+[Collection(GameDataCollection.Name)]
+public class NightTests
+{
+    const int Slot = 985;
+
+    sealed class Listener : Component
+    {
+        public Listener(Action<TriggerChainEvent> action) => On(action);
+    }
+
+    static bool IsCampFireShown(HeadlessGame game) => ConversationPlayer.Descendants(game.State).OfType<RestingScreen>().Any();
+    static MapId MapOf(HeadlessGame game) => game.Exchange.Resolve<IMapManager>().Current.MapId;
+    static void Raise(HeadlessGame game, IEvent e) => game.Exchange.Raise(e, null);
+
+    static HeadlessGame InTheHouseOfTheHunters(int hoursSinceInvitation)
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.HunterClan 64 62");
+        game.Do("change_language PartyMember.Tom Iskai SetToMaximum");
+        if (hoursSinceInvitation > 0)
+        {
+            game.Do("switch Set Switch.FestivalTimerActive");
+            game.Do($"ticker Ticker.FestivalTimer SetAmount {hoursSinceInvitation}");
+        }
+
+        game.Run(0.5f);
+        return game;
+    }
+
+    static bool IsTalking(HeadlessGame game) => ConversationPlayer
+        .Descendants((IComponent)game.Exchange.Resolve<ISceneManager>().ActiveScene)
+        .Any(x => x.GetType().Name == "ConversationOptionsWindow");
+
+    // Reads on until something is the case
+    static void Until(HeadlessGame game, Func<bool> isDone, Action look = null)
+    {
+        for (int i = 0; !isDone(); i++)
+        {
+            Assert.True(i < 6000, "never happens");
+            game.Run(1 / 30f);
+            look?.Invoke();
+            if (i % 5 == 4)
+                Raise(game, new DismissMessageEvent());
+        }
+    }
+
+    static void WithSave(HeadlessGame game, Action deed)
+    {
+        var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{Slot}");
+        try
+        {
+            Raise(game, new SaveGameEvent(Slot, "test"));
+            Assert.True(File.Exists(path));
+            deed();
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".words");
+        }
+    }
+
+    /// <summary>A game that is loaded in the middle of the night, or that ends there, leaves nothing of the night behind</summary>
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NothingIsLeftOfTheNight(bool isOver)
+    {
+        var game = InTheHouseOfTheHunters(37);
+        WithSave(game, () =>
+        {
+            game.Exchange.RaiseA(new RestEvent(8), null);
+            game.Run(0.5f); // Tom says that it's time
+            Assert.True(IsCampFireShown(game));
+            Raise(game, isOver ? new GameOverEvent() : new LoadGameEvent(Slot));
+            game.Run(0.5f);
+            Assert.False(IsCampFireShown(game));
+        });
+    }
+}

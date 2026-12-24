@@ -1,6 +1,7 @@
 using UAlbion.Core;
 using UAlbion.Api.Visual;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 
 namespace UAlbion.Game.Gui;
@@ -9,6 +10,13 @@ namespace UAlbion.Game.Gui;
 public class RestingScreen : GameComponent
 {
     const int Width = 360, Height = 192; // Everything above the status bar
+
+    public RestingScreen()
+    {
+        // Whoever has put up the picture may never come back to take it away: the end of a game breaks off everything that is still waiting
+        On<SessionEndingEvent>(_ => Remove());
+        On<GameOverEvent>(_ => Remove());
+    }
 
     protected override void Subscribed()
     {
