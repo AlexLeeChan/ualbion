@@ -110,6 +110,17 @@ public class Npc2D : GameComponent
         }
     }
 
+    /// <summary>Somebody who is switched off can't be seen any more. His picture isn't one of his own parts, so it has to be told</summary>
+    internal bool IsPresent
+    {
+        get => IsActive;
+        set
+        {
+            IsActive = value;
+            _sprite.IsActive = value && !IsHidden;
+        }
+    }
+
     void OnChangeIcon(ChangeNpcSpriteEvent e)
     {
         _state.SpriteOrGroup = e.SpriteOrGroup;
@@ -250,7 +261,7 @@ public class Npc2D : GameComponent
         if (_moveSettings == null) // Has never been switched on
             return;
 
-        _sprite.IsActive = !IsHidden;
+        _sprite.IsActive = IsActive && !IsHidden;
         var pos = new Vector2(
             _state.PixelX / _moveSettings.TileWidth,
             _state.PixelY / _moveSettings.TileHeight);

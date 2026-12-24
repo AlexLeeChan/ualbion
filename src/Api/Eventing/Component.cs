@@ -277,8 +277,8 @@ public abstract class Component : IComponent
 
             _isActive = value;
 
-            if (value) Attach(Exchange);
-            else Detach();
+            if (!value) Detach();
+            else if (Exchange != null) Attach(Exchange); // Otherwise it isn't part of anything yet, whoever adds it will attach it
         }
     }
 

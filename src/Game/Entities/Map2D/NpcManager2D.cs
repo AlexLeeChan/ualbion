@@ -165,7 +165,7 @@ class NpcManager2D : Component
         if (_npcs[npcNum] != null)
         {
             bool appears = active && !_npcs[npcNum].IsActive;
-            _npcs[npcNum].IsActive = active;
+            _npcs[npcNum].IsPresent = active;
             if (appears)
                 StartPath(_npcs[npcNum], true);
         }
@@ -233,7 +233,7 @@ class NpcManager2D : Component
                 new Vector3(_logicalMap.TileSize, 1),
                 GetSitMode)
             {
-                IsActive = !isDisabled
+                IsPresent = !isDisabled
             };
 
             AttachChild(_npcs[index]);
