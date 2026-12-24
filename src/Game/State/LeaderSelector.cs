@@ -73,6 +73,16 @@ public class LeaderSelector : GameComponent
 
     async AlbionTask SelectInner()
     {
+        // While the question was open the one who was chosen can have fallen as well, e.g. when all of them are poisoned
+        while (await SelectOnce() && Resolve<IGameState>() is { Loaded: true, Party.Leader: { } leader } state
+            && (state.GetSheet(leader.Id.ToSheet()).Combat.Conditions & PlayerConditions.Unconscious) != 0)
+        {
+        }
+    }
+
+    /// <summary>False if nobody was chosen</summary>
+    async AlbionTask<bool> SelectOnce()
+    {
         var state = Resolve<IGameState>();
         var candidates = state.Party.StatusBarOrder
             .Select(x => x.Id)
@@ -83,15 +93,21 @@ public class LeaderSelector : GameComponent
         {
             if (!IsFighting)
                 await RaiseA(new GameOverEvent());
-            return;
+            return false;
         }
 
+        bool isChosen = false;
         await WithFrozenClock(candidates, async members =>
         {
             var prompt = new PartyMemberPromptEvent((TextId)Base.SystemText.PartySelect_WhoShouldLeadThePartyNow, members) { IsMandatory = true };
             var id = await RaiseQueryA(prompt);
-            if (!id.IsNone)
-                Raise(new SetPartyLeaderEvent(id, 0, 0));
+            if (id.IsNone)
+                return;
+
+            Raise(new SetPartyLeaderEvent(id, 0, 0));
+            isChosen = true;
         });
+
+        return isChosen;
     }
 }

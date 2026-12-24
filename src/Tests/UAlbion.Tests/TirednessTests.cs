@@ -80,6 +80,21 @@ public class TirednessTests
         Assert.True((player.Conditions("Tom") & PlayerConditions.Unconscious) != 0);
     }
 
+    /// <summary>The leader falls, and while the player is asked for a new one the others fall too: then it is over at once</summary>
+    [GameDataFact]
+    public void EverybodyFallsInTheSameHourTest()
+    {
+        var player = new WildernessPlayer("Drirr");
+        player.Dice.Other = 5;
+        foreach (var name in new[] { "Tom", "Drirr" })
+            player.Change(name, x => (x.Combat.LifePoints.Current, x.Combat.Conditions) = (3, PlayerConditions.Poisoned));
+        player.Game.Exchange.Raise(HourElapsedEvent.Instance, null);
+        for (int i = 0; i < 5; i++)
+            player.Game.Exchange.Raise(new RespondEvent(1), null);
+        Assert.Equal((0, 0), (player.Life("Tom"), player.Life("Drirr")));
+        Assert.True(player.Game.Observer.IsGameOver);
+    }
+
     [GameDataFact] // H2
     public void ShieldsBelongToPeopleTest()
     {
