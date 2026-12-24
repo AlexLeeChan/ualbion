@@ -81,6 +81,19 @@ public class ServiceTests
     }
 
     [GameDataFact]
+    public void TextZeroIsATextTest()
+    {
+        // Torko looks at things for next to nothing: place_action AskOpinion 0 0 0 0 1 1
+        var texts = ((EventSetId)Base.EventSet.Torko).ToEventText();
+        var player = new ServicePlayer();
+        player.SetGold(("Tom", 1000));
+        player.Give("Tom", Base.Item.IskaiLance); // Behind the overall and the shoes
+        Assert.True(player.Visit("AskOpinion 0 0 0 0 1 1", texts, 3, Yes));
+        Assert.EndsWith(":0", Assert.Single(player.Questions));
+        Assert.NotEqual(["Shop_TheItemHasBeenExaminedInformationIsNowAvailable"], player.Messages);
+    }
+
+    [GameDataFact]
     public void ThePriceCanBePartOfATextTest()
     {
         var player = new ServicePlayer();

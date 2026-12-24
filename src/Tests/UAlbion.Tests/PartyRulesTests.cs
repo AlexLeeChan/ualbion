@@ -146,6 +146,15 @@ public class PartyRulesTests
             Assert.Equal(5 - food, Sheet(game, "Tom").Inventory.Rations.Amount);
             Assert.Equal(0, game.State.HoursSinceResting);
         }
+
+        // Not even those who have none
+        game.Do("change PartyMember.Tom Health SetAmount 1");
+        game.Do("change PartyMember.Tom Food SetAmount 1");
+        game.Do("rest 8");
+        Assert.Equal(1, Sheet(game, "Tom").Combat.LifePoints.Current);
+        game.Do("sleep_at_inn 50");
+        Assert.Equal(9, Sheet(game, "Tom").Combat.LifePoints.Current);
+        Assert.Equal(1, Sheet(game, "Tom").Inventory.Rations.Amount);
     }
 
     [GameDataFact]
