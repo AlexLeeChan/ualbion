@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using UAlbion.Core.Events;
 using UAlbion.Formats.Assets;
 using UAlbion.Game.Gui.Controls;
@@ -36,7 +37,8 @@ public class StatusBarHealthBar : UiElement
     void Update()
     {
         var party = TryResolve<IParty>();
-        bool visible = party != null && _order < party.StatusBarOrder.Count;
+        bool visible = party != null && _order < party.StatusBarOrder.Count
+            && (_isHealth || party.StatusBarOrder[_order].Effective.Magic.SpellClasses != 0); // Only magicians have spell points
         _bar.IsActive = visible;
         _frame.IsActive = visible;
         if (!visible)
@@ -48,6 +50,7 @@ public class StatusBarHealthBar : UiElement
         var value = _isHealth ? sheet.Apparent.Combat.LifePoints.Current : sheet.Apparent.Magic.SpellPoints.Current;
         var valueMax = _isHealth ? sheet.Apparent.Combat.LifePoints.Max : sheet.Apparent.Magic.SpellPoints.Max;
         if (valueMax == 0) valueMax = 1;
+        value = Math.Min(value, valueMax); // A new level sets the maximum, whatever he has at the moment
         _bar.DrawSize = new Vector2(_bar.MeasureSize.X * value / valueMax, _bar.MeasureSize.Y);
         _frame.State = highlighted ? ButtonState.Hover : ButtonState.Normal;
     }

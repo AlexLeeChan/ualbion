@@ -85,8 +85,7 @@ public class SheetApplier : Component
             // quantities — percentage ops take a percentage of the CURRENT value (not of a max),
             // clamped at 0x7FFF (experience: 0x7FFFFFFF).
             case ChangeProperty.Experience:
-                sheet.Combat.ExperiencePoints = generic.Operation.ApplyUnbounded(sheet.Combat.ExperiencePoints, amount, int.MaxValue);
-                ExperienceChecks(sheet);
+                sheet.Combat.ExperiencePoints = generic.Operation.ApplyUnbounded(sheet.Combat.ExperiencePoints, amount, int.MaxValue); // See TryRaiseLevel
                 break;
 
             case ChangeProperty.TrainingPoints:
@@ -381,29 +380,39 @@ public class SheetApplier : Component
         }
     }
 
+    const int MaxLevel = 50;
+    const int IntelligencePerSpellPoint = 30;
+
     /// <summary>
-    /// Level-up check, fired after any XP change. Walks the level curve while the
-    /// accumulated XP exceeds the threshold for the next level, applying per-level stat
-    /// gains for each step (so a multi-level XP grant levels the character up multiple
-    /// times in one shot — matches the original engine's behaviour at hand-in NPCs).
+    /// Whoever has got enough experience rises to a new level, or to several at once. Nothing but the maxima changes: he gets
+    /// neither life nor spell points from it. Attributes and skills only grow by training.
     /// </summary>
-    /// <remarks>
-    /// RE'd XP curve (see docs/re/RE_COMBAT.md "Placeholder formulas"): XP required to reach
-    /// level N+1 = max(1, ⌊1.25·N²⌋ + N − 14) × classMultiplier, level cap 50. Class
-    /// multipliers: Pilot 25, Scientist 35, IskaiWarrior 30, DjiKasMage 25, Druid 25,
-    /// EnlightenedOne 20, Technician 40, (class 7 unused: 0), OquloKamulos 25, Warrior 35.
-    /// </remarks>
-    void ExperienceChecks(CharacterSheet sheet)
+    /// <param name="sheet">His own data</param>
+    /// <param name="intelligence">With everything he wears</param>
+    /// <returns>The additional training points, or null if he stays where he is</returns>
+    internal static int? TryRaiseLevel(CharacterSheet sheet, int intelligence)
     {
-        const int MaxLevel = 50; // the original's level cap
-        while (sheet.Level < MaxLevel && sheet.Combat.ExperiencePoints >= XpForNextLevel(sheet.Level, sheet.PlayerClass))
-        {
-            sheet.Level++;
-            ApplyPerLevelGains(sheet);
-            Raise(new SheetChangedEvent(sheet.Id));
-            Info($"{sheet.Id} levelled up to {sheet.Level} (XP {sheet.Combat.ExperiencePoints})");
-        }
+        int level = 1;
+        while (level < MaxLevel && sheet.Combat.ExperiencePoints >= XpForNextLevel(level, sheet.PlayerClass))
+            level++;
+
+        int levels = level - sheet.Level;
+        if (levels <= 0)
+            return null;
+
+        sheet.Level = (byte)level;
+        sheet.Combat.LifePoints.Max = (ushort)Math.Min(short.MaxValue, level * sheet.LifePointsPerLevel);
+        if (sheet.Magic.SpellClasses != 0)
+            sheet.Magic.SpellPoints.Max = (ushort)Math.Min(short.MaxValue, level * (sheet.SpellPointsPerLevel + intelligence / IntelligencePerSpellPoint));
+
+        int training = levels * sheet.TrainingPointsPerLevel;
+        sheet.Combat.TrainingPoints = (ushort)Math.Min(short.MaxValue, sheet.Combat.TrainingPoints + training);
+        sheet.Combat.ActionPoints = (byte)Combat.CombatFormulas.ActionPointsForLevel(level, sheet.LevelsPerActionPoint);
+        return training;
     }
+
+    /// <summary>The highest one there is</summary>
+    internal static bool IsAtTheTop(CharacterSheet sheet) => sheet.Level >= MaxLevel;
 
     static readonly int[] ClassXpMultipliers = [25, 35, 30, 25, 25, 20, 40, 0, 25, 35];
 
@@ -414,54 +423,5 @@ public class SheetApplier : Component
             classMul = 25; // defensive: unused class slot / monsters
         int baseXp = Math.Max(1, (int)(1.25 * currentLevel * currentLevel) + currentLevel - 14);
         return baseXp * classMul;
-    }
-
-    static void ApplyPerLevelGains(CharacterSheet sheet)
-    {
-        // LifePointsPerLevel / SpellPointsPerLevel / TrainingPointsPerLevel are encoded
-        // in the sheet binary at fixed offsets — see CharacterSheet.cs:105-107. Read them
-        // and apply to current and max. These ARE engine-encoded so trustworthy.
-        // Null guards: non-caster members have no SpellPoints attribute, and malformed
-        // sheets can lack LifePoints — a level-up must never crash the round resolution.
-        var hpGain = sheet.LifePointsPerLevel;
-        if (hpGain > 0 && sheet.Combat?.LifePoints != null)
-        {
-            sheet.Combat.LifePoints.ApplyToMax(NumericOperation.AddAmount, hpGain);
-            sheet.Combat.LifePoints.Apply(NumericOperation.AddAmount, hpGain);
-        }
-
-        // MaxSP per level = INT/30 + SpellPointsPerLevel (RE ApplyLevelUp: MaxSP =
-        // level·(EffStat(INT)/30 + w[0xE6]); additive-per-level here is equivalent). The
-        // INT/30 term was previously omitted. CASTERS ONLY — the original gates on
-        // `if (IsSpellcaster)` = spell-class byte (sheet+4) != 0 (docs/re/RE_COMBAT.md:1926, 1390).
-        // A non-null SpellPoints attribute is NOT that gate (every sheet allocates one):
-        // without the SpellClasses check the INT/30 term gave Tom the Pilot (INT 50, no
-        // magic) +1 SP per level-up.
-        if (sheet.Magic?.SpellPoints != null && sheet.Magic.SpellClasses != 0)
-        {
-            int intBonus = (sheet.Attributes?.Intelligence?.Current ?? 0) / 30;
-            int spGain = sheet.SpellPointsPerLevel + intBonus;
-            if (spGain > 0)
-            {
-                sheet.Magic.SpellPoints.ApplyToMax(NumericOperation.AddAmount, (ushort)spGain);
-                sheet.Magic.SpellPoints.Apply(NumericOperation.AddAmount, (ushort)spGain);
-            }
-        }
-
-        // Action points (strikes/round) are recomputed from the level on every level-up:
-        // clamp(level / LevelsPerActionPoint, 1, 4). Previously never granted — AP stayed at
-        // the sheet's starting value, so multi-strike never scaled (RE fcn.00037c22, +0x11).
-        if (sheet.Combat != null)
-            sheet.Combat.ActionPoints =
-                (byte)UAlbion.Game.Combat.CombatFormulas.ActionPointsForLevel(sheet.Level, sheet.LevelsPerActionPoint);
-
-        // Training-point grant per level (this IS 1:1, not an approximation — RE'd in
-        // docs/re/RE_FIDELITY2.md). The original has NO separate "spell-learning point" pool: the single
-        // pool at sheet+0x16 (= Combat.TrainingPoints here) is fed by w[+0xEA] per level
-        // (TrainingPointsPerLevel) and is spent ONLY on skill training; spell-learning costs GOLD
-        // only. The +0xE8 SpellLearningPointsPerLevel field is dead data the engine never reads.
-        var tpGain = sheet.TrainingPointsPerLevel;
-        if (tpGain > 0)
-            sheet.Combat.TrainingPoints = (ushort)System.Math.Min(ushort.MaxValue, sheet.Combat.TrainingPoints + tpGain);
     }
 }

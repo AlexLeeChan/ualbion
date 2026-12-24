@@ -479,6 +479,7 @@ public class CombatAttackTests
             fight.Give("Tom", CombatAction.Melee, 12);
             fight.Round();
             Assert.Equal(CombatResult.Victory, fight.Result);
+            fight.CloseTexts();
             Assert.Equal(before + 77, fight.Sheet("Tom").Combat.ExperiencePoints);
             Assert.Equal(Base.Item.BeastmastersKey, Assert.Single(fight.Game.Windows.OfType<Game.Gui.Dialogs.BattleLootDialog>()).Slots[0].Item);
         }

@@ -214,6 +214,13 @@ sealed class TestFight
     public TextDialog OpenText => Game.Windows.OfType<TextDialog>().LastOrDefault();
     public List<string> WindowTexts { get; } = [];
 
+    /// <summary>Close the experience and all new levels</summary>
+    public void CloseTexts()
+    {
+        while (OpenText != null)
+            Do(new DismissMessageEvent());
+    }
+
     /// <summary>Play a round to its end. Every text in a window is closed.</summary>
     public List<string> Round()
     {

@@ -191,7 +191,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         // The data-change family is a set of sibling classes (one per ChangeProperty kind),
         // not subclasses of DataChangeEvent — each needs its own subscription or script
         // events like change_status / change_attribute silently do nothing.
-        On<DataChangeEvent>(OnDataChange);
+        OnAsync<DataChangeEvent>(e =>
+        {
+            OnDataChange(e);
+            return e.ChangeProperty == ChangeProperty.Experience ? CheckLevels() : AlbionTask.CompletedTask;
+        });
         On<ChangeStatusEvent>(OnDataChange);
         On<ChangeItemEvent>(OnDataChange);
         On<ChangeAttributeEvent>(OnDataChange);
@@ -584,6 +588,32 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         foreach (var condition in Enum.GetValues<PlayerCondition>().Where(x => (news & x.ToFlag()) != 0))
             Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((Base.SystemText)((int)Base.SystemText.Condition_XIsUnconscious + (int)condition))));
     }
+
+    /// <summary>As soon as anybody gets experience everybody is looked at. Whoever is unconscious has to wait for the next time.</summary>
+    async AlbionTask CheckLevels()
+    {
+        var tf = Resolve<ITextFormatter>();
+        foreach (var member in _party.StatusBarOrder.Where(x => (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0).ToList())
+        {
+            if (!_game.Sheets.TryGetValue(member.Id.ToSheet(), out var sheet) || SheetApplier.TryRaiseLevel(sheet, member.Effective.Attributes.Intelligence.Current) is not { } training)
+                continue;
+
+            Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
+            Raise(new SheetChangedEvent(sheet.Id));
+            Info($"{sheet.Id} is on level {sheet.Level} now");
+
+            var name = sheet.GetName(ReadVar(V.User.Gameplay.Language));
+            var (life, attacks) = (sheet.Combat.LifePoints.Max, sheet.Combat.ActionPoints);
+            await Tell(sheet.Magic.SpellClasses != 0
+                ? tf.Format(Base.SystemText.Misc_XHasReachedLevelNLifePointsNSpellPointsNAdditionalTrainingPointsNAttacksPerRoundN, name, sheet.Level, life, sheet.Magic.SpellPoints.Max, training, attacks)
+                : tf.Format(Base.SystemText.Misc_XHasReachedLevelNLifePointsNAdditionalTrainingPointsNAttacksPerRoundN, name, sheet.Level, life, training, attacks));
+
+            if (SheetApplier.IsAtTheTop(sheet))
+                await Tell(tf.Format(Base.SystemText.Misc_XHasReachedTheMaximumCharacterLevel, name));
+        }
+    }
+
+    AlbionTask Tell(IText text) => WithFrozenClock(this, x => x.RaiseA(new ShowMessageEvent(text)));
 
     void Heal(HealEvent e)
     {

@@ -354,8 +354,9 @@ public class CombatRoundTests
         int before = fight.Sheet("Tom").Combat.ExperiencePoints;
         fight.Round();
         Assert.Equal(CombatResult.Victory, fight.Result);
-        Assert.Equal(before + 100, fight.Sheet("Tom").Combat.ExperiencePoints);
         Assert.Equal(["TextDialog"], fight.Game.Windows.Where(x => x is not CombatDialog).Select(x => x.GetType().Name));
+        fight.CloseTexts();
+        Assert.Equal(before + 100, fight.Sheet("Tom").Combat.ExperiencePoints);
     }
 
     [GameDataFact] // O9
@@ -397,16 +398,15 @@ public class CombatRoundTests
         Assert.Equal(-1, fight.TileOf("Sira"));
         Assert.Single(fight.Shown.OfType<CombatFleeEvent>());
         Assert.Equal(CombatResult.Victory, fight.Result);
-        foreach (var (name, experience) in before)
-            Assert.Equal(experience + 33, fight.Sheet(name).Combat.ExperiencePoints);
-
         // The box with the experience is on top of the loot
         Assert.False(fight.IsOver);
         var windows = fight.Game.Windows.Cast<UAlbion.Game.Gui.Controls.Dialog>().Where(x => x is not CombatDialog).OrderBy(x => x.Depth).Select(x => x.GetType().Name);
         Assert.Equal(["BattleLootDialog", "TextDialog"], windows);
-        fight.Do(new DismissMessageEvent()); // Closes only the box
+        fight.CloseTexts();
         Assert.Equal(["BattleLootDialog"], windows);
         Assert.False(fight.IsOver);
+        foreach (var (name, experience) in before)
+            Assert.Equal(experience + 33, fight.Sheet(name).Combat.ExperiencePoints);
     }
 
     [GameDataFact] // E4
@@ -560,6 +560,7 @@ public class CombatRoundTests
             fight.Do(new CombatDamageEvent(12, 1000));
             int share = experience == 0 ? 1 : 50;
             Assert.NotNull(fight.OpenText);
+            fight.CloseTexts();
             Assert.Equal(
                 [("Tom", share), ("Drirr", 0), ("Sira", share)],
                 before.Select(x => (x.Key, fight.Sheet(x.Key).Combat.ExperiencePoints - x.Value)));

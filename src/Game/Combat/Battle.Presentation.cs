@@ -134,10 +134,9 @@ public partial class Battle
             int share = Math.Clamp(_experience / members.Count, 1, ushort.MaxValue); // Also for enemies that aren't worth anything
             Info($"[Combat] Victory: {_experience} experience points, {share} for each of {members.Count}");
             TraceLog.Emit("combat_xp", ("total", _experience), ("each", share), ("members", members.Count));
-            foreach (var member in members)
-                Raise(new DataChangeEvent(member.Id, ChangeProperty.Experience, NumericOperation.AddAmount, (ushort)share));
-
             await ShowWindow(Base.SystemText.PostCombat_EverybodyInThePartyGainsNExperiencePoints, share);
+            foreach (var member in members)
+                await RaiseA(new DataChangeEvent(member.Id, ChangeProperty.Experience, NumericOperation.AddAmount, (ushort)share)); // May tell of a new level
         }
 
         await loot;
