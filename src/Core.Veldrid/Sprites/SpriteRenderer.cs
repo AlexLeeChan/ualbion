@@ -15,6 +15,7 @@ public sealed class SpriteRenderer : Component, IRenderer, IDisposable
     readonly MultiBuffer<ushort> _indexBuffer;
     readonly SpritePipeline _pipeline;
     readonly SpritePipeline _noCullPipeline;
+    readonly SpritePipeline _additivePipeline;
 
     static readonly ushort[] Indices = [0, 1, 2, 2, 1, 3];
     static readonly Vertex2DTextured[] Vertices =
@@ -44,18 +45,27 @@ public sealed class SpriteRenderer : Component, IRenderer, IDisposable
                 DepthWriteEnabled = true,
                 DepthComparison = ComparisonKind.Always
             }, outputFormat);
+
+        _additivePipeline = BuildPipeline(
+            new DepthStencilStateDescription
+            {
+                DepthTestEnabled = true,
+                DepthWriteEnabled = false,
+                DepthComparison = ComparisonKind.Always
+            }, outputFormat, BlendStateDescription.SingleAdditiveBlend);
         AttachChild(_vertexBuffer);
         AttachChild(_indexBuffer);
         AttachChild(_pipeline);
         AttachChild(_noCullPipeline);
+        AttachChild(_additivePipeline);
     }
 
-    static SpritePipeline BuildPipeline(DepthStencilStateDescription depthMode, in OutputDescription outputFormat)
+    static SpritePipeline BuildPipeline(DepthStencilStateDescription depthMode, in OutputDescription outputFormat, BlendStateDescription? blend = null)
     {
         return new()
         {
             Name = "P:Sprite",
-            AlphaBlend = BlendStateDescription.SingleAlphaBlend,
+            AlphaBlend = blend ?? BlendStateDescription.SingleAlphaBlend,
             CullMode = FaceCullMode.None,
             DepthStencilMode = depthMode,
             FillMode = PolygonFillMode.Solid,
@@ -86,9 +96,9 @@ public sealed class SpriteRenderer : Component, IRenderer, IDisposable
         }
 
         cl.SetPipeline(
-            (batch.Key.Flags & SpriteKeyFlags.NoDepthTest) != 0
-                ? _noCullPipeline.Pipeline 
-                : _pipeline.Pipeline);
+            (batch.Key.Flags & SpriteKeyFlags.Additive) != 0 ? _additivePipeline.Pipeline
+            : (batch.Key.Flags & SpriteKeyFlags.NoDepthTest) != 0 ? _noCullPipeline.Pipeline
+            : _pipeline.Pipeline);
 
         cl.SetGraphicsResourceSet(0, globalSet.ResourceSet);
         cl.SetGraphicsResourceSet(1, renderPassSet.ResourceSet);
@@ -110,6 +120,7 @@ public sealed class SpriteRenderer : Component, IRenderer, IDisposable
         _indexBuffer.Dispose();
         _pipeline.Dispose();
         _noCullPipeline.Dispose();
+        _additivePipeline.Dispose();
     }
 }
 

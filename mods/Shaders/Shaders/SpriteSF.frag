@@ -13,6 +13,17 @@ vec4 Pal(float color)
 	return mix(day, night, uPaletteBlend);
 }
 
+// Shapes in one colour, e.g. somebody who is frozen. See SpriteFlags
+vec3 SilhouetteColor(uint flags)
+{
+	if (flags == SF_SILHOUETTE_ICE) return vec3(0.63f, 0.63f, 1.0f);
+	if (flags == SF_SILHOUETTE_GREEN) return vec3(0.5f, 1.0f, 0.5f);
+	if (flags == SF_SILHOUETTE_ORANGE) return vec3(1.0f, 0.5f, 0.0f);
+	if (flags == SF_SILHOUETTE_PALE) return vec3(0.86f, 0.71f, 0.71f);
+	if (flags == SF_SILHOUETTE_FIRE) return vec3(0.63f, 0.0f, 0.0f);
+	return vec3(0.0f);
+}
+
 void main()
 {
     vec2 uv = iTexPosition;
@@ -75,6 +86,12 @@ void main()
 
     float depth = /*(color.w == 0.0f) ? 1.0f : */ gl_FragCoord.z;
     if (color.w == 0.0f) discard;
+
+    if ((iFlags & SF_SILHOUETTE_MASK) != 0)
+        color = vec4(SilhouetteColor(iFlags & SF_SILHOUETTE_MASK), 1.0f);
+
+    if ((iFlags & SF_SHINE) != 0)
+        color.a *= min(1.0f, (color.r + color.g + color.b) * 0.667f);
 
     if ((iFlags & SF_DROP_SHADOW) != 0)
         color = vec4(0.0f, 0.0f, 0.0f, 1.0f);
