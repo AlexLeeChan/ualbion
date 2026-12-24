@@ -53,38 +53,10 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         // of the tool the player just applied and GIVES one of the event's ItemId — an inventory
         // transformation (consume tool → receive product), guarded so the give only happens if the
         // consume succeeded. (We also keep the query-override so a later query used_item==X matches.)
-        On<UAlbion.Formats.MapEvents.ChangeUsedItemEvent>(e =>
+        OnAsync<UAlbion.Formats.MapEvents.ChangeUsedItemEvent>(e =>
         {
-            if (Context is not EventContext c) return;
-            var used = c.UsedItemOverride ?? c.Source.AssetId; // the tool being applied
-            c.UsedItemOverride = (AssetId)e.ItemId;
-            if (used.Type != AssetType.Item || e.ItemId.IsNone)
-                return;
-
-            // Only the one who uses it is asked. What he wears goes first, the new thing always comes into the backpack
-            c.LastEventResult = false;
-            var party = Resolve<IGameState>().Party;
-            var user = c.CurrentAction is { Actor: ActionActor.PartyMember } action ? party[action.ActorId] : party.Leader;
-            if (user == null)
-                return;
-
-            var inventoryId = new InventoryId(user.Id);
-            var manager = Resolve<IInventoryManager>();
-            var slot = ItemPromptEvent.ForThingsOf(user.Effective.Inventory, default).Options.Select(x => x.Slot).FirstOrDefault(x => x.Item == (ItemId)used);
-            if (slot is { Amount: > 1 } && manager.IsBackpackFull(inventoryId))
-            {
-                var name = user.Effective.GetName(ReadVar(V.User.Gameplay.Language));
-                Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((TextId)Base.SystemText.InvPopup_XHasNoSpaceLeft, name)));
-                return;
-            }
-
-            if (slot == null || manager.TryTakeItems(inventoryId, null, (ItemId)used, 1) == 0)
-                return;
-
-            var product = new ItemSlot(new InventorySlotId(InventoryType.Temporary, 0, ItemSlotId.None));
-            product.Set(e.ItemId, 1, 0, Resolve<IAssetManager>().LoadItem(e.ItemId)?.Charges ?? 0);
-            c.LastEventResult = manager.TryGiveItems(inventoryId, product, 1) > 0;
-            Raise(new InventoryChangedEvent(inventoryId));
+            ChangeUsedItem(e);
+            return TryResolve<IGiftManager>()?.Tell() ?? AlbionTask.CompletedTask;
         });
         // SCRIPT-02: "active" = NOT disabled (was un-negated), and key on the NPC index q.NpcNum
         // (was q.Immediate, the comparison byte, so it always tested NPC 0). Mirrors line ~109.
@@ -301,4 +273,38 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
             return result;
         }
 */
+
+    void ChangeUsedItem(ChangeUsedItemEvent e)
+    {
+        if (Context is not EventContext c) return;
+        var used = c.UsedItemOverride ?? c.Source.AssetId; // the tool being applied
+        c.UsedItemOverride = (AssetId)e.ItemId;
+        if (used.Type != AssetType.Item || e.ItemId.IsNone)
+            return;
+
+        // Only the one who uses it is asked. What he wears goes first, the new thing always comes into the backpack
+        c.LastEventResult = false;
+        var party = Resolve<IGameState>().Party;
+        var user = c.CurrentAction is { Actor: ActionActor.PartyMember } action ? party[action.ActorId] : party.Leader;
+        if (user == null)
+            return;
+
+        var inventoryId = new InventoryId(user.Id);
+        var manager = Resolve<IInventoryManager>();
+        var slot = ItemPromptEvent.ForThingsOf(user.Effective.Inventory, default).Options.Select(x => x.Slot).FirstOrDefault(x => x.Item == (ItemId)used);
+        if (slot is { Amount: > 1 } && manager.IsBackpackFull(inventoryId))
+        {
+            var name = user.Effective.GetName(ReadVar(V.User.Gameplay.Language));
+            Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((TextId)Base.SystemText.InvPopup_XHasNoSpaceLeft, name)));
+            return;
+        }
+
+        if (slot == null || manager.TryTakeItems(inventoryId, null, (ItemId)used, 1) == 0)
+            return;
+
+        var product = new ItemSlot(new InventorySlotId(InventoryType.Temporary, 0, ItemSlotId.None));
+        product.Set(e.ItemId, 1, 0, Resolve<IAssetManager>().LoadItem(e.ItemId)?.Charges ?? 0);
+        c.LastEventResult = Resolve<IGiftManager>().Give(inventoryId, product) > 0; // What was worn leaves no room in the backpack, so something else may have to go
+        Raise(new InventoryChangedEvent(inventoryId));
+    }
 }

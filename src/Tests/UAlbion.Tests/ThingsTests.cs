@@ -69,6 +69,27 @@ public class ThingsTests
         Assert.True(Tom.BackpackSlots.Any(x => x.Item == (ItemId)Base.Item.ShortDagger));
     }
 
+    /// <summary>A knife in the hand leaves no place in the backpack when it is gone. The longer blade needs one, so something else has to go</summary>
+    [GameDataFact]
+    public void WornBladeAndAFullBackpackTest()
+    {
+        GoTo(Base.Map.DeviceMakerDungeon2D, 229, 76);
+        Tom.GetSlot(_game.Assets.LoadItem(Base.Item.Knife).SlotType).Set(Base.Item.Knife, 1);
+        foreach (var slot in Tom.BackpackSlots)
+            slot.Set(Base.Item.Sword, 1);
+        Changed();
+        _game.Observer.Seen.Clear();
+        UseItemTests.Use(_game, 229, 74, Base.Item.Knife);
+        for (int i = 0; i < 5; i++)
+        {
+            Raise(new DismissMessageEvent());
+            _game.Run(1);
+        }
+
+        Assert.Equal((0, 1, 23), (Count(Base.Item.Knife), Count(Base.Item.ShortDagger), Count(Base.Item.Sword)));
+        Assert.Contains(_game.Observer.Seen.OfType<ShowMessageEvent>(), x => x.Text != null && string.Concat(x.Text.GetBlocks().Select(b => b.Text)).Contains(_game.Assets.LoadStringSafe(_game.Assets.LoadItem(Base.Item.Sword).Name), StringComparison.Ordinal));
+    }
+
     [GameDataFact]
     public void HeapNeedsRoomForTheNewThingTest()
     {
