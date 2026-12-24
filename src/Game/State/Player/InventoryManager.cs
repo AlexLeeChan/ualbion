@@ -47,7 +47,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<InventorySellEvent>(OnBuyFromMerchant);
         OnAsync<InventorySellToMerchantEvent>(OnSellToMerchant);
         On<MerchantEvent>(e => _merchant = e);
-        On<InventoryCloseEvent>(_ => _merchant = null);
+        On<InventoryClosedEvent>(_ => _merchant = null);
         On<SessionEndingEvent>(_ => _merchant = null);
         OnAsync<InventoryDiscardEvent>(OnDiscard);
         On<SetInventorySlotUiPositionEvent>(OnSetSlotUiPosition);

@@ -203,6 +203,7 @@ public class InventoryScreenManager : Component
         _modeEvent = new InventoryOpenEvent(PartyMemberId.None);
         _screen?.Remove();
         _screen = null;
+        Raise(new InventoryClosedEvent());
         Raise(new PopSceneEvent());
 
         var source = _source;

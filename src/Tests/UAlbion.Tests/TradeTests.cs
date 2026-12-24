@@ -8,6 +8,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
+using UAlbion.Game.Gui.Dialogs;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -324,6 +325,29 @@ public class TradeTests
         Assert.Equal(1, Count(player, "Tom", Base.Item.Dagger));
         player.Close();
         Assert.False(player.IsScreenOpen);
+    }
+
+    /// <summary>Escape closes the window in front, e.g. the greeting. The shop is still the same afterwards.</summary>
+    [GameDataFact]
+    public void TheMerchantIsNotForgottenWithTheWindowTest()
+    {
+        var player = OpenShop("Merchant 255 255 255 0 130 101", (Base.Item.Dagger, 1)); // Worth 2.5
+        player.Game.Exchange.Raise(new ShowMessageEvent(Base.SystemText.Shop_TheItemsHaveBeenBought), null);
+        var window = player.Game.Windows.OfType<TextDialog>().Single();
+
+        player.Game.Exchange.Raise(new InventoryCloseEvent(), null);
+        Assert.DoesNotContain(window, player.Game.Windows);
+        Assert.True(player.IsScreenOpen);
+        Assert.True(player.Trade.ActiveMerchant is { PricePercent: 130 });
+
+        player.Clear();
+        player.Buy(Rejira, Base.Item.Dagger, Yes);
+        Assert.Contains("3.2", player.Questions[^1]);
+        Assert.Equal(1000 - 32, player.Gold("Tom"));
+
+        player.Close();
+        Assert.False(player.IsScreenOpen);
+        Assert.Null(player.Trade.ActiveMerchant);
     }
 
     /// <summary>The stock belongs to the game that is saved, in the form of the original</summary>
