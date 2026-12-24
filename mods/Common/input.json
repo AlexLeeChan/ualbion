@@ -186,6 +186,12 @@
     "0": "enter_word", // Used to trigger 'Enter word' in conversation
     "Escape": "dismiss_message" // Close the topic window / message like a right-click
   },
+  "ContextMenu": {
+    "Escape": "close_window"
+  },
+  "Question": {
+    "Escape": "close_window"
+  },
   "MainMenu": {
     "Ctrl+N": "new_game TorontoBegin 31 76",
     "Ctrl+3": "new_game Jirinaar 20 20",

@@ -14,5 +14,6 @@ public enum InputMode
     MainMenu,
     TextEntry,
     Editor,
-    IsoBake
+    IsoBake,
+    Question,
 }

@@ -17,6 +17,7 @@ public class ContextMenu : Dialog
     {
         On<ContextMenuEvent>(Display);
         On<CloseWindowEvent>(_ => Display(null));
+        On<SessionEndingEvent>(_ => Display(null)); // It belongs to the game that ends
     }
 
     public override int Selection(Rectangle extents, int order, SelectionContext context)

@@ -4,6 +4,7 @@ using System.Linq;
 using UAlbion.Core;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -26,6 +27,7 @@ public class ItemPromptDialog : ModalDialog
 
     public event EventHandler Closed;
     public int Result { get; private set; } = -1;
+    public IReadOnlyList<ItemPromptOption> Options => _options;
 
     public ItemPromptDialog(ITextFormatter tf, int depth, StringId prompt, IReadOnlyList<ItemPromptOption> options)
         : base(DialogPositioning.Center, depth)
@@ -50,6 +52,12 @@ public class ItemPromptDialog : ModalDialog
             new ButtonFrame(new VerticalStacker(rows)) { Theme = ButtonTheme.InventoryOuterFrame, Padding = -1 },
             new Spacing(0, 5),
             new FixedSizePanel(187, 30, new UiTextBuilder(prompt))), 6)));
+    }
+
+    protected override void Unsubscribed()
+    {
+        base.Unsubscribed();
+        Raise(new PopInputModeEvent());
     }
 
     IUiElement BuildSlot(int index)
@@ -85,6 +93,7 @@ public class ItemPromptDialog : ModalDialog
     protected override void Subscribed()
     {
         base.Subscribed();
+        Raise(new PushInputModeEvent(InputMode.Question)); // Otherwise the keys would belong to the map behind it, and Escape opens the main menu there
         foreach (var (picture, item) in _pictures)
         {
             picture.Id = item.Value.Icon;
