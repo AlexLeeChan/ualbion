@@ -239,28 +239,48 @@ public class SavedGame
     /// <summary>The original has never used this, but it keeps it when a game is loaded and saved again</summary>
     public byte[] UnkCC { get; set; } = BuildReserve();
 
-    static ReadOnlySpan<byte> FlagPlaceMark => "AlbionHD 1"u8;
+    /// <summary>
+    /// What our own versions have in common with the original, written into the reserve after our name:
+    /// 1: the flags of people and event chains are at the place of their map, see MapFlagRepair
+    /// 2: the spells that somebody knows are counted from 1, see SpellNumberRepair
+    /// </summary>
+    public const int CurrentMark = 2;
+
+    static ReadOnlySpan<byte> MarkName => "AlbionHD "u8;
     static byte[] BuildReserve()
     {
         var result = new byte[200];
-        FlagPlaceMark.CopyTo(result);
+        WriteMark(result, CurrentMark);
         return result;
+    }
+
+    static void WriteMark(byte[] reserve, int mark)
+    {
+        MarkName.CopyTo(reserve);
+        reserve[MarkName.Length] = (byte)('0' + mark);
+    }
+
+    /// <summary>0 = from the original, or from a version of ours before December 24, 2026</summary>
+    public int Mark
+    {
+        get => UnkCC.AsSpan().StartsWith(MarkName) && UnkCC[MarkName.Length] is >= (byte)'1' and <= (byte)'9' ? UnkCC[MarkName.Length] - '0' : 0;
+        set
+        {
+            if (value > 0)
+                WriteMark(UnkCC, value);
+            else
+                UnkCC.AsSpan(0, MarkName.Length + 1).Clear();
+        }
     }
 
     /// <summary>
     /// Until December 2026 we wrote the flags of people and event chains to the place of the next map. Saved games without
-    /// this mark are either from those versions or from the original, see MapFlagRepair.
+    /// a mark are either from those versions or from the original, see MapFlagRepair.
     /// </summary>
     public bool IsFlagPlaceKnown
     {
-        get => UnkCC.AsSpan().StartsWith(FlagPlaceMark);
-        set
-        {
-            if (value)
-                FlagPlaceMark.CopyTo(UnkCC);
-            else
-                UnkCC.AsSpan(0, FlagPlaceMark.Length).Clear();
-        }
+        get => Mark > 0;
+        set => Mark = value ? CurrentMark : 0;
     }
 
     /// <summary>

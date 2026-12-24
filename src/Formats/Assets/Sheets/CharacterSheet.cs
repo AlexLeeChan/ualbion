@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Numerics;
 using System.Text.Json.Serialization;
 using SerdesNet;
 using UAlbion.Api;
@@ -124,6 +125,45 @@ public class CharacterSheet : ICharacterSheet
     // One bit for each spell of a school. The first spell has bit 1, bit 0 is never used. The strengths begin with the first spell.
     static uint KnownSpellBit(int offsetInClass) => 2U << offsetInClass;
 
+    uint[] _knownSpellBits; // As they were in the file
+
+    static uint[] GetKnownSpellBits(byte[] bytes) => Enumerable.Range(0, SpellSchoolCount).Select(x => BitConverter.ToUInt32(bytes, x * sizeof(uint))).ToArray();
+
+    /// <summary>
+    /// Versions of ours from before December 24, 2026 counted the spells of a school from 0. What somebody knew from the beginning
+    /// stayed right in the file, but a spell that he learned there has the bit in front of its own.
+    /// </summary>
+    /// <param name="initial">The same person as the game begins</param>
+    /// <param name="spellManager">Knows the numbers of the spells</param>
+    /// <returns>How many spells had to be moved</returns>
+    public int MoveLearnedSpells(CharacterSheet initial, ISpellManager spellManager)
+    {
+        ArgumentNullException.ThrowIfNull(spellManager);
+        if (_knownSpellBits == null)
+            return 0;
+
+        int count = 0;
+        for (int school = 0; school < SpellSchoolCount; school++)
+        {
+            uint learned = _knownSpellBits[school] & ~(initial?._knownSpellBits?[school] ?? 0);
+            _knownSpellBits[school] = _knownSpellBits[school] & ~learned | learned << 1;
+            count += BitOperations.PopCount(learned);
+        }
+
+        if (count > 0)
+            SetKnownSpells(this, spellManager);
+        return count;
+    }
+
+    static void SetKnownSpells(CharacterSheet sheet, ISpellManager spellManager)
+    {
+        sheet.Magic.KnownSpells.Clear();
+        for (int school = 0; school < SpellSchoolCount; school++)
+            for (byte offset = 0; offset < MaxSpellsPerSchool; offset++)
+                if ((sheet._knownSpellBits[school] & KnownSpellBit(offset)) != 0)
+                    sheet.Magic.KnownSpells.Add(spellManager.GetSpellId((SpellClass)school, offset));
+    }
+
     static byte[] GetKnownSpellBytes(CharacterSheet sheet, ISpellManager spellManager)
     {
         var knownSpells = new uint[SpellSchoolCount];
@@ -156,18 +196,15 @@ public class CharacterSheet : ICharacterSheet
         byte[] knownSpellBytes,
         byte[] spellStrengthBytes)
     {
+        sheet._knownSpellBits = GetKnownSpellBits(knownSpellBytes);
+        SetKnownSpells(sheet, spellManager);
         for (int school = 0; school < SpellSchoolCount; school++)
         {
-            uint knownSpells = BitConverter.ToUInt32(knownSpellBytes, school * sizeof(uint));
             for (byte offset = 0; offset < MaxSpellsPerSchool; offset++)
             {
                 int i = school * MaxSpellsPerSchool + offset;
-                bool isKnown = (knownSpells & KnownSpellBit(offset)) != 0;
                 ushort spellStrength = BitConverter.ToUInt16(spellStrengthBytes, i * sizeof(ushort));
                 var spellId = spellManager.GetSpellId((SpellClass)school, offset);
-
-                if (isKnown)
-                    sheet.Magic.KnownSpells.Add(spellId);
 
                 if (spellStrength > 0)
                     sheet.Magic.SpellStrengths[spellId] = spellStrength;

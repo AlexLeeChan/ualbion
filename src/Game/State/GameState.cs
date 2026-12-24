@@ -820,6 +820,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
+        if (SpellNumberRepair.Repair(loaded, Assets, Resolve<ISpellManager>()) is { } spells) // First, as both look at the mark
+            Info(spells);
         if (MapFlagRepair.Repair(loaded, Assets) is { } report)
             Info(report);
 
