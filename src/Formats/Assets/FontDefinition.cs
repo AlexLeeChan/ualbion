@@ -30,7 +30,7 @@ public class FontDefinition
     public int Margin { get; set; } = 1; // Default whitespace pixels to include in advance when not overriden by kerning
     public List<FontComponent> Components { get; set; } = [];
     public Dictionary<char, Dictionary<char, int>> Kerning { get; set; } = [];
-    public Dictionary<char, DrawnGlyph> Drawn { get; set; } = []; // Letters that none of the components has
+    public Dictionary<char, DrawnGlyph> Drawn { get; set; } = []; // Letters that none of the components has, or not well enough
 
     public bool SupportsCharacter(char c) => _charInfo.ContainsKey(c);
     public int GetAdvance(char c, char nextChar)
@@ -83,9 +83,6 @@ public class FontDefinition
     {
         foreach (var (c, glyph) in Drawn)
         {
-            if (_charInfo.ContainsKey(c))
-                continue;
-
             ReadOnlyImageBuffer<byte> letter = default;
             if (glyph.Base != 0)
             {

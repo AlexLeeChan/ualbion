@@ -19,7 +19,7 @@
       "Mapping": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890äÄöÖüÜß.:,;'…\"?!/()#%*^+-=><♂♀"
     }
   ],
-  // Letters that the original doesn't have, drawn for this program. "Rows" are put above what is left of the letter "Base" without the
+  // Letters that the original doesn't have or that are hard to read there, drawn for this program. "Rows" are put above what is left of the letter "Base" without the
   // rows "Drop". "Top" of them stick out into the space between the lines. The digits are the shades of the font, from 1 to 5.
   "Drawn": {
     "č": { "Base": "c", "Drop": [0, 1, 4], "Rows": ["33..33", ".3333.", ""] },
