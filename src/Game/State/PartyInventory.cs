@@ -31,12 +31,16 @@ public class PartyInventory : Component
         On<ModifyRationsEvent>(e => ChangePartyItemAmount(AssetId.Rations, e.Operation, e.Amount));
         // SCRIPT-01: honour the NumericOperation (Subtract must REMOVE, SetToMinimum clears) like
         // the sibling ChangeItemEvent — the old GiveToParty ignored it and always added.
-        On<ModifyItemCountEvent>(e => ChangePartyItemAmount(e.ItemId, e.Operation, e.Amount));
+        OnAsync<ModifyItemCountEvent>(e =>
+        {
+            ChangePartyItemAmount(e.ItemId, e.Operation, e.Amount, true);
+            return TryResolve<IGiftManager>()?.Tell() ?? AlbionTask.CompletedTask;
+        });
         // INV-01: ChangeItemEvent is handled by GameState -> SheetApplier.ApplyItem (target-aware,
         // the faithful path that honours the event's TargetId incl. Everyone). A second handler
         // here applied it party-wide as well, doubling every change_item. Removed to apply once.
 
-        On<SimpleChestEvent>(e =>
+        OnAsync<SimpleChestEvent>(e =>
         {
             ItemId itemId = e.ChestType switch
             {
@@ -46,9 +50,12 @@ public class PartyInventory : Component
                 _ => throw new System.ComponentModel.InvalidEnumArgumentException(nameof(e.ChestType), (int)e.ChestType, typeof(SimpleChestItemType))
             };
 
-            var recipient = ChangePartyItemAmount(itemId, NumericOperation.AddAmount, e.Amount);
+            // What nobody has room for stays on the map, if the chain asks whether somebody took it. Nine chains don't, there it would be gone
+            bool isLost = Context is EventContext { Node: { } node } && node.Next?.Event is not QueryPreviousActionResultEvent;
+            var recipient = ChangePartyItemAmount(itemId, NumericOperation.AddAmount, e.Amount, isLost);
             if (recipient.HasValue)
                 MapItemTransition(itemId, recipient.Value);
+            return TryResolve<IGiftManager>()?.Tell() ?? AlbionTask.CompletedTask;
         });
     }
 
@@ -109,20 +116,20 @@ public class PartyInventory : Component
         return party.WalkOrder.Sum(x => im.GetItemCount(new InventoryId(x.Id), itemId));
     }
 
-    PartyMemberId? ChangePartyItemAmount(ItemId itemId, NumericOperation operation, ushort amount)
+    PartyMemberId? ChangePartyItemAmount(ItemId itemId, NumericOperation operation, ushort amount, bool canMakeRoom = false)
     {
         int currentTotal = GetTotalItemCount(itemId);
         int newTotal = operation.Apply(currentTotal, amount);
         var delta = newTotal - currentTotal;
 
         if (delta > 0)
-            return GiveToParty(itemId, (ushort)delta);
+            return GiveToParty(itemId, (ushort)delta, canMakeRoom);
         if (delta < 0)
             return TakeFromParty(itemId, (ushort)-delta);
         return null;
     }
 
-    PartyMemberId? GiveToParty(ItemId itemId, ushort amount)
+    PartyMemberId? GiveToParty(ItemId itemId, ushort amount, bool canMakeRoom)
     {
         PartyMemberId? recipient = null;
         var party = Resolve<IParty>();
@@ -150,6 +157,15 @@ public class PartyInventory : Component
             if (slot.Amount == 0)
                 break;
         }
+
+        // What lies on a map stays there if nobody has room for it. What the story gives would be lost
+        if (canMakeRoom && slot.Amount > 0 && TryResolve<IGiftManager>() is { } gifts)
+        {
+            recipient = party.WalkOrder[0].Id;
+            gifts.Give(new InventoryId(recipient.Value), slot);
+            Raise(new InventoryChangedEvent((InventoryId)recipient.Value));
+        }
+
         SetLastResult(slot.Amount == 0);
         return recipient;
     }

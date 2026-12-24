@@ -175,7 +175,8 @@ public class SheetApplier : Component
                 charges = TryResolve<IAssetManager>()?.LoadItem(itemEvent.ItemId)?.Charges ?? 0;
 
             var extra = (ushort)Math.Min(wanted - current, ushort.MaxValue);
-            var given = invManager.TryGiveItems(inventoryId, new ItemSlot(default) { Item = itemEvent.ItemId, Amount = extra, Charges = charges }, extra);
+            var gift = new ItemSlot(default) { Item = itemEvent.ItemId, Amount = extra, Charges = charges };
+            var given = TryResolve<IGiftManager>()?.Give(inventoryId, gift) ?? invManager.TryGiveItems(inventoryId, gift, extra);
             SetLastResult(given == extra);
         }
         else if (wanted < current)

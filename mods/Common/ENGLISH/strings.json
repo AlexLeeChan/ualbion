@@ -1,4 +1,7 @@
 {
   "0": "Language",
-  "1": "Take all"
+  "1": "Take all",
+  "2": "%s's backpack is full. To make room, %s goes to %s.",
+  "3": "%s's backpack is full. To make room, this had to stay behind: %s.",
+  "4": "%s has no room for this: %s."
 }

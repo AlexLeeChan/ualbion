@@ -199,7 +199,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return e.ChangeProperty == ChangeProperty.Experience ? CheckLevels() : AlbionTask.CompletedTask;
         });
         On<ChangeStatusEvent>(OnDataChange);
-        On<ChangeItemEvent>(OnDataChange);
+        OnAsync<ChangeItemEvent>(e =>
+        {
+            OnDataChange(e);
+            return Resolve<IGiftManager>().Tell();
+        });
         On<ChangeAttributeEvent>(OnDataChange);
         On<ChangeSkillEvent>(OnDataChange);
         On<ChangeLanguageEvent>(OnDataChange);
@@ -209,6 +213,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<SetContextEvent>(OnSetContext);
 
         AttachChild(new InventoryManager(GetWriteableInventory, GetItem));
+        AttachChild(new GiftManager(GetWriteableInventory, GetItem));
         _sheetApplier = AttachChild(new SheetApplier());
         _ticker = AttachChild(new StatusConditionTicker(() => GrowsTired));
         AttachChild(new LeaderSelector());
