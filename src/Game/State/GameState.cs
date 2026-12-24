@@ -165,6 +165,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         });
         OnAsync<PartyWaitEvent>(OnWait);
         OnAsync<RestEvent>(OnRest);
+        OnAsync<SleepAtInnEvent>(e => MakeCamp(0, e.Percent));
         On<HourElapsedEvent>(_ => ProcessHourElapsed());
         On<ResetFatigueEvent>(_ => { if (_game != null) _game.HoursSinceResting = 0; }); // Recuperation = magical full rest
         On<AddActiveSpellEvent>(e =>
@@ -861,45 +862,49 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             }
         }
 
-        // Some people have plans of their own for the night, e.g. Sira and Mellthas
-        await Resolve<IEventActionManager>().Perform(new EventAction(ActionType.PartySleeps)
-        {
-            Deed = () =>
-            {
-                MakeCamp(e, restMode);
-                return AlbionTask.FromResult(true);
-            }
-        });
+        await MakeCamp(e.Hours, null);
     }
 
-    void MakeCamp(RestEvent e, UAlbion.Formats.Assets.Maps.RestMode restMode)
+    // Some people have plans of their own for the night, e.g. Sira and Mellthas
+    AlbionTask MakeCamp(int hours, int? innPercent) =>
+        Resolve<IEventActionManager>().Perform(new EventAction(ActionType.PartySleeps)
+        {
+            Deed = async () =>
+            {
+                await SpendNight(hours, innPercent);
+                return true;
+            }
+        }).AsUntyped;
+
+    // The quality of the bed is only given at an inn. There nobody needs his rations.
+    async AlbionTask SpendNight(int hours, int? innPercent)
     {
         if (_game == null || _party == null)
             return;
 
         var tf = Resolve<ITextFormatter>();
-        bool explicitHours = e.Hours > 0;
+        int percent = innPercent ?? ServiceRules.CampRecoveryPercent;
+        var restMode = TryResolve<IMapManager>()?.Current?.MapData?.RestMode
+                       ?? UAlbion.Formats.Assets.Maps.RestMode.RestEightHours;
+
+        // Exhaustion cured FIRST (executor order) so the illness and the recovery below work with the
+        // restored values, like the original.
+        foreach (var member in _party.StatusBarOrder)
+            OnDataChange(new ChangeStatusEvent(member.Id, PlayerCondition.Exhausted, NumericOperation.SetToMinimum));
 
         // Duration (executor 0x68b05): dungeons — and daytime hours [4, 19) anywhere —
         // rest a flat 8 hours (msg 605); otherwise rest till dawn, landing on 07:00
-        // (msg 604). An explicit hour count (inn) is used as-is.
-        int hours = e.Hours;
+        // (msg 604). An explicit hour count (scripts) is used as-is.
         bool tillDawn = false;
-        if (!explicitHours)
+        if (hours <= 0)
         {
-            int hour = Time.Hour;
-            if (restMode == UAlbion.Formats.Assets.Maps.RestMode.RestEightHours || (hour >= 4 && hour < 19))
-            {
-                hours = 8;
-                Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_ThePartyRestsForEightHours)));
-            }
-            else
-            {
-                hours = hour < 4 ? 7 - hour : 31 - hour;
-                tillDawn = true; // lands ON 07:00 — the whole-hour advance alone keeps the minute offset
-                Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_ThePartyRestsTillDawn)));
-            }
+            bool isUnderground = restMode == UAlbion.Formats.Assets.Maps.RestMode.RestEightHours;
+            hours = ServiceRules.SleepingTime(Time.Hour, isUnderground, out tillDawn); // lands ON 07:00 — the whole-hour advance alone keeps the minute offset
+            await RaiseA(new ShowMessageEvent(tillDawn ? Base.SystemText.Rest_ThePartyRestsTillDawn : Base.SystemText.Rest_ThePartyRestsForEightHours));
         }
+
+        foreach (var member in _party.StatusBarOrder.ToList())
+            await SufferFromIllness(member.Id);
 
         // Recovery is applied BEFORE the clock advance (RE 5C: the executor heals first,
         // then fcn.000439b3 ticks the hours — poison etc drain from the healed totals).
@@ -912,25 +917,22 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             var sheet = GetSheet(member.Id.ToSheet());
             if (sheet == null) continue;
 
-            // Exhaustion cured FIRST (executor order) so the recovery below uses the
-            // restored Stamina/MagicTalent values, like the original.
-            OnDataChange(new ChangeStatusEvent(target, PlayerCondition.Exhausted, NumericOperation.SetToMinimum));
-
             // 2 rations per member; a member with no food doesn't recover.
-            if (sheet.Inventory?.Rations == null || sheet.Inventory.Rations.Amount < 2)
+            if (innPercent == null && (sheet.Inventory?.Rations == null || sheet.Inventory.Rations.Amount < 2))
             {
                 Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_XCannotRecuperateHeHasNoFoodLeft, sheet.GetName(ReadVar(V.User.Gameplay.Language)))));
                 continue;
             }
-            OnDataChange(new DataChangeEvent(target, ChangeProperty.Food, NumericOperation.SubtractAmount, 2));
+            if (innPercent == null)
+                OnDataChange(new DataChangeEvent(target, ChangeProperty.Food, NumericOperation.SubtractAmount, 2));
 
-            // RestoreSlot fcn.00068d2f (pct=50): LP += max(1, MaxLP*pct/100) + Stamina/15;
+            // RestoreSlot fcn.00068d2f (pct=50 outside): LP += max(1, MaxLP*pct/100) + Stamina/15;
             // the SP line only runs `if spellcaster` (spell-class byte != 0) — same gate as
             // level-up SP (docs/re/RE_COMBAT.md:1978). Clamping makes the gate invisible for MaxSP=0
             // members, but keep it byte-exact.
-            int lpGain = Math.Max(1, (sheet.Combat?.LifePoints?.Max ?? 0) / 2) + (sheet.Attributes?.Stamina?.Current ?? 0) / 15;
+            int lpGain = ServiceRules.Recovery(member.Effective.Combat.LifePoints.Max, percent, member.Effective.Attributes.Stamina.Current);
             int spGain = sheet.Magic?.SpellClasses != 0 && sheet.Magic?.SpellPoints != null
-                ? Math.Max(1, sheet.Magic.SpellPoints.Max / 2) + (sheet.Attributes?.MagicTalent?.Current ?? 0) / 15
+                ? ServiceRules.Recovery(member.Effective.Magic.SpellPoints.Max, percent, member.Effective.Attributes.MagicTalent.Current)
                 : 0;
 
             if (lpGain > 0)
@@ -957,6 +959,19 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
 
         Info($"The party rests for {hours} hours.");
+    }
+
+    // Every night an illness takes away a little of what makes up a person, for good
+    async AlbionTask SufferFromIllness(PartyMemberId id)
+    {
+        var conditions = GetSheet(id.ToSheet()).Combat.Conditions;
+        if ((conditions & PlayerConditions.Ill) == 0 || (conditions & PlayerConditions.Unconscious) != 0)
+            return;
+
+        var attribute = (PhysicalAttribute)Resolve<IRandom>().Generate(Enum.GetValues<PhysicalAttribute>().Length);
+        OnDataChange(new ChangeAttributeEvent(id, attribute, NumericOperation.SubtractAmount, 1));
+        OnSetContext(new SetContextEvent(ContextType.Subject, id));
+        await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_XIsSickAndHeFeelsHisBodyBeingPermanentlyDamaged));
     }
 
     /// <summary>

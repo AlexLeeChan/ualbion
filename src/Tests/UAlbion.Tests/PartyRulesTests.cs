@@ -131,6 +131,36 @@ public class PartyRulesTests
         }
     }
 
+    // ------------------------------------------------------------------ sleeping
+
+    [GameDataFact]
+    public void InnkeepersDontAskForRationsTest()
+    {
+        var game = NewGame("Sira");
+        foreach (var (command, life, food) in new[] { ("sleep_at_inn 90", 13, 0), ("rest 8", 9, 2) }) // 1 + 10 + 2, 1 + 6 + 2
+        {
+            game.Do("change PartyMember.Tom Health SetAmount 1");
+            game.Do("change PartyMember.Tom Food SetAmount 5");
+            game.Do(command);
+            Assert.Equal(Math.Min(12, life), Sheet(game, "Tom").Combat.LifePoints.Current);
+            Assert.Equal(5 - food, Sheet(game, "Tom").Inventory.Rations.Amount);
+            Assert.Equal(0, game.State.HoursSinceResting);
+        }
+    }
+
+    [GameDataFact]
+    public void IllnessWearsPeopleDownTest()
+    {
+        var game = NewGame("Sira");
+        game.Do("change_status PartyMember.Tom Ill SetToMaximum");
+        int Total(string name) => ((CharacterSheet)Sheet(game, name)).Attributes.Enumerate().Sum(x => x.Current);
+        int tom = Total("Tom"), sira = Total("Sira");
+        for (int i = 0; i < 10; i++)
+            game.Do("sleep_at_inn 100");
+        Assert.InRange(tom - Total("Tom"), 1, 10); // Some are 0 already
+        Assert.Equal(sira, Total("Sira"));
+    }
+
     // ------------------------------------------------------------------ leader and defeat
 
     [GameDataFact]
