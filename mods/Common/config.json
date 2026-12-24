@@ -6,7 +6,6 @@
   "Game.Inventory.GramsPerRation": 250,
 
   "Game.NpcMovement.TicksPerFrame": 12, // Number of game ticks it takes to advance to the next animation frame
-  "Game.NpcMovement.TicksPerTile": 24, // Number of game ticks it takes to move across a map tile
 
   "Game.PartyMovement.MaxTrailDistanceLarge": 18,
   "Game.PartyMovement.MaxTrailDistanceSmall": 12,
@@ -19,7 +18,9 @@
   "Game.Time.FastTicksPerMapTileFrame": 10,
   "Game.Time.FastTicksPerSecond": 60.0,
   "Game.Time.FastTicksPerSlowTick": 6, // Used for palette cycling & 'every-step' events
-  "Game.Time.GameSecondsPerSecond": 28.125,
+  "Game.Time.SpeedIndoors": 187.5, // Seconds of the game per second on 2D maps with large figures
+  "Game.Time.SpeedOutdoors": 93.75, // On 2D maps with small figures
+  "Game.Time.SpeedIn3D": 37.5,
   "Game.Time.IdleTicksPerSecond": 8,
 
   "Game.UI.ButtonDoubleClickIntervalSeconds": 0.35,

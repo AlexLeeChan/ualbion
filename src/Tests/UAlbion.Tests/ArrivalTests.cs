@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using UAlbion.Api.Eventing;
@@ -139,21 +139,27 @@ public class ArrivalTests
     {
         // On the same map, with and without its name, and on another one. (The tests can't build the 3D maps.)
         Go(Base.Map.TorontoBegin, 31, 76);
+        BeginStep();
         Do("teleport Map.TorontoBegin 212 8 Unchanged 255 0");
-        _game.Run(1);
+        _game.Run(0.2f);
         Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
 
         Go(Base.Map.TorontoBegin, 31, 76);
+        BeginStep();
         Do("teleport None 212 8 Unchanged 255 0");
-        _game.Run(1);
+        _game.Run(0.2f);
         Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
         Assert.Equal(((MapId)Base.Map.TorontoBegin, (212, 8)), (Map, Position));
 
         Go(Base.Map.Umajo, 100, 60);
+        BeginStep();
         Do("teleport Map.TorontoBegin 212 8 Unchanged 255 0");
-        _game.Run(1);
+        _game.Run(0.2f);
         Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
     }
+
+    // With every step of 75 seconds it happens again. That is not what the test is about
+    void BeginStep() => _game.Do(new SetTimeEvent { Time = _game.State.Time.Date.AddDays(1).AddHours(8) });
 
     [GameDataFact]
     public void ALotOfTheStoryBeginsWithAnArrivalTest()

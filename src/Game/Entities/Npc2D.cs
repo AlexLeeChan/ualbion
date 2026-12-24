@@ -122,7 +122,7 @@ public class Npc2D : Component
 
         if (Movement2D.Update(_state,
                 _moveSettings,
-                Resolve<ICollisionManager>(),
+                _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2 && !_scriptedMovePending ? null : Resolve<ICollisionManager>(), // Nothing stops those who have a plan
                 (_targetX - _state.X, _targetY - _state.Y),
                 _getDesiredDirectionDelegate,
                 _onTileEnteredDelegate))
@@ -173,7 +173,7 @@ public class Npc2D : Component
         _moveSettings ??= new MovementSettings(_isLarge ? LargeSpriteAnimations.Frames : SmallSpriteAnimations.Frames)
         {
             TicksPerFrame = ReadVar(V.Game.NpcMovement.TicksPerFrame),
-            TicksPerTile = ReadVar(V.Game.NpcMovement.TicksPerTile)
+            TicksPerTile = (int)MathF.Round(ReadVar(V.Game.Time.FastTicksPerSecond) * GameTime.SecondsPerStep / ReadVar(GameTime.Speed(_isLarge ? MapType.TwoD : MapType.TwoDOutdoors))) // One square per step, whatever they are doing
         };
 
         SyncSprite();
@@ -263,7 +263,7 @@ public class Npc2D : Component
     void MovementFollowWaypoints()
     {
         var game = Resolve<IGameState>();
-        var waypointIndex = game.MTicksToday;
+        var waypointIndex = game.MTicksToday + 1; // During a step everybody goes from this entry to the next one (Do_path_NPC_2D)
         if (waypointIndex >= _mapData.Waypoints.Length)
             waypointIndex = 0;
 

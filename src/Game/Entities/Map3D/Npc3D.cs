@@ -28,9 +28,8 @@ namespace UAlbion.Game.Entities.Map3D;
 /// </summary>
 public class Npc3D : GameComponent
 {
-    const float SpeedInCm = 360; // Per second, on every map
-    const float TicksPerSecond = 60;
-    const float SecondsPerPicture = 1 / 20.0f; // Some durations of the original are counted in pictures
+    const float SpeedInCm = 6 * GameTime.TicksPerSecondIn3D; // Per second, on every map
+    const float SecondsPerPicture = 1.0f / GameTime.PicturesPerSecond; // Some durations of the original are counted in pictures
     const int StrollLength = 200;
     const int DetourLength = 75;
     const float ReactionRadius = 1.5f; // From here a monster attacks
@@ -66,7 +65,7 @@ public class Npc3D : GameComponent
         _position = LoadPosition();
         _oldTile = Tile;
 
-        On<FastClockEvent>(e => Update(e.Frames / TicksPerSecond));
+        On<FastClockEvent>(e => Update(e.Frames / 60.0f));
         On<TalkTo3DEvent>(e =>
         {
             if (e.NpcNum != _number || SelectionHandler3D.BuildNpcInteraction(_state, Assets) is not { } talk)
@@ -78,7 +77,7 @@ public class Npc3D : GameComponent
     }
 
     // The daily plans have an entry for every 75 seconds
-    float SecondsPerStep => 75 / Math.Max(ReadVar(V.Game.Time.GameSecondsPerSecond), 0.01f);
+    float SecondsPerStep => GameTime.SecondsPerStep / ReadVar(GameTime.Speed(MapType.ThreeD));
     internal NpcState State => _state;
     public byte Number => _number;
     internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId && _state.EventSet != null;
@@ -97,11 +96,8 @@ public class Npc3D : GameComponent
 
     bool HasPath => _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2;
 
-    protected override void Subscribed() // Also after a fight. Then all others wait a little as well
+    protected override void Subscribed()
     {
-        if (TryResolve<Combat.ICombatManager>()?.IsFighting == true)
-            _peace = 4 * SecondsPerStep;
-
         MoveParts();
         ShowOrHide();
     }
@@ -290,17 +286,18 @@ public class Npc3D : GameComponent
         public bool IsBlockedAt(float posX, float posZ, int collisionClass) => IsTileBlocked((int)posX, (int)posZ, collisionClass) || HitsObjectAt(posX, posZ, collisionClass);
         public void Register(IMovementCollider collider) => throw new NotSupportedException();
         public void Unregister(IMovementCollider collider) => throw new NotSupportedException();
-        public bool HitsObjectAt(float posX, float posZ, int collisionClass)
+        public bool HitsObjectAt(float posX, float posZ, int collisionClass) => IsInTheWay(float.NaN, float.NaN, posX, posZ, collisionClass);
+        public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass)
         {
             if (bodies == null)
-                return others.HitsObjectAt(posX, posZ, collisionClass);
+                return others.IsInTheWay(fromX, fromZ, toX, toZ, collisionClass);
 
             // The party has no body of its own. It keeps the same distance from others as they do from the party
-            if (party is { } p && bodies.Hits(self.Group, p, posX, posZ, collisionClass))
+            if (party is { } p && bodies.Hits(self.Group, p, new Vector2(fromX, fromZ), new Vector2(toX, toZ), collisionClass))
                 return true;
 
             bodies.Mover = self;
-            try { return others.HitsObjectAt(posX, posZ, collisionClass); }
+            try { return others.IsInTheWay(fromX, fromZ, toX, toZ, collisionClass); }
             finally { bodies.Mover = null; }
         }
     }
@@ -359,9 +356,11 @@ public class Npc3D : GameComponent
         var group = new MonsterGroupId(AssetType.MonsterGroup, _state.Id.Id);
         bool isBeaten = await MonsterEncounter.Begin(Exchange, this, group, _state.Id);
         _isFighting = false;
-        _peace = 4 * SecondsPerStep;
         if (isBeaten)
             Raise(new NpcOffEvent(_number));
+        else // Whoever has fled has a head start before all of them
+            foreach (var other in Resolve<INpcBodies>().All)
+                other._peace = 4 * SecondsPerStep;
     }
 
     /// <summary>What happens when this person and the party meet on a field</summary>

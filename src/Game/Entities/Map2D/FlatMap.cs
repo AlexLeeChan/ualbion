@@ -46,7 +46,7 @@ public class FlatMap : GameComponent, IMap
         On<NpcEnteredTileEvent>(OnNpcEnteredTile);
         On<ChangeIconEvent>(ChangeIcon);
         OnAsync<MapInitEvent>(e => e.IsSavedGame ? AlbionTask.CompletedTask : FireEventChains(TriggerType.MapInit, true));
-        OnAsync<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
+        OnAsync<StepElapsedEvent>(_ => OnStep());
         OnAsync<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, true));
         OnAsync<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, true));
         On<PartyChangedEvent>(_ => RebuildPartyMembers());
@@ -177,6 +177,18 @@ public class FlatMap : GameComponent, IMap
     }
 
     // ReSharper disable once UnusedParameter.Local
+    // With every step of 75 seconds everything happens again that happens to somebody who enters the square of the party (Next_step).
+    // The data counts on it: what is meant to happen once is switched off by the chain itself.
+    async AlbionTask OnStep()
+    {
+        if (_logicalMap == null || Resolve<IEventManager>().Contexts.Count > 0)
+            return;
+
+        await FireEventChains(TriggerType.EveryStep, false);
+        if (IsSubscribed && _partyMovement != null && Resolve<IEventManager>().Contexts.Count == 0) // Otherwise the party has left
+            await TriggerSquare(PartyPosition.X, PartyPosition.Y);
+    }
+
     async AlbionTask FireEventChains(TriggerType type, bool log)
     {
         var zones = ZoneListPool.Shared.Borrow();
@@ -227,9 +239,11 @@ public class FlatMap : GameComponent, IMap
         Raise(new TriggerChainEvent(_logicalMap.EventSet, zone.EventIndex, source));
     }
 
-    AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e)
+    AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e) => TriggerSquare(e.X, e.Y);
+
+    AlbionTask TriggerSquare(int x, int y)
     {
-        var zone = _logicalMap.GetOffsetZone(e.X, e.Y);
+        var zone = _logicalMap.GetOffsetZone(x, y);
         if (zone?.Node == null)
             return AlbionTask.CompletedTask;
 

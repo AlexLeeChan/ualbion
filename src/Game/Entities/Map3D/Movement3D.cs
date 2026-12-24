@@ -22,11 +22,11 @@ namespace UAlbion.Game.Entities.Map3D;
 public class Movement3D : Component
 {
     // In the original a clock tick of 1/60 s moves the party by so many 4096ths of a field, whatever the size of the field
-    const float TicksPerSecond = 60;
-    const float ForwardSpeed = 166 * TicksPerSecond / 4096; // About 2.4 fields per second
+    const float TicksPerSecond = GameTime.TicksPerSecondIn3D;
+    const float ForwardSpeed = 166 * TicksPerSecond / 4096; // 3.2 fields per second
     const float BackwardSpeed = 100 * TicksPerSecond / 4096;
     const float SidewaysSpeed = 67 * TicksPerSecond / 4096;
-    const float TurnSpeed = 40 * TicksPerSecond / 16384 * MathF.Tau; // 53 degrees per second
+    const float TurnSpeed = 40 * TicksPerSecond / 16384 * MathF.Tau; // 70 degrees per second
     const float QuickTurnSpeed = 225 * MathF.PI / 180; // 11.25 degrees per picture, about 20 pictures per second
 
     const float LongestFrame = 0.25f;

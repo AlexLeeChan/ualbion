@@ -2,6 +2,7 @@
 using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Core.Events;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
@@ -10,6 +11,7 @@ namespace UAlbion.Game;
 
 public class GameClock : ServiceComponent<IClock>, IClock
 {
+    const long TicksPerStep = GameTime.SecondsPerStep * System.TimeSpan.TicksPerSecond;
     readonly List<(AlbionTaskCore Task, float ExpiryTimeSeconds)> _activeTimers = [];
     readonly SetTimeEvent _setTimeEvent = new();
     readonly CycleCacheEvent _cycleCacheEvent = new();
@@ -102,7 +104,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
             if (state != null)
             {
                 var lastGameTime = state.Time;
-                var newGameTime = lastGameTime.AddSeconds(e.DeltaSeconds * ReadVar(V.Game.Time.GameSecondsPerSecond));
+                var newGameTime = lastGameTime.AddSeconds(e.DeltaSeconds * ReadVar(GameTime.Speed(TryResolve<IMapManager>()?.Current?.MapType ?? MapType.TwoD)));
                 _setTimeEvent.Time = newGameTime;
                 ((IComponent) state).Receive(_setTimeEvent, this);
 
@@ -115,6 +117,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
                 const int MaxCatchup = 48;
                 int minuteBoundaries = (int)((long)(newGameTime - System.DateTime.MinValue).TotalMinutes - (long)(lastGameTime - System.DateTime.MinValue).TotalMinutes);
                 int hourBoundaries = (int)((long)(newGameTime - System.DateTime.MinValue).TotalHours - (long)(lastGameTime - System.DateTime.MinValue).TotalHours);
+                int stepBoundaries = (int)((newGameTime - System.DateTime.MinValue).Ticks / TicksPerStep - (lastGameTime - System.DateTime.MinValue).Ticks / TicksPerStep);
                 int dayBoundaries = (newGameTime.Date - lastGameTime.Date).Days;
 
                 for (int i = 0; i < minuteBoundaries && i < MaxCatchup * 60; i++)
@@ -128,6 +131,9 @@ public class GameClock : ServiceComponent<IClock>, IClock
                     GameTrace.Log.HourElapsed(time);
                     Raise(HourElapsedEvent.Instance);
                 }
+
+                for (int i = 0; i < stepBoundaries && i < MaxCatchup; i++)
+                    Raise(StepElapsedEvent.Instance);
 
                 for (int i = 0; i < dayBoundaries && i < MaxCatchup; i++)
                 {

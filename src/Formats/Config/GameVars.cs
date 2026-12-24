@@ -33,7 +33,6 @@ public class GameVars
     public class NpcMovementVars
     {
         public IntVar TicksPerFrame { get; } = new(Library, "Game.NpcMovement.TicksPerFrame", 12); // Number of game ticks it takes to advance to the next animation frame
-        public IntVar TicksPerTile  { get; } = new(Library, "Game.NpcMovement.TicksPerTile", 24); // Number of game ticks it takes to move across a map tile
     }
 
     public PartyMovementVars PartyMovement { get; } = new();
@@ -54,7 +53,9 @@ public class GameVars
         public IntVar FastTicksPerMapTileFrame    { get; } = new(Library, "Game.Time.FastTicksPerMapTileFrame", 10);
         public FloatVar FastTicksPerSecond        { get; } = new(Library, "Game.Time.FastTicksPerSecond", 60.0f);
         public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used for palette cycling & 'every-step' events
-        public FloatVar GameSecondsPerSecond      { get; } = new(Library, "Game.Time.GameSecondsPerSecond", 28.125f); // A step of 75 seconds takes 160 ticks of 1/60 s, a day 51 minutes
+        public FloatVar SpeedIndoors              { get; } = new(Library, "Game.Time.SpeedIndoors", 187.5f); // Seconds of the game per second on 2D maps with large figures. See GameTime
+        public FloatVar SpeedOutdoors             { get; } = new(Library, "Game.Time.SpeedOutdoors", 93.75f); // On 2D maps with small figures
+        public FloatVar SpeedIn3D                 { get; } = new(Library, "Game.Time.SpeedIn3D", 37.5f);
         public FloatVar IdleTicksPerSecond        { get; } = new(Library, "Game.Time.IdleTicksPerSecond", 8.0f);
     }
 
