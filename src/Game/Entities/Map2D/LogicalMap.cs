@@ -90,8 +90,16 @@ public abstract class LogicalMap : Component
 
     public void GetZonesOfType(List<MapEventZone> result, TriggerTypes triggerType) => _mapData.GetZonesOfType(result, triggerType);
 
+    /// <summary>Row and column 0 only exist so that the coordinates can start at 1</summary>
+    protected bool IsInside(int x, int y) => x >= 1 && y >= 1 && x < Width && y < Height;
+
+    // What lies outside of the map is left out, e.g. the ground behind a door at the edge (Do_change_icon). Of a block every square counts
+    // for itself, and the changes of people have their number instead of a place.
     void ApplyChange(byte x, byte y, IconChangeType changeType, ChangeIconLayers layers, ushort value)
     {
+        if (!IsInside(x, y) && changeType is not (IconChangeType.BlockHard or IconChangeType.BlockSoft or IconChangeType.NpcMovement or IconChangeType.NpcSprite))
+            return;
+
         switch (changeType)
         {
             case IconChangeType.Underlay: ChangeUnderlay(x, y, value); break;

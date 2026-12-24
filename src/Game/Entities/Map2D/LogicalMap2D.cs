@@ -111,14 +111,11 @@ public class LogicalMap2D : LogicalMap
         {
             for (int i = 0; i < block.Width; i++)
             {
+                if (!IsInside(x + i, y + j)) // Otherwise it would go on at the other side of the map
+                    continue;
+
                 var targetIndex = Index(x + i, y + j);
                 var targetBlockIndex = j * block.Width + i;
-
-                if(targetIndex < 0 || targetIndex >= _mapData.Tiles.Length) // MOV2D-02: == Length is OOB
-                {
-                    Error($"Tried to set out-of-range index {targetIndex}, @ ({x},{y}) + ({i},{j}) for block {blockId}");
-                    return;
-                }
 
                 ushort newUnderlay = block.Tiles[targetBlockIndex].Underlay;
                 if ((layers & ChangeIconLayers.Underlay) != 0 && (overwrite || newUnderlay > 1))
