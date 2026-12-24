@@ -255,6 +255,87 @@ public class ServiceTests
     }
 
     [GameDataFact]
+    public void CursesLowerTheMaximumTest()
+    {
+        var player = new ServicePlayer();
+        player.SetGold(("Tom", 100));
+        player.Wear("Tom", ItemSlotId.RightHand, Base.Item.DanusLight, ItemSlotFlags.Cursed); // - 10
+        Assert.Equal(2, player.Game.Party.Leader.Effective.Combat.LifePoints.Max); // Of 12
+        player.SetLife("Tom", 1);
+        Assert.True(player.Visit("Heal 255 255 255 0 2 0", 1, 1, Yes));
+        Assert.Equal([1], player.Offers);
+        Assert.Equal(2, player.Life("Tom"));
+
+        // At least one is left, or he could never be healed again
+        player.Wear("Tom", ItemSlotId.Neck, Base.Item.DanusLight, ItemSlotFlags.Cursed);
+        Assert.Equal(1, player.Game.Party.Leader.Effective.Combat.LifePoints.Max);
+        player.SetLife("Tom", 12);
+        Assert.Equal(1, player.Life("Tom"));
+        Assert.Equal(PlayerConditions.None, player["Tom"].Combat.Conditions);
+    }
+
+    /// <summary>All things of the original: a curse turns every bonus round. What a weapon or an armour hinders is the same.</summary>
+    [GameDataFact]
+    public void CursesTurnEveryBonusRoundTest()
+    {
+        var player = new ServicePlayer("Sira");
+        var sheet = player.Sheet("Sira");
+        foreach (var slot in sheet.Inventory.EnumerateBodyParts())
+            slot.Clear();
+
+        var (attributes, skills) = (sheet.Attributes, sheet.Skills);
+        foreach (var x in new[]
+        {
+            attributes.Strength, attributes.Intelligence, attributes.Dexterity, attributes.Speed,
+            attributes.Stamina, attributes.Luck, attributes.MagicResistance, attributes.MagicTalent,
+            skills.CloseCombat, skills.RangedCombat, skills.CriticalChance, skills.LockPicking,
+        })
+        {
+            x.Current = 300;
+        }
+
+        sheet.Combat.LifePoints.Max = 300;
+        sheet.Magic.SpellPoints.Max = 300;
+
+        int[] Values(ItemId item, ItemSlotFlags flags)
+        {
+            player.Wear("Sira", ItemSlotId.RightHand, item, flags);
+            var x = player.Game.Party.StatusBarOrder[1].Effective;
+            return
+            [
+                x.Combat.LifePoints.Max, x.Magic.SpellPoints.Max,
+                x.Attributes.Strength.Current, x.Attributes.Intelligence.Current, x.Attributes.Dexterity.Current, x.Attributes.Speed.Current,
+                x.Attributes.Stamina.Current, x.Attributes.Luck.Current, x.Attributes.MagicResistance.Current, x.Attributes.MagicTalent.Current,
+                x.Skills.CloseCombat.Current, x.Skills.RangedCombat.Current, x.Skills.CriticalChance.Current, x.Skills.LockPicking.Current
+            ];
+        }
+
+        int life = 0, spellPoints = 0, others = 0;
+        foreach (var id in Enum.GetValues<Base.Item>())
+        {
+            var item = player.Data(id);
+            if (item == null || item.LpMaxBonus + item.SpMaxBonus + item.AttributeBonus + item.SkillBonus == 0)
+                continue;
+
+            var normal = Values(id, 0);
+            var cursed = Values(id, ItemSlotFlags.Cursed);
+            var difference = normal.Zip(cursed, (x, y) => x - y).ToArray();
+            Assert.Equal(2 * item.LpMaxBonus, difference[0]);
+            Assert.Equal(2 * item.SpMaxBonus, difference[1]);
+            Assert.Equal(300 + item.LpMaxBonus, normal[0]);
+            Assert.Equal(2 * item.AttributeBonus, difference[2 + (int)item.AttributeType]);
+            Assert.Equal(2 * item.SkillBonus, difference[10 + (int)item.SkillType]);
+            Assert.Equal(2 * (item.LpMaxBonus + item.SpMaxBonus + item.AttributeBonus + item.SkillBonus), difference.Sum());
+
+            life += item.LpMaxBonus;
+            spellPoints += item.SpMaxBonus;
+            others += item.AttributeBonus + item.SkillBonus;
+        }
+
+        Assert.True(life > 0 && spellPoints > 0 && others > 0);
+    }
+
+    [GameDataFact]
     public void HealerWakesTheUnconsciousTest()
     {
         var player = new ServicePlayer("Drirr");
@@ -561,6 +642,7 @@ public class ServiceTests
             var place = (PlaceActionEvent)e;
             var player = new ServicePlayer("Drirr", "Sira", "Mellthas", "Khunag", "Harriet");
             player.SetGold(("Tom", 30000));
+            player.Sheet("Tom").Combat.LifePoints.Max = 100; // Or the curse and the poison kill him in the first night
             foreach (var name in player.Game.Members.ToArray())
                 player.SetLife(name, 1);
             player.Game.Do("change PartyMember.Tom TrainingPoints SetAmount 99");

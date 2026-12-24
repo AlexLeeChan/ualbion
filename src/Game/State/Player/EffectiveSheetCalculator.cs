@@ -76,6 +76,15 @@ public static class EffectiveSheetCalculator
         sheet.MaxWeight = sheet.Attributes.Strength.Current * V.Game.Inventory.CarryWeightPerStrength.Read(config);
     }
 
+    /// <summary>What a thing on the body does to a maximum, an attribute or a skill: a curse turns it round</summary>
+    public static int GetBonus(IReadOnlyItemSlot slot, int bonus)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        return (slot.Flags & ItemSlotFlags.Cursed) != 0 ? -bonus : bonus;
+    }
+
+    static ushort Add(ushort value, int bonus, int min = 0) => (ushort)Math.Clamp(value + bonus, min, short.MaxValue);
+
     static void ApplyWieldedItems(EffectiveCharacterSheet sheet, Func<ItemId, ItemData> getItem)
     {
         // In the files there is another number behind the damage and the protection, e.g. 12 and 25 for Tom.
@@ -84,6 +93,7 @@ public static class EffectiveSheetCalculator
         int protection = sheet.Combat.BaseDefense;
         var attributes = new int[Enum.GetValues<PhysicalAttribute>().Length];
         var skills = new int[Enum.GetValues<Skill>().Length];
+        int life = 0, spellPoints = 0;
 
         foreach (var itemSlot in sheet.Inventory.EnumerateBodyParts())
         {
@@ -93,16 +103,18 @@ public static class EffectiveSheetCalculator
             var item = getItem(itemSlot.Item);
             damage += item.Damage;
             protection += item.Protection;
-            sheet.Combat.LifePoints.Max += item.LpMaxBonus;
-            sheet.Magic.SpellPoints.Max += item.SpMaxBonus;
+            life += GetBonus(itemSlot, item.LpMaxBonus);
+            spellPoints += GetBonus(itemSlot, item.SpMaxBonus);
 
-            // A curse turns the bonuses round
-            int sign = (itemSlot.Flags & ItemSlotFlags.Cursed) != 0 ? -1 : 1;
-            Count(attributes, (int)item.AttributeType, sign * item.AttributeBonus);
-            Count(skills, (int)item.SkillType, sign * item.SkillBonus);
+            Count(attributes, (int)item.AttributeType, GetBonus(itemSlot, item.AttributeBonus));
+            Count(skills, (int)item.SkillType, GetBonus(itemSlot, item.SkillBonus));
             Count(skills, (int)item.SkillTax1Type, -item.SkillTax1);
             Count(skills, (int)item.SkillTax2Type, -item.SkillTax2);
         }
+
+        // As in the original at least 1 is left
+        if (life != 0) sheet.Combat.LifePoints.Max = Add(sheet.Combat.LifePoints.Max, life, 1);
+        if (spellPoints != 0) sheet.Magic.SpellPoints.Max = Add(sheet.Magic.SpellPoints.Max, spellPoints, 1);
 
         Add(sheet.Attributes.Strength, attributes[(int)PhysicalAttribute.Strength]);
         Add(sheet.Attributes.Intelligence, attributes[(int)PhysicalAttribute.Intelligence]);
@@ -133,6 +145,6 @@ public static class EffectiveSheetCalculator
     static void Add(CharacterAttribute attribute, int bonus)
     {
         if (attribute != null)
-            attribute.Current = (ushort)Math.Clamp(attribute.Current + bonus, 0, short.MaxValue);
+            attribute.Current = Add(attribute.Current, bonus);
     }
 }

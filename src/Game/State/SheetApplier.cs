@@ -9,6 +9,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.State;
 using UAlbion.Game.Events;
+using UAlbion.Game.State.Player;
 using UAlbion.Game.Events.Inventory;
 
 namespace UAlbion.Game.State;
@@ -63,12 +64,12 @@ public class SheetApplier : Component
         switch (generic.ChangeProperty)
         {
             case ChangeProperty.Health:
-                sheet.Combat.LifePoints.Apply(generic.Operation, amount, GetBonus(sheet, x => x.LpMaxBonus));
+                sheet.Combat.LifePoints.Apply(generic.Operation, amount, GetBonus(sheet, sheet.Combat.LifePoints, x => x.LpMaxBonus));
                 LifeChecks(sheet);
                 break;
 
             case ChangeProperty.Mana:
-                sheet.Magic.SpellPoints.Apply(generic.Operation, amount, GetBonus(sheet, x => x.SpMaxBonus));
+                sheet.Magic.SpellPoints.Apply(generic.Operation, amount, GetBonus(sheet, sheet.Magic.SpellPoints, x => x.SpMaxBonus));
                 break;
 
             case ChangeProperty.MaxHealth:
@@ -335,17 +336,19 @@ public class SheetApplier : Component
         Raise(new SkillChangedEvent(sheet.Id, skillEvent.Skill));
     }
 
-    // What the things on somebody's body add to his maximum
-    int GetBonus(CharacterSheet sheet, Func<ItemData, int> getBonus)
+    // What the things on somebody's body add to his maximum, of which at least 1 is left
+    int GetBonus(CharacterSheet sheet, CharacterAttribute attribute, Func<ItemData, int> getBonus)
     {
         var assets = TryResolve<IAssetManager>();
         if (assets == null || sheet.Inventory == null)
             return 0;
 
-        return sheet.Inventory
+        int bonus = sheet.Inventory
             .EnumerateBodyParts()
             .Where(x => x.Item.Type == AssetType.Item)
-            .Sum(x => assets.LoadItem(x.Item) is { } item ? getBonus(item) : 0);
+            .Sum(x => assets.LoadItem(x.Item) is { } item ? EffectiveSheetCalculator.GetBonus(x, getBonus(item)) : 0);
+
+        return bonus < 0 ? Math.Max(bonus, 1 - attribute.Max) : bonus;
     }
 
     void LifeChecks(CharacterSheet sheet)
@@ -354,7 +357,7 @@ public class SheetApplier : Component
         // Clamp Current down when Max has been reduced (level-down, curse, etc).
         // The previous condition was inverted (Max > Current → set Current = Max)
         // which silently undid every Health-loss event by restoring full HP.
-        int max = lp.Max + GetBonus(sheet, x => x.LpMaxBonus);
+        int max = lp.Max + GetBonus(sheet, lp, x => x.LpMaxBonus);
         if (lp.Current > max)
             lp.Current = (ushort)max;
 
