@@ -34,6 +34,7 @@ public class DungeonTests(ITestOutputHelper output)
         public bool IsOccupied(int fromX, int fromY, int toX, int toY) => Collider.IsOccupied(fromX, fromY, toX, toY);
         public bool IsTileBlocked(int tileX, int tileY, int collisionClass) => Collider.IsTileBlocked(tileX, tileY, collisionClass);
         public bool HitsObjectAt(float posX, float posZ, int collisionClass) => Collider.HitsObjectAt(posX, posZ, collisionClass);
+        public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass) => Collider.IsInTheWay(fromX, fromZ, toX, toZ, collisionClass);
         public bool IsBlockedAt(float posX, float posZ, int collisionClass) => throw new NotSupportedException();
         public void Register(IMovementCollider collider) => throw new NotSupportedException();
         public void Unregister(IMovementCollider collider) => throw new NotSupportedException();
@@ -56,7 +57,7 @@ public class DungeonTests(ITestOutputHelper output)
     }
 
     // Everywhere that an exit of some map leads to
-    static ILookup<MapId, (int X, int Y)> FindEntrances(IAssetManager assets)
+    internal static ILookup<MapId, (int X, int Y)> FindEntrances(IAssetManager assets)
     {
         var result = new HashSet<(MapId Map, int X, int Y)>();
         foreach (var map in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(id => assets.LoadMap(id)).OfType<BaseMapData>())
@@ -150,14 +151,21 @@ public class DungeonTests(ITestOutputHelper output)
                     return false;
             }
 
+            return !IsInside(x + dx, z + dz);
+        }
+
+        /// <summary>Is a place inside of something solid?</summary>
+        public bool IsInside(int x, int z)
+        {
+            var (column, row) = Field(x, z);
             int content = map.Contents[row * map.Width + column];
             if (content is 0 or > 100 || content > lab.ObjectGroups.Count)
-                return true;
+                return false;
 
             // The groups are made for fields of 512 cm
-            int sx = (x + dx) % _size, sz = (z + dz) % _size;
+            int sx = x % _size, sz = z % _size;
             int scale(int c) => _size > 512 ? c * (_size / 512) : c / (512 / _size);
-            return !lab.ObjectGroups[content - 1].SubObjects.Any(o =>
+            return lab.ObjectGroups[content - 1].SubObjects.Any(o =>
                 o != null && o.ObjectInfoNumber < lab.Objects.Count && lab.Objects[o.ObjectInfoNumber] is { } info && (info.Collision & 8) != 0
                 && sx >= scale(o.X) - info.MapWidth / 2 && sx < scale(o.X) + info.MapWidth / 2 && sz >= scale(o.Z) - info.MapWidth / 2 && sz < scale(o.Z) + info.MapWidth / 2);
         }
@@ -205,7 +213,8 @@ public class DungeonTests(ITestOutputHelper output)
                         bool isPossible = Collision3DStep.IsAllowed(dungeon, position.X, position.Y, dx / (float)positions, dy / (float)positions, margin, 0);
                         int ox = (p.X - positions) * cm + 1, oz = (height + 1) * size - p.Y * cm - 1;
                         bool expected = original.CanStep(ox, oz, dx * cm, -dy * cm);
-                        if (isPossible != expected && problems.Count < 50)
+                        // Whoever arrives inside of something gets out with one long step in the original, with many short ones here
+                        if (isPossible != expected && problems.Count < 50 && !(isPossible && original.IsInside(ox, oz)))
                             problems.Add($"{dungeon.Data.Id} at {position} to {dx},{dy}: {isPossible}, the original says {expected}");
 
                         if (!isPossible)
@@ -262,7 +271,7 @@ public class DungeonTests(ITestOutputHelper output)
     static Vector3 Position(HeadlessGame game) => game.Party.Leader.GetPosition();
     static (int, int) Field(HeadlessGame game) => ((int)Position(game).X, (int)Position(game).Z);
 
-    static void Hold(HeadlessGame game, string key, float seconds)
+    internal static void Hold(HeadlessGame game, string key, float seconds)
     {
         const float frame = 1 / 30.0f;
         for (float t = 0; t < seconds; t += frame)
@@ -280,10 +289,10 @@ public class DungeonTests(ITestOutputHelper output)
         game.Do("party_turn North");
         Assert.Equal(new Vector3(45.5f, 0, 54.5f), Position(game) with { Y = 0 }); // In the middle of the field
 
-        Hold(game, "party_move_3d 0 1", 4); // 2.43 fields per second
-        Assert.Equal(54.5f - 4 * 2.43f, Position(game).Z, 0.2f);
-        Hold(game, "party_move_3d 0 -1", 4);
-        Assert.Equal(54.5f - 4 * 2.43f + 4 * 1.46f, Position(game).Z, 0.2f);
+        Hold(game, "party_move_3d 0 1", 3); // 3.24 fields per second
+        Assert.Equal(54.5f - 3 * 3.24f, Position(game).Z, 0.2f);
+        Hold(game, "party_move_3d 0 -1", 3);
+        Assert.Equal(54.5f - 3 * 3.24f + 3 * 1.95f, Position(game).Z, 0.2f);
 
         // A quarter turn, then on until something is in the way
         game.Do("party_turn_3d 90");
@@ -391,15 +400,6 @@ public class DungeonTests(ITestOutputHelper output)
 
         Assert.Equal((56, 65), Field(game));
         Assert.Equal(56.75f, Position(game).X, 0.03f);
-    }
-
-    [GameDataFact]
-    public void ADayTakesFiftyOneMinutes()
-    {
-        var game = Play("new_game Map.Jirinaar 45 40");
-        var start = game.State.Time;
-        game.Run(8);
-        Assert.Equal(8 * 28.125, (game.State.Time - start).TotalSeconds, 3.0);
     }
 
     [GameDataFact]

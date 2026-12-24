@@ -215,7 +215,7 @@ class TestObserver : Component
         On<DescriptionTextEvent>(e =>
         {
             if (e.Source != null)
-                Texts.Add(e.Source.ToString());
+                Texts.Add(string.Concat(e.Source.GetBlocks().Select(x => x.Text))); // ToString knows the text in debug builds only
         });
         On<GameOverEvent>(_ => IsGameOver = true);
         On<LogEvent>(e =>
