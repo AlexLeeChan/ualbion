@@ -185,14 +185,17 @@ public class MapFlagTests(ITestOutputHelper output)
         }
 
         var random = new Random(6);
-        int copied = 0;
+        int copied = 0, absentCopies = 0;
         for (int n = 0; n < 200; n++)
         {
             double share = 0.1 + 0.8 * random.NextDouble();
             var absent = people.Where(_ => random.NextDouble() < share).Append((300, 12)).Append((300, 23)).Distinct().Order().ToList();
             var off = chains.Where(x => x.Map != 165 && random.NextDouble() < share).Append((300, 2)).Distinct().ToList();
             var copies = off.Where(x => x.Item1 == 123).Select(x => (165, x.Item2)).ToList();
+            var copiedPeople = absent.Where(x => x.Item1 == 123).Select(x => (165, x.Item2)).ToList(); // Seen in DOSBox: people as well
+            absent = absent.Where(x => x.Item1 != 165).Concat(copiedPeople).Distinct().Order().ToList();
             copied += copies.Count;
+            absentCopies += copiedPeople.Count;
             off = off.Concat(copies).Distinct().Order().ToList();
             var game = Build(absent, off);
             repair.Apply(game);
@@ -200,7 +203,7 @@ public class MapFlagTests(ITestOutputHelper output)
             Assert.Equal(off, game.DisabledChains);
         }
 
-        Assert.True(copied > 200);
+        Assert.True(copied > 200 && absentCopies > 200, $"{copied} chains, {absentCopies} people");
     }
 
     /// <summary>

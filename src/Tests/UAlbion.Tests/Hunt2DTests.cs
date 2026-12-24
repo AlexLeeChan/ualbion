@@ -327,6 +327,24 @@ public class Hunt2DTests(ITestOutputHelper output)
         Assert.Equal(place, At(monster));
     }
 
+    /// <summary>A scene that leads the party right in front of a monster goes on to its end. The fight comes afterwards</summary>
+    [GameDataFact]
+    public void ScenesEndBeforeTheFight()
+    {
+        var (game, _, monster) = Meet("Map.Nakiridaani", 3);
+        var nodes = new[] { new EventNode(0, new GameUpdateEvent(60)) };
+        var scene = new Formats.Assets.ScriptEventSet(new ScriptId(AssetType.Script, 1), default, nodes);
+        game.Exchange.Raise(new TriggerChainEvent(scene, 0, new EventSource(MapId.None, TriggerType.Default)), null);
+        game.Exchange.Raise(new PartyJumpEvent(monster.X, monster.Y), null);
+        while (game.Exchange.Resolve<IEventManager>().Contexts.Count > 0)
+        {
+            Assert.False(IsAttacked(game));
+            game.Run(0.1f);
+        }
+
+        Assert.True(RunUntil(game, 5, () => IsAttacked(game)));
+    }
+
     /// <summary>
     /// People who come to the party do something when they are on its square, not before. In the Hunter Clan the hunter comes and speaks
     /// (person 14 of map 111). In towns nobody has to see the party for that
