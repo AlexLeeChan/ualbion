@@ -1670,14 +1670,15 @@ public sealed class HarnessHttpServer : Component, IDisposable
     void HandleKey(HttpListenerContext ctx)
     {
         string body = ReadBody(ctx);
-        string keyName; int frames = 1;
+        string keyName; int frames = 1; int milliseconds = 0;
         try
         {
             using var doc = JsonDocument.Parse(body);
             keyName = doc.RootElement.GetProperty("key").GetString();
             if (doc.RootElement.TryGetProperty("frames", out var f)) frames = f.GetInt32();
+            if (doc.RootElement.TryGetProperty("ms", out var ms)) milliseconds = ms.GetInt32();
         }
-        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {\"key\":\"W\"[,\"frames\":N]}: " + ex.Message); return; }
+        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {\"key\":\"W\"[,\"frames\":N|,\"ms\":N]}: " + ex.Message); return; }
 
         if (!Enum.TryParse<global::Veldrid.Sdl2.Key>(keyName, true, out var key))
         {
@@ -1688,15 +1689,17 @@ public sealed class HarnessHttpServer : Component, IDisposable
 
         RaiseKey(key, true);                                  // key-down → InputBinder._pressedKeys
         _heldKeyReleaseFrame[key] = _frameCount + frames;     // auto key-up scheduled in Pump
+        _heldKeyReleaseTime[key] = DateTime.UtcNow.AddMilliseconds(milliseconds);
         WriteJson(ctx, $"{{\"ok\":true,\"key\":{JsonString(key.ToString())},\"frames\":{frames}}}");
     }
 
+    readonly Dictionary<global::Veldrid.Sdl2.Key, DateTime> _heldKeyReleaseTime = [];
     void ReleaseExpiredHeldKeys()
     {
         if (_heldKeyReleaseFrame.Count == 0) return;
         List<global::Veldrid.Sdl2.Key> toRelease = null;
         foreach (var kvp in _heldKeyReleaseFrame)
-            if (_frameCount >= kvp.Value)
+            if (_frameCount >= kvp.Value && DateTime.UtcNow >= _heldKeyReleaseTime.GetValueOrDefault(kvp.Key))
                 (toRelease ??= new List<global::Veldrid.Sdl2.Key>()).Add(kvp.Key);
         if (toRelease == null) return;
         foreach (var k in toRelease)

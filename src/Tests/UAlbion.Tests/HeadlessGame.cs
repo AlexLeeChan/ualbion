@@ -112,7 +112,7 @@ sealed class HeadlessGame
     static SceneManager BuildScenes()
     {
         var manager = new SceneManager();
-        IScene[] scenes = [new EmptyScene(), new FlatScene(), new DungeonScene(), new InventoryScene(), new CombatScene(), new TestMenuScene()];
+        IScene[] scenes = [new EmptyScene(), new FlatScene(), new DungeonScene(), new InventoryScene(), new AutomapScene(), new CombatScene(), new TestMenuScene()];
         foreach (var scene in scenes)
         {
             scene.Add(new DialogManager());

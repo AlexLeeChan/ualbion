@@ -28,9 +28,14 @@ public class MockGameFactory : Component, IGameFactory
         Exchange.Unregister(this);
     }
 
-    public ISkybox CreateSkybox(ITexture texture, ICamera camera)
+    public ISkybox CreateSkybox(ITexture texture, ICamera camera) => new MockSkybox();
+
+    sealed class MockSkybox : ISkybox
     {
-        throw new NotImplementedException();
+        public SkyPlacement Placement { get; set; }
+        public string Name => "Sky";
+        public DrawLayer RenderOrder => DrawLayer.Background;
+        public void Dispose() { }
     }
 
     public RenderableBatch<SpriteKey, SpriteInfo> CreateSpriteBatch(SpriteKey key) => new MockSpriteBatch<SpriteInfo>(key, _disableSprites);
