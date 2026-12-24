@@ -93,6 +93,8 @@ class ConversationPlayer : Component
             if (_input == null) // Somebody offers a service and wants to know for which thing
             {
                 Raise(new RespondEvent(1));
+                if (Find<ItemPromptDialog>().Count > 0) // Not for this one, e.g. because it isn't broken
+                    Raise(new CloseWindowEvent());
                 return;
             }
 
