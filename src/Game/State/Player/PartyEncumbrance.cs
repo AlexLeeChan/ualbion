@@ -22,5 +22,6 @@ public static class PartyEncumbrance
     }
 
     // Guard MaxWeight > 0: a zero/uncomputed max must never strand the party (robustness).
-    public static bool IsOverloaded(IPlayer member) => member?.Apparent is { MaxWeight: > 0 } sheet && sheet.TotalWeight >= sheet.MaxWeight;
+    // The apparent weight only grows slowly to the true one, for the picture
+    public static bool IsOverloaded(IPlayer member) => member?.Effective is { MaxWeight: > 0 } sheet && sheet.TotalWeight >= sheet.MaxWeight;
 }

@@ -199,6 +199,41 @@ public class ThingsTests
         Assert.Equal(InputMode.World2D, input.InputMode);
     }
 
+    /// <summary>1000 g for every point of strength are too much already. The party neither walks nor turns then, and is told why</summary>
+    [GameDataFact]
+    public void TooMuchWeightStopsThePartyTest()
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        var tom = _game.Party.Leader;
+        var stone = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Item).Select(x => _game.Assets.LoadItem(x)).First(x => x is { Weight: 1000 });
+        (int, int) Place() => _game.Exchange.Resolve<UAlbion.Game.IMapManager>().Current.PartyPosition;
+        UAlbion.Formats.Direction Looks() => _game.Exchange.Resolve<UAlbion.Game.IMapManager>().Current.PartyDirection;
+        void Load(int amount)
+        {
+            Tom.Rations.Amount = Tom.Gold.Amount = 0; // They weigh something too
+            foreach (var x in Tom.Slots.Take(24)) x.Clear();
+            for (int i = 0; amount > 0; i++, amount -= 99) Tom.Slots[i].Set(stone.Id, (ushort)Math.Min(amount, 99));
+            Changed();
+            _game.Observer.Texts.Clear();
+        }
+
+        void Walk(int x, int y) { for (int i = 0; i < 20; i++) { Raise(new UAlbion.Formats.ScriptEvents.PartyMoveEvent(x, y)); _game.Run(1 / 30f); } }
+
+        Load(0);
+        int free = (tom.Effective.MaxWeight - tom.Effective.TotalWeight) / 1000;
+        Assert.Equal(0, (tom.Effective.MaxWeight - tom.Effective.TotalWeight) % 1000); // So the limit can be reached exactly
+        Load(free);
+        Assert.Equal(tom.Effective.MaxWeight, tom.Effective.TotalWeight);
+        var (place, direction) = (Place(), Looks());
+        foreach (var (x, y) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }) Walk(x, y);
+        Assert.Equal((place, direction), (Place(), Looks()));
+        Assert.NotEmpty(_game.Observer.Texts); // Why
+
+        Load(free - 1);
+        foreach (var (x, y) in new[] { (1, 0), (-1, 0), (0, 1) }) Walk(x, y);
+        Assert.NotEqual((place, direction), (Place(), Looks()));
+    }
+
     /// <summary>They are used up, and shown for good. A second one is refused</summary>
     [GameDataFact]
     public void SpecialItemsAreUsedUpTest()
