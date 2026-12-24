@@ -29,8 +29,7 @@ public class InventoryScreen : Dialog
             };
 
         var middlePane = new InventoryMidPane(activeCharacter);
-        var merchant = modeEvent as MerchantEvent;
-        var rightPane = new InventoryRightPane(activeCharacter, merchant != null, merchant?.MerchantId ?? MerchantId.None);
+        var rightPane = new InventoryRightPane(activeCharacter, modeEvent is MerchantEvent);
 
         // var frameDivider = new FrameDivider(135, 0, 4, 192);
 

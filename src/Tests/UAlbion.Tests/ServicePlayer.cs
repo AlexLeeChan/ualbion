@@ -161,10 +161,26 @@ class ServicePlayer : Component
     public bool IsScreenOpen => Game.Scene == SceneId.Inventory;
     public void Close(params int[] answers) => Play(new InventoryCloseEvent(), answers);
 
-    // ------------------------------------------------------------------ things
+    // ------------------------------------------------------------------ merchants
 
     public Inventory Stock(MerchantId id) => (Inventory)Game.State.GetInventory((InventoryId)id);
+    public IInventoryManager Trade => Game.Exchange.Resolve<IInventoryManager>();
+    public ItemData Data(ItemId id) => Game.Assets.LoadItem(id);
+
+    /// <summary>What the context menu would do</summary>
+    public void Buy(MerchantId merchant, ItemId item, params int[] answers)
+    {
+        var slot = Stock(merchant).BackpackSlots.First(x => x.Item == item);
+        Play(new InventorySellEvent((InventoryId)merchant, slot.Id.Slot), answers);
+    }
+
     public ItemSlot Slot(string name, ItemId item) => Sheet(name).Inventory.EnumerateAll().First(x => x.Item == item);
+    public void Sell(string name, ItemId item, params int[] answers)
+    {
+        var slot = Slot(name, item);
+        Play(new InventorySellToMerchantEvent(slot.Id.Id, slot.Id.Slot), answers);
+    }
+
     public ItemSlot Give(string name, ItemId item, int amount = 1)
     {
         var slot = Sheet(name).Inventory.BackpackSlots.First(x => x.Item.IsNone);

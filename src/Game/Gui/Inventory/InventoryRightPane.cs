@@ -1,7 +1,7 @@
-﻿using System.Linq;
-using UAlbion.Core.Visual;
+﻿using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
@@ -16,7 +16,7 @@ public class InventoryRightPane : UiElement
     const int InventoryHeight = 6;
 
 #pragma warning disable CA1506 // '.ctor' is coupled with '41' different types from '15' different namespaces. Rewrite or refactor the code to decrease its class coupling below '41'.
-    public InventoryRightPane(PartyMemberId activeCharacter, bool showTotalPartyGold, MerchantId activeMerchant = default)
+    public InventoryRightPane(PartyMemberId activeCharacter, bool showTotalPartyGold)
     {
         var header = new Header(Base.SystemText.Inv_Backpack);
 
@@ -28,7 +28,7 @@ public class InventoryRightPane : UiElement
             for (int i = 0; i < InventoryWidth; i++)
             {
                 int index = j * InventoryWidth + i;
-                slotsInRow[i] = new LogicalInventorySlot(new InventorySlotId(sheetId, (ItemSlotId)((int)ItemSlotId.Slot0 + index)), activeMerchant);
+                slotsInRow[i] = new LogicalInventorySlot(new InventorySlotId(sheetId, (ItemSlotId)((int)ItemSlotId.Slot0 + index)));
             }
             slotSpans[j] = new HorizontalStacker(slotsInRow);
         }
@@ -75,15 +75,27 @@ public class InventoryRightPane : UiElement
                 return;
 
             var tf = Resolve<ITextFormatter>();
-            int total = Resolve<IParty>().StatusBarOrder.Sum(x => x.Apparent.Inventory.Gold.Amount);
+            var amount = new DynamicText(() =>
+            {
+                int total = Resolve<IParty>().TotalGold;
+                return [new TextBlock($"{total / 10}.{total % 10}") { Alignment = TextAlignment.Center }];
+            });
+            On<InventoryChangedEvent>(_ => amount.Invalidate());
+
             AttachChild(new Button(
                     new VerticalStacker(
                         new Spacing(64, 0),
                         new UiSpriteElement(Base.CoreGfx.UiGold) { Flags = SpriteFlags.Highlight },
                         new UiText(tf.Format(Base.SystemText.Shop_GoldAll)),
-                        new SimpleText($"{total / 10}.{total % 10}")
+                        new UiText(amount)
                     ) { Greedy = false })
-                { IsPressed = true });
+                { IsPressed = true }
+                .OnHover(() =>
+                {
+                    int total = Resolve<IParty>().TotalGold;
+                    Raise(new HoverTextEvent(tf.Format(Base.SystemText.Shop_TotalGoldNdN, total / 10, total % 10)));
+                })
+                .OnBlur(() => Raise(new HoverTextEvent(null))));
         }
     }
 }

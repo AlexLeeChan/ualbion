@@ -538,10 +538,10 @@ public class PartyRulesTests
 
     // ------------------------------------------------------------------ saved games
 
-    const int SaveSlot = 987;
+    internal const int SaveSlot = 987;
     static string SavePath(HeadlessGame game) => game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot}");
 
-    static void WithSavedGame(HeadlessGame game, Action action)
+    internal static void WithSavedGame(HeadlessGame game, Action action)
     {
         var path = SavePath(game);
         try

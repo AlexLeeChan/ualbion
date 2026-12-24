@@ -26,8 +26,6 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     readonly Func<ItemId, ItemData> _getItem;
     readonly ItemSlot _hand = new(new InventorySlotId(InventoryType.Temporary, 0, ItemSlotId.None));
     IEvent _returnItemInHandEvent;
-    int _activeMerchantPercent = MerchantPricing.DefaultPercent; // per-shop buy/sell percent while a merchant is open
-    public int ActiveMerchantPercent => _activeMerchantPercent;
 
     ItemSlot GetSlot(InventorySlotId id) => _getInventory(id.Id)?.GetSlot(id.Slot);
     public ReadOnlyItemSlot ItemInHand { get; }
@@ -46,12 +44,11 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<InventorySwapEvent>(OnSlotEvent);
         OnAsync<InventoryPickupEvent>(OnSlotEvent);
         On<InventoryGiveItemEvent>(OnGiveItem);
-        On<InventorySellEvent>(OnBuyFromMerchant);
+        OnAsync<InventorySellEvent>(OnBuyFromMerchant);
         OnAsync<InventorySellToMerchantEvent>(OnSellToMerchant);
-        // Capture the active shop's per-shop buy/sell percent (PlaceActionEvent.Unk6 → MerchantEvent)
-        // so buy/sell and the price hover use it; reset to default when the screen closes.
-        On<MerchantEvent>(e => _activeMerchantPercent = e.PricePercent <= 0 ? MerchantPricing.DefaultPercent : e.PricePercent);
-        On<InventoryCloseEvent>(_ => _activeMerchantPercent = MerchantPricing.DefaultPercent);
+        On<MerchantEvent>(e => _merchant = e);
+        On<InventoryCloseEvent>(_ => _merchant = null);
+        On<SessionEndingEvent>(_ => _merchant = null);
         OnAsync<InventoryDiscardEvent>(OnDiscard);
         On<SetInventorySlotUiPositionEvent>(OnSetSlotUiPosition);
         On<ActivateItemEvent>(OnActivateItem);
@@ -300,112 +297,180 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         }
     }
 
-    // Buy one unit of a merchant's wares (the merchant-slot "Sell" option = merchant sells to
-    // the player). Charges pooled party gold at the item's Value (per-shop multiplier
-    // RE-pending), gives the item to the leader, and only debits/decrements if it fit. This is
-    // the core gold-loop fix — buying used to be a free pickup with no debit and the event had
-    // no subscriber (B5).
-    void OnBuyFromMerchant(InventorySellEvent e)
+    // ------------------------------------------------------------------ merchants
+
+    MerchantEvent _merchant; // While his shop is open
+    public MerchantEvent ActiveMerchant => _merchant;
+    int MerchantPercent => _merchant?.PricePercent ?? MerchantPricing.DefaultPercent;
+    const int AskForUnlimited = 255;
+
+    // Whoever's things are on the screen gets what is bought, even if someone else leads the party
+    InventoryId Buyer => Resolve<IGameState>().CurrentInventory is { } sheet
+        ? new InventoryId(sheet.Id)
+        : new InventoryId(Resolve<IParty>().Leader.Id);
+
+    static int GetRoom(ItemSlot slot, ItemId item, bool canStack) =>
+        slot.Item.IsNone ? canStack ? ItemSlot.MaxItemCount : 1
+        : slot.Item == item && canStack && slot.Amount < ItemSlot.MaxItemCount ? ItemSlot.MaxItemCount - slot.Amount
+        : 0;
+
+    int GetRoomInBackpack(InventoryId id, ItemData item) =>
+        _getInventory(id).BackpackSlots.Sum(x => GetRoom(x, item.Id, item.IsStackable));
+
+    // Merchants put everything of the same kind together
+    static int GetRoomAtMerchant(Inventory merchant, ItemId item) => merchant.BackpackSlots.Sum(x => GetRoom(x, item, true));
+
+    /// <summary>The reason why something can't be bought, or none</summary>
+    public TextId WhyNotBuy(InventorySlotId id)
     {
-        var merchant = _getInventory(e.Id);
-        var slot = merchant?.GetSlot(e.SlotId);
-        if (slot == null || slot.Item.Type != AssetType.Item || slot.Amount == 0)
-            return;
+        var item = _getItem(GetSlot(id).Item);
+        bool isFull = ReadVar(V.User.Gameplay.OriginalFaults)
+            ? _getInventory(Buyer).BackpackSlots.All(x => !x.Item.IsNone) // Doesn't look at what fits onto a heap
+            : GetRoomInBackpack(Buyer, item) == 0;
 
-        var item = _getItem(slot.Item);
-        if (item == null)
-            return;
+        if (isFull)
+            return Base.SystemText.Shop_XHasNoSpaceLeft;
 
-        int price = MerchantPricing.Price(item.Value, _activeMerchantPercent);
-        var party = TryResolve<IParty>();
-        if (party == null)
-            return;
-
-        var tf = TryResolve<ITextFormatter>();
-        if (party.TotalGold < price)
-        {
-            if (tf != null)
-                Raise(new HoverTextEvent(tf.Format(Base.SystemText.Shop_ThePartyDoesNotHaveEnoughGold)));
-            return;
-        }
-
-        // Hand the item to the leader; abort (no charge) if there's no room.
-        var leaderInv = new InventoryId(party.Leader.Id);
-        var donor = new ItemSlot(new InventorySlotId(InventoryType.Temporary, 0, ItemSlotId.None)) { Item = slot.Item, Amount = 1 };
-        ushort given = TryGiveItems(leaderInv, donor, 1);
-        if (given == 0)
-            return;
-
-        SpendPartyGold(price);
-        // Stock 0xFF (ItemSlot.Unlimited) is the infinite-stock sentinel — never deplete it.
-        if (slot.Amount != ItemSlot.Unlimited)
-        {
-            slot.Amount -= given;
-            if (slot.Amount == 0)
-                slot.Clear();
-        }
-        Update(e.Id);
-        Update(leaderInv); // MERCH-02: refresh the buyer's inventory (TryGiveItems doesn't raise it)
+        return MerchantPricing.BuyPrice(item.Value, MerchantPercent) > Resolve<IParty>().TotalGold
+            ? Base.SystemText.Shop_ThisIsTooExpensive
+            : TextId.None;
     }
 
-    // Sell one unit of an owned backpack item to the active merchant (the backpack "Sell"
-    // option = player sells to merchant). Pays the per-shop price (same percent/formula as buy —
-    // Albion has no buy/sell spread), deposits the ware into the merchant so it can be bought
-    // back, and only removes/credits if the merchant had room. Mirror of OnBuyFromMerchant (B5).
+    /// <summary>The reason why the merchant doesn't want something, or none</summary>
+    public TextId WhyNotSell(InventorySlotId id)
+    {
+        var slot = GetSlot(id);
+        var item = _getItem(slot.Item);
+        if ((item.Flags & ItemFlags.PlotItem) != 0) return Base.SystemText.InvMsg_ThisIsAVitalItem;
+        if ((slot.Flags & ItemSlotFlags.Broken) != 0) return Base.SystemText.Shop_YouCannotSellBrokenThings;
+        if (GetRoomAtMerchant(_getInventory((InventoryId)_merchant.MerchantId), item.Id) == 0) return Base.SystemText.Shop_TheMerchantHasNoStorageRoomLeft;
+        if (MerchantPricing.IsUseless(item.Value, MerchantPercent)) return Base.SystemText.Shop_ThisIsAUselessItem;
+        return TextId.None;
+    }
+
+    bool IsRefused(TextId reason)
+    {
+        if (reason.IsNone)
+            return false;
+
+        Raise(new HoverTextEvent(Resolve<ITextFormatter>().Format(reason)));
+        return true;
+    }
+
+    AlbionTask<int> AskForQuantity(TextId question, ItemData item, int max) =>
+        RaiseQueryA(new ItemQuantityPromptEvent(new StringId(question), item.Icon, item.IconSubId, max, false));
+
+    async AlbionTask OnBuyFromMerchant(InventorySellEvent e)
+    {
+        var id = new InventorySlotId(e.Id, e.SlotId);
+        var slot = GetSlot(id);
+        if (e.Id.Type != InventoryType.Merchant || slot == null || slot.Item.Type != AssetType.Item || IsRefused(WhyNotBuy(id)))
+            return;
+
+        var shop = _merchant;
+        var item = _getItem(slot.Item);
+        var buyer = Buyer;
+        int price = MerchantPricing.BuyPrice(item.Value, MerchantPercent);
+        int stock = slot.Amount == ItemSlot.Unlimited ? AskForUnlimited : slot.Amount;
+        int max = Math.Min(GetRoomInBackpack(buyer, item), ServiceRules.Affordable(stock, price, Resolve<IParty>().TotalGold));
+        int quantity = stock == 1 ? 1 : await AskForQuantity(Base.SystemText.Shop_BuyHowManyItems, item, max);
+        var services = Resolve<IPlaceActionManager>();
+        if (quantity <= 0 || !await services.AskAndPay(quantity * price, shop?.BuyText))
+            return;
+
+        var target = Resolve<IParty>()[new PartyMemberId(AssetType.PartyMember, buyer.Id)]?.StatusBarUiPosition ?? Vector2.Zero;
+        await ShowItemMoving(slot.Item, slot.LastUiPosition, target);
+
+        var inventory = _getInventory(buyer);
+        var goods = ServiceRules.NewItem(item, quantity);
+        foreach (var x in inventory.BackpackSlots.OrderBy(x => x.Item.IsNone)) // Heaps first
+        {
+            int room = Math.Min(goods.Amount, GetRoom(x, item.Id, item.IsStackable));
+            if (room > 0)
+                x.TransferFrom(goods, (ushort)room, _getItem);
+        }
+
+        if (slot.Amount != ItemSlot.Unlimited)
+            Remove(slot, quantity);
+
+        services.OnBought();
+        Update(e.Id);
+        Update(buyer);
+        await RaiseA(shop?.BoughtText is { } text
+            ? new ShowMessageEvent(Resolve<ITextFormatter>().Format(text))
+            : new ShowMessageEvent(Base.SystemText.Shop_TheItemsHaveBeenBought));
+    }
+
     async AlbionTask OnSellToMerchant(InventorySellToMerchantEvent e)
     {
-        if (e.Merchant.Type != InventoryType.Merchant)
-            return;
-
-        var slot = GetSlot(new InventorySlotId(e.Id, e.SlotId));
-        if (slot == null || slot.Item.Type != AssetType.Item || slot.Amount == 0)
+        var id = new InventorySlotId(e.Id, e.SlotId);
+        var slot = GetSlot(id);
+        if (_merchant is not { OnlySells: false } shop || slot == null || slot.Item.Type != AssetType.Item || IsRefused(WhyNotSell(id)))
             return;
 
         var item = _getItem(slot.Item);
-        if (item == null || (item.Flags & ItemFlags.PlotItem) != 0) // vital items can't be sold
+        var merchant = _getInventory((InventoryId)shop.MerchantId);
+        int max = Math.Min(slot.Amount, GetRoomAtMerchant(merchant, item.Id));
+        int quantity = slot.Amount == 1 ? 1 : await AskForQuantity(Base.SystemText.Shop_SellHowManyItems, item, max);
+        if (quantity <= 0)
             return;
 
-        if (!await CanTakeFrom(slot))
+        int total = quantity * MerchantPricing.SellPrice(item.Value, shop.PricePercent);
+        const Base.SystemText question = Base.SystemText.Shop_IllGiveYouNNCoinsForThatDoYouWantToSellIt;
+        var offer = Resolve<ITextFormatter>().Format(question, total / 10, total % 10);
+        if (!await RaiseQueryA(new YesNoPromptEvent(question) { Text = offer }) || !await CanTakeFrom(slot))
             return;
 
-        // Deposit one unit into the merchant first; abort (no payment) if there's no room.
-        var merchantInv = e.Merchant;
-        var donor = new ItemSlot(new InventorySlotId(InventoryType.Temporary, 0, ItemSlotId.None)) { Item = slot.Item, Amount = 1 };
-        ushort taken = TryGiveItems(merchantInv, donor, 1);
-        if (taken == 0)
+        if (!CanItemBeTaken(slot))
+        {
+            ShowCannotTakeMessage(slot);
             return;
+        }
 
-        slot.Amount -= taken;
+        var sold = slot.DeepClone();
+        Remove(slot, quantity);
+        Update(e.Id);
+        await ShowItemMoving(item.Id, slot.LastUiPosition, merchant.BackpackSlots[0].LastUiPosition);
+
+        foreach (var x in merchant.BackpackSlots.OrderBy(x => x.Item != item.Id)) // Heaps first
+        {
+            int room = Math.Min(quantity, GetRoom(x, item.Id, true));
+            if (room == 0)
+                continue;
+
+            if (x.Item.IsNone)
+            {
+                x.Item = item.Id;
+                x.Amount = 0;
+                x.Charges = sold.Charges;
+                x.Enchantment = sold.Enchantment;
+                x.Flags = sold.Flags;
+            }
+
+            x.Amount += (ushort)room;
+            quantity -= room;
+        }
+
+        Raise(new SharePartyGoldEvent(total));
+        Update((InventoryId)shop.MerchantId);
+        await RaiseA(new ShowMessageEvent(Base.SystemText.Shop_TheItemsHaveBeenSold));
+    }
+
+    static void Remove(ItemSlot slot, int quantity)
+    {
+        slot.Amount -= (ushort)quantity;
         if (slot.Amount == 0)
             slot.Clear();
-
-        int price = MerchantPricing.Price(item.Value, _activeMerchantPercent);
-        if (price > 0)
-        {
-            var party = TryResolve<IParty>();
-            var leaderId = party?.Leader?.Id ?? PartyMemberId.None;
-            if (!leaderId.IsNone)
-                Raise(new DataChangeEvent(new TargetId(AssetType.PartyMember, leaderId.Id), ChangeProperty.Gold, NumericOperation.AddAmount, (ushort)price));
-        }
-
-        Update(e.Id);
-        Update(merchantInv);
     }
 
-    // Pooled party-gold spend, member by member (mirrors PlaceActionManager.TrySpendGold).
-    void SpendPartyGold(int amount)
-    {
-        int remaining = amount;
-        foreach (var member in Resolve<IParty>().StatusBarOrder)
-        {
-            if (remaining <= 0) break;
-            int gold = member?.Effective?.Inventory?.Gold?.Amount ?? 0;
-            if (gold <= 0) continue;
-            int take = Math.Min(gold, remaining);
-            Raise(new DataChangeEvent(new TargetId(AssetType.PartyMember, member.Id.Id), ChangeProperty.Gold, NumericOperation.SubtractAmount, (ushort)take));
-            remaining -= take;
-        }
-    }
+    AlbionTask ShowItemMoving(ItemId item, Vector2 from, Vector2 to) =>
+        RaiseA(new LinearItemTransitionEvent(
+            item,
+            (int)from.X,
+            (int)from.Y,
+            (int)to.X,
+            (int)to.Y,
+            ReadVar(V.Game.Ui.Transitions.ItemMovementTransitionTimeSeconds)));
 
     void OnGiveItem(InventoryGiveItemEvent e)
     {
@@ -463,14 +528,14 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
     (SpriteId sprite, int subId, int frameCount) GetSprite(ItemId id)
     {
-        switch (_hand.Item.Type)
+        switch (id.Type)
         {
             case AssetType.None: return (AssetId.None, 0, 1);
             case AssetType.Gold: return (Base.CoreGfx.UiGold, 0, 1);
             case AssetType.Rations: return (Base.CoreGfx.UiFood, 0, 1);
             case AssetType.Item:
                 {
-                    var item = _getItem(_hand.Item);
+                    var item = _getItem(id);
                     return (item.Icon, item.IconSubId, item.IconAnim);
                 }
             default:

@@ -33,7 +33,7 @@ public class InventoryScreenManager : Component
             if (party?.StatusBarOrder.Count > e.Position)
                 SetDisplayedPartyMember(party.StatusBarOrder[e.Position].Id);
         });
-        On<InventoryCloseEvent>(_ => InventoryClosed(false, false));
+        On<InventoryCloseEvent>(_ => Close());
         On<SessionEndingEvent>(_ =>
         {
             _modeEvent = new InventoryOpenEvent(PartyMemberId.None);
@@ -55,7 +55,20 @@ public class InventoryScreenManager : Component
         _source?.SetResult(false);
         _source = new AlbionTaskCore<bool>("InventoryScreenManager.TalkToMerchant");
         SetMode(e);
+        if (e.GreetingText is { } text)
+            Raise(new ShowMessageEvent(Resolve<ITextFormatter>().Format(text)));
         return _source.Task.AsUntyped;
+    }
+
+    void Close()
+    {
+        if (TryResolve<IDialogManager>()?.HasDialogs == true) // First things first
+        {
+            Raise(new DismissMessageEvent());
+            return;
+        }
+
+        InventoryClosed(false, false);
     }
 
     AlbionTask<bool> OpenDoor(DoorEvent e)
@@ -159,7 +172,8 @@ public class InventoryScreenManager : Component
 
         var source = _source;
         _source = null;
-        ((EventContext)Context).LastEventResult = unlocked;
+        if (Context is EventContext context)
+            context.LastEventResult = unlocked;
         // triggeredTrap=false → query returns true → chain takes the Next branch (normal). A sprung
         // trap returns false → the chain takes NextIfFalse (the trap chain). RE docs/re/RE_CHEST_TRAP.md.
         source?.SetResult(!triggeredTrap);

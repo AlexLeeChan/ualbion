@@ -17,12 +17,10 @@ public class LogicalInventorySlot : UiElement
 {
     readonly InventorySlotId _id;
     readonly VisualInventorySlot _visual;
-    readonly MerchantId _activeMerchant;
     int _version = 1;
 
-    public LogicalInventorySlot(InventorySlotId id, MerchantId activeMerchant = default)
+    public LogicalInventorySlot(InventorySlotId id)
     {
-        _activeMerchant = activeMerchant;
         On<InventoryChangedEvent>(e =>
         {
             if (e.Id == _id.Id)
@@ -55,7 +53,7 @@ public class LogicalInventorySlot : UiElement
                 var slotInfo = Slot;
                 return slotInfo == null || slotInfo.Amount < 2
                     ? []
-                    : new[] { new TextBlock(slotInfo.Amount.ToString()) { Alignment = TextAlignment.Right } }; // todo: i18n: Will need to be changed if we support a language that doesn't use Hindu-Arabic numerals.
+                    : new[] { new TextBlock(slotInfo.Amount == ItemSlot.Unlimited ? "**" : slotInfo.Amount.ToString()) { Alignment = TextAlignment.Right } }; // todo: i18n: Will need to be changed if we support a language that doesn't use Hindu-Arabic numerals.
             }, _ => _version);
         }
 
@@ -115,16 +113,11 @@ public class LogicalInventorySlot : UiElement
             var item = Assets.LoadItem(slotInfo.Item);
             itemName = Assets.LoadStringSafe(item.Name);
 
-            // Price hover (B5): a merchant ware shows its buy price; a sellable backpack item
-            // while a shop is open shows its sell price. Both use the per-shop percent; Albion
-            // has no buy/sell spread. Price is in gold-tenths → "N.M".
-            bool merchantWare = _id.Id.Type == InventoryType.Merchant;
-            bool sellable = !_activeMerchant.IsNone && _id.Id.Type == InventoryType.Player
-                            && (item.Flags & ItemFlags.PlotItem) == 0;
-            if (merchantWare || sellable)
+            if (_id.Id.Type == InventoryType.Merchant)
             {
-                int price = MerchantPricing.Price(item.Value, inventoryManager.ActiveMerchantPercent);
-                Raise(new HoverTextEvent(new LiteralText($"{itemName} ({price / 10}.{price % 10})")));
+                int price = MerchantPricing.BuyPrice(item.Value, inventoryManager.ActiveMerchant?.PricePercent ?? MerchantPricing.DefaultPercent);
+                var text = price > Resolve<IParty>().TotalGold ? Base.SystemText.Item_X_NGold : Base.SystemText.Item_X_NGold2;
+                Raise(new HoverTextEvent(tf.Format(text, itemName, price / 10, price % 10)));
                 Raise(new SetCursorEvent(Base.CoreGfx.CursorSelected));
                 _visual.Hoverable = true;
                 return;
@@ -229,32 +222,18 @@ public class LogicalInventorySlot : UiElement
         // Activate spell (if has spell, yellow if combat spell & not in combat etc)
         // Read (e.g. metal-magic knowledge, maps)
 
+        var inventoryManager = Resolve<IInventoryManager>();
         bool isPlotItem = (item.Flags & ItemFlags.PlotItem) != 0;
         var options = new List<ContextMenuOption>();
 
         if (_id.Id.Type == InventoryType.Merchant)
         {
+            var refusal = inventoryManager.WhyNotBuy(_id);
             options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_Sell, isPlotItem),
-                isPlotItem 
-                    ? new HoverTextEvent(
-                        tf.Format(
-                            Base.SystemText.InvMsg_ThisIsAVitalItem))
-                    : new InventorySellEvent(_id.Id, _id.Slot),
+                S(Base.SystemText.Shop_Buy, !refusal.IsNone),
+                refusal.IsNone ? new InventorySellEvent(_id.Id, _id.Slot) : new HoverTextEvent(tf.Format(refusal)),
                 ContextMenuGroup.Actions,
-                isPlotItem));
-        }
-        else if (!_activeMerchant.IsNone && _id.Id.Type == InventoryType.Player)
-        {
-            // Backpack item while a merchant screen is open: offer "Sell" (B5). Plot items
-            // are vital and can't be sold (shown yellow, fires the warning instead).
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_Sell, isPlotItem),
-                isPlotItem
-                    ? new HoverTextEvent(tf.Format(Base.SystemText.InvMsg_ThisIsAVitalItem))
-                    : new InventorySellToMerchantEvent((InventoryId)_activeMerchant, _id.Id, _id.Slot),
-                ContextMenuGroup.Actions,
-                isPlotItem));
+                !refusal.IsNone));
         }
         else
         {
@@ -329,6 +308,16 @@ public class LogicalInventorySlot : UiElement
                 S(Base.SystemText.InvPopup_ActivateSpell),
                 new ActivateItemSpellEvent(_id),
                 ContextMenuGroup.Actions));
+        }
+
+        if (inventoryManager.ActiveMerchant is { OnlySells: false } && _id.Id.Type == InventoryType.Player)
+        {
+            var refusal = inventoryManager.WhyNotSell(_id);
+            options.Add(new ContextMenuOption(
+                S(Base.SystemText.InvPopup_Sell, !refusal.IsNone),
+                refusal.IsNone ? new InventorySellToMerchantEvent(_id.Id, _id.Slot) : new HoverTextEvent(tf.Format(refusal)),
+                ContextMenuGroup.Actions,
+                !refusal.IsNone));
         }
 
         var uiPosition = window.PixelToUi(cursorManager.Position);
