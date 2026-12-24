@@ -25,7 +25,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     readonly Func<InventoryId, Inventory> _getInventory;
     readonly Func<ItemId, ItemData> _getItem;
     readonly ItemSlot _hand = new(new InventorySlotId(InventoryType.Temporary, 0, ItemSlotId.None));
-    IEvent _returnItemInHandEvent;
+    InventorySlotId? _handSource; // Where the thing in the hand was taken from
 
     ItemSlot GetSlot(InventorySlotId id) => _getInventory(id.Id)?.GetSlot(id.Slot);
     public ReadOnlyItemSlot ItemInHand { get; }
@@ -34,12 +34,12 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         _getInventory = getInventory ?? throw new ArgumentNullException(nameof(getInventory));
         _getItem = getItem ?? throw new ArgumentNullException(nameof(getItem));
 
-        On<InventoryReturnItemInHandEvent>(_ => ReturnItemInHand());
-        On<InventoryDestroyItemInHandEvent>(_ =>
+        OnAsync<InventoryReturnItemInHandEvent>(_ => ReturnItemInHand());
+        OnAsync<InventoryDestroyItemInHandEvent>(_ =>
         {
             if (_hand.Amount > 0)
                 _hand.Amount--;
-            ReturnItemInHand();
+            return ReturnItemInHand();
         });
         OnAsync<InventorySwapEvent>(OnSlotEvent);
         OnAsync<InventoryPickupEvent>(OnSlotEvent);
@@ -48,7 +48,15 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<InventorySellToMerchantEvent>(OnSellToMerchant);
         On<MerchantEvent>(e => _merchant = e);
         On<InventoryClosedEvent>(_ => _merchant = null);
-        On<SessionEndingEvent>(_ => _merchant = null);
+        On<SessionEndingEvent>(_ =>
+        {
+            _merchant = null;
+            if (_hand.Item.IsNone)
+                return;
+
+            _hand.Clear(); // It belongs to the previous game
+            SetCursor();
+        });
         OnAsync<InventoryDiscardEvent>(OnDiscard);
         On<SetInventorySlotUiPositionEvent>(OnSetSlotUiPosition);
         On<ActivateItemEvent>(OnActivateItem);
@@ -70,12 +78,58 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         ItemInHand = new ReadOnlyItemSlot(_hand);
     }
 
-    void ReturnItemInHand()
+    /// <summary>
+    /// The original doesn't let anybody leave the screen while there is something in his hand, and puts it back with the
+    /// right button. Here it goes back by itself: to where it was taken from or, when there is something else by now, to
+    /// the nearest free place. Nobody is asked whether it is too heavy for him. It stays in the hand if there is no room.
+    /// </summary>
+    async AlbionTask ReturnItemInHand()
     {
-        if (_returnItemInHandEvent == null || _hand.Item.IsNone)
+        if (_hand.Item.IsNone)
             return;
 
-        Receive(_returnItemInHandEvent, null);
+        if (_handSource is { } source && GetSlot(source) is { } slot
+            && slot.CanCoalesce(_hand, _getItem)
+            && DoesSlotAcceptItemInHand(source.Id, source.Slot)
+            && (!source.Slot.IsBodyPart() || await CanPutInto(slot))) // Whoever puts it on again could be forbidden to
+        {
+            slot.TransferFrom(_hand, null, _getItem);
+            ApplyCurseOnEquip(slot);
+            Update(source.Id);
+        }
+
+        var others = TryResolve<IParty>()?.StatusBarOrder.Select(x => new InventoryId(x.Id)) ?? [];
+        foreach (var id in others.Prepend(_handSource?.Id ?? _hand.Id.Id))
+        {
+            if (_hand.Item.IsNone)
+                break;
+
+            if (id.Type is not (InventoryType.Temporary or InventoryType.Merchant) && _getInventory(id) is { } inventory && PutAway(inventory))
+                Update(id);
+        }
+
+        SetCursor();
+    }
+
+    // Returns whether at least a part of it found a place
+    bool PutAway(Inventory inventory)
+    {
+        var slots = _hand.Item.Type switch
+        {
+            AssetType.Gold => [inventory.Gold],
+            AssetType.Rations => [inventory.Rations],
+            _ => inventory.BackpackSlots
+                .Where(x => x.CanCoalesce(_hand, _getItem))
+                .OrderBy(x => x.Item.IsNone ? 1 : 0) // Heaps first
+                .ToArray()
+        };
+
+        int before = _hand.Amount;
+        foreach (var slot in slots)
+            if (!_hand.Item.IsNone)
+                slot.TransferFrom(_hand, null, _getItem);
+
+        return _hand.Amount != before;
     }
 
     void OnSetSlotUiPosition(SetInventorySlotUiPositionEvent e)
@@ -176,7 +230,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         }
 
         _hand.TransferFrom(slot, quantity, _getItem);
-        _returnItemInHandEvent = new InventorySwapEvent(slot.Id.Id, slot.Id.Slot);
+        _handSource = slot.Id;
     }
 
     void ShowCannotTakeMessage(ItemSlot slot)
@@ -478,26 +532,11 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
     void OnGiveItem(InventoryGiveItemEvent e)
     {
+        if (_hand.Item.IsNone)
+            return;
+
         var inventory = _getInventory((InventoryId)e.MemberId);
-        switch (_hand.Item.Type)
-        {
-            case AssetType.Gold: inventory.Gold.TransferFrom(_hand, null, _getItem); break;
-            case AssetType.Rations: inventory.Rations.TransferFrom(_hand, null, _getItem); break;
-            case AssetType.Item:
-            {
-                var item = _getItem(_hand.Item);
-                ItemSlot slot = null;
-                if (item.IsStackable)
-                    slot = inventory.BackpackSlots.FirstOrDefault(x => x.Item == _hand.Item);
-
-                slot ??= inventory.BackpackSlots.FirstOrDefault(x => x.Item.IsNone);
-                slot?.TransferFrom(_hand, null, _getItem);
-                break;
-            }
-
-            default: return; // Unknown or null
-        }
-
+        PutAway(inventory);
         Update(inventory.Id);
         SetCursor();
     }
@@ -675,7 +714,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
                     await transition2;
                     slot.TransferFrom(temp1, null, _getItem);
                     _hand.TransferFrom(temp2, null, _getItem);
-                    _returnItemInHandEvent = new InventorySwapEvent(slot.Id.Id, slot.Id.Slot);
+                    _handSource = slot.Id;
                 }
 
                 break;
@@ -796,7 +835,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         }
 
         _hand.Swap(slot);
-        _returnItemInHandEvent = new InventorySwapEvent(slot.Id.Id, slot.Id.Slot);
+        _handSource = slot.Id;
     }
 
     // void RaiseStatusMessage(TextId textId) => Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format(textId)));

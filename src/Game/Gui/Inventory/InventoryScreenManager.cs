@@ -10,6 +10,7 @@ using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
+using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Gui.Inventory;
@@ -45,8 +46,8 @@ public class InventoryScreenManager : Component
             _screen = null;
             _source = null;
         });
-        On<LockOpenedEvent>(_ => LockOpened());
-        On<LockPickFailedEvent>(_ => OnLockPickFailed());
+        OnAsync<LockOpenedEvent>(_ => LockOpened());
+        OnAsync<LockPickFailedEvent>(_ => OnLockPickFailed());
         On<TakeAllEvent>(_ =>
         {
             if (_modeEvent is ChestEvent chest)
@@ -86,6 +87,11 @@ public class InventoryScreenManager : Component
             return;
         }
 
+        var mode = _modeEvent;
+        await RaiseA(new InventoryReturnItemInHandEvent());
+        if (_modeEvent != mode || TryResolve<IInventoryManager>() is { } trade && !trade.ItemInHand.Item.IsNone)
+            return;
+
         if (_modeEvent is DistributeItemsEvent e)
         {
             var assets = Resolve<IAssetManager>();
@@ -104,6 +110,15 @@ public class InventoryScreenManager : Component
         }
 
         InventoryClosed(false, false);
+    }
+
+    // The lock was opened, or the trap has gone off
+    async AlbionTask CloseAtOnce(bool triggeredTrap, bool unlocked)
+    {
+        var mode = _modeEvent;
+        await RaiseA(new InventoryReturnItemInHandEvent());
+        if (_modeEvent == mode)
+            InventoryClosed(triggeredTrap, unlocked);
     }
 
     AlbionTask<bool> OpenDoor(DoorEvent e)
@@ -138,18 +153,18 @@ public class InventoryScreenManager : Component
     // (PercentRoll(Dex,100), fcn at door.c 0x5ab33); a failed evade springs the trap = close with
     // triggeredTrap so the event chain takes the false (trap) branch. Untrapped locks no-op here →
     // unlimited free retries. The key/Lockpick-item path never reaches this (it bypasses the trap).
-    void OnLockPickFailed()
+    AlbionTask OnLockPickFailed()
     {
         if (!_lockIsTrapped)
-            return;
+            return AlbionTask.CompletedTask;
 
         var leader = Resolve<IParty>().Leader;
         int dex = leader?.Effective?.Attributes?.Dexterity?.Current ?? 0;
         int roll = Resolve<UAlbion.Game.IRandom>().Generate(100);
         if (UAlbion.Game.Combat.DamageCalculator.PercentRoll(dex, roll))
-            return; // evaded — free retry
+            return AlbionTask.CompletedTask; // evaded — free retry
 
-        InventoryClosed(triggeredTrap: true, unlocked: false); // springs the trap (false branch)
+        return CloseAtOnce(triggeredTrap: true, unlocked: false); // springs the trap (false branch)
     }
 
     void SetMode(IEvent e)
@@ -188,14 +203,14 @@ public class InventoryScreenManager : Component
         scene.Add(_screen);
     }
 
-    void LockOpened()
+    AlbionTask LockOpened()
     {
         // RE'd (chest dispatcher 0x58c59): the UnlockedText byte (+5) is shown on the unlock path
         // after a successful unlock — distinct from OpenedText (+4), shown when the lock UI first
         // opened (SetMode). This convergence point covers every unlock method (key/lockpick/skill).
         if (_modeEvent is ILockedInventoryEvent locked && locked.UnlockedText != 255)
             Raise(new TextEvent(locked.UnlockedText, TextLocation.NoPortrait, SheetId.None));
-        InventoryClosed(false, true);
+        return CloseAtOnce(false, true);
     }
 
     void InventoryClosed(bool triggeredTrap, bool unlocked)

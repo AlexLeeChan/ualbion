@@ -15,6 +15,7 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
 
@@ -119,7 +120,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<SyntheticScenarioEvent>(e => BuildSyntheticScenario(e.Name));
         OnAsync<LoadGameEvent>(e => LoadGame(e.Id));
         On<GameOverEvent>(_ => _isOver = true);
-        On<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
+        OnAsync<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
         On<FastClockEvent>(e => TickCount += e.Frames);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
         On<SetTimeEvent>(e => _game.ElapsedTime = e.Time - SavedGame.Epoch);
@@ -1045,10 +1046,13 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
     }
 
-    void SaveGame(ushort id, string name)
+    async AlbionTask SaveGame(ushort id, string name)
     {
         if (_game == null)
             return;
+
+        if (CanSave)
+            await RaiseA(new InventoryReturnItemInHandEvent()); // There is no place for it in the file
 
         if (!CanSave)
         {
