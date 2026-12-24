@@ -53,7 +53,7 @@ public class UseItemTests
     {
         var game = StandOn(Base.Map.DeviceMakerDungeon2D, 65, 200, Base.Item.BucketOfWater, Base.Item.Rope);
 
-        var wrong = game.Exchange.Resolve<ITextFormatter>().Format(Base.SystemText.MapPopup_ThisItemDoesntWorkHere).ToString();
+        var wrong = string.Concat(game.Exchange.Resolve<ITextFormatter>().Format(Base.SystemText.MapPopup_ThisItemDoesntWorkHere).GetBlocks().Select(x => x.Text));
         Use(game, 64, 200, null);
         Assert.Empty(game.Observer.Texts);
 
