@@ -2,6 +2,7 @@
 using System.Globalization;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
 
@@ -28,6 +29,9 @@ public class ItemQuantityDialog : ModalDialog
     public ItemQuantityDialog(int depth, StringId stringId, SpriteId id, int subId, int max, bool useTenths)
         : base(DialogPositioning.Center, depth)
     {
+        On<CloseWindowEvent>(_ => Close());
+        On<RespondEvent>(e => _quantity = Math.Clamp(e.Option, 0, max));
+
         IUiElement itemPic = new UiSpriteElement(id) { SubId = subId }; 
         var topStack = new HorizontalStacker(
             new NonGreedy(new GroupingFrame(itemPic)),

@@ -1,6 +1,7 @@
 ﻿using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Events;
 
@@ -12,4 +13,5 @@ public class YesNoPromptEvent : Event, IQueryEvent<bool>, IVerboseEvent
     [EventConstructor]
     public YesNoPromptEvent(StringId stringId) => StringId = stringId;
     [EventPart("id")] public StringId StringId { get; }
+    public IText Text { get; init; } // If there is something to fill in, e.g. a price
 }

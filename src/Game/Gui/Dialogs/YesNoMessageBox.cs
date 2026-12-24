@@ -30,7 +30,7 @@ class YesNoMessageBox : ModalDialog
                         textFormatter.Format(fallback))
             };
 
-    public YesNoMessageBox(StringId stringId, int depth, ITextFormatter textFormatter) : base(DialogPositioning.Center, depth)
+    public YesNoMessageBox(IText text, int depth, ITextFormatter textFormatter) : base(DialogPositioning.Center, depth)
     {
         On<RespondEvent>(e =>
         {
@@ -38,7 +38,6 @@ class YesNoMessageBox : ModalDialog
             OnButton(e.Option == 1);
         });
 
-        var text = textFormatter.Format(stringId);
         var body = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };
         var yesText = BuildButtonText(text, (BlockId)10, Base.SystemText.MsgBox_Yes, textFormatter);
         var noText = BuildButtonText(text, (BlockId)20, Base.SystemText.MsgBox_No, textFormatter);

@@ -123,6 +123,15 @@ public static class ButtonTheme
         return c;
     }
 
+    /// <summary>Something that is shown but can't be chosen</summary>
+    public static ButtonColorScheme RefusedSlot(ButtonState state)
+    {
+        var c = InventorySlot(state);
+        c.Alpha = 0.8f;
+        c.Background = state is ButtonState.Hover or ButtonState.HoverPressed ? CommonColor.Orange3 : CommonColor.Orange2;
+        return c;
+    }
+
     public static ButtonColorScheme InventoryOuterFrame(ButtonState _) =>
         new()
         {

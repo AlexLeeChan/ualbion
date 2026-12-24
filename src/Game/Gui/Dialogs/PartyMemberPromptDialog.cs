@@ -15,9 +15,17 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// </summary>
 class PartyMemberPromptDialog : ModalDialog
 {
-    public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members, bool isMandatory = false)
+    public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members, bool isMandatory = false, IReadOnlyDictionary<PartyMemberId, TextId> refusals = null)
         : base(DialogPositioning.Center, depth)
     {
+        void Choose(PartyMemberId id)
+        {
+            if (refusals != null && refusals.TryGetValue(id, out var refusal))
+                Raise(new HoverTextEvent(textFormatter.Format(refusal)));
+            else
+                OnButton(id);
+        }
+
         void Cancel()
         {
             if (isMandatory)
@@ -32,7 +40,7 @@ class PartyMemberPromptDialog : ModalDialog
         On<RespondEvent>(e =>
         {
             if (e.Option >= 1 && e.Option <= members.Count)
-                OnButton(members[e.Option - 1].Id);
+                Choose(members[e.Option - 1].Id);
         });
 
         var text = textFormatter.Format(promptId);
@@ -49,11 +57,12 @@ class PartyMemberPromptDialog : ModalDialog
             var button =
                     new Button(pic)
                     {
+                        Theme = refusals?.ContainsKey(member.Id) == true ? ButtonTheme.RefusedSlot : ButtonTheme.Default,
                         IsPressed = true,
                         Padding = -1,
                         Margin = 0,
                     }
-                    .OnClick(() => OnButton(member.Id))
+                    .OnClick(() => Choose(member.Id))
                     .OnHover(() =>
                     {
                         var name = member.Effective.GetName(ReadVar(V.User.Gameplay.Language));
@@ -94,6 +103,7 @@ class PartyMemberPromptDialog : ModalDialog
 
     void Close()
     {
+        Raise(new HoverTextEvent(null)); // Reasons why something can't be chosen don't matter any more
         Remove();
         Closed?.Invoke(this, EventArgs.Empty);
     }

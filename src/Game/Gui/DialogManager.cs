@@ -19,6 +19,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
 
     int MaxLayer => Children.OfType<Dialog>().Select(x => (int?)x.Depth).Max() ?? 0;
 
+    public bool HasDialogs => Children.OfType<Dialog>().Any();
     public T AddDialog<T>(Func<int, T> constructor) where T : ModalDialog
     {
         ArgumentNullException.ThrowIfNull(constructor);
@@ -32,12 +33,14 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         OnQueryAsync<NumericPromptEvent, int>(OnNumericPrompt);
         OnQueryAsync<TextPromptEvent, string>(OnTextPrompt);
         OnQueryAsync<PartyMemberPromptEvent, PartyMemberId>(OnPartyMemberPrompt);
+        OnQueryAsync<ListPromptEvent, int>(OnListPrompt);
+        OnQueryAsync<ItemPromptEvent, int>(OnItemPrompt);
         On<LoadMapPromptEvent>(OnMapNumberPrompt);
         On<ShowCombatPositionsDialogEvent>(_ => AttachChild(new CombatPositionDialog(MaxLayer + 1)));
         On<CombatDialogEvent>(e => AttachChild(new CombatDialog(MaxLayer + 1, e.Battle)));
         OnAsync<ShowBattleLootEvent>(OnShowBattleLoot);
         On<SessionEndingEvent>(_ => CheckSession());
-        OnAsync<ShowMessageEvent>(e => AttachChild(new TextDialog(Resolve<ITextFormatter>().Format(e.TextId), default, MaxLayer + 1)).Task);
+        OnAsync<ShowMessageEvent>(e => AttachChild(new TextDialog(e.Text ?? Resolve<ITextFormatter>().Format(e.TextId), default, MaxLayer + 1)).Task);
     }
 
     // The windows of the previous game disappear with it. Whoever opened them doesn't exist any more, so nobody gets an
@@ -69,7 +72,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     {
         var tf = Resolve<ITextFormatter>();
         var source = new AlbionTaskCore<bool>("DialogManager.OnYesNoPrompt");
-        var dialog = AttachChild(new YesNoMessageBox(e.StringId, MaxLayer + 1, tf));
+        var dialog = AttachChild(new YesNoMessageBox(e.Text ?? tf.Format(e.StringId), MaxLayer + 1, tf));
         dialog.Closed += (_, _) => source.SetResult(dialog.Result);
         return source.Task;
     }
@@ -86,7 +89,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     {
         var tf = Resolve<ITextFormatter>();
         var source = new AlbionTaskCore<int>("DialogManager.OnNumericPrompt");
-        var dialog = AttachChild(new NumericPromptDialog(tf.Format(e.Text), e.Min, e.Max, MaxLayer + 1));
+        var dialog = AttachChild(new NumericPromptDialog(tf.Format(e.Text), e.Min, e.Max, MaxLayer + 1, e.Start));
         dialog.Closed += (_, _) => source.SetResult(dialog.Value);
         return source.Task;
     }
@@ -105,7 +108,23 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         var tf = Resolve<ITextFormatter>();
         var party = Resolve<IParty>();
         var members = party.StatusBarOrder.Where(x => e.Members == null || e.Members.Contains(x.Id)).ToArray();
-        var dialog = AttachChild(new PartyMemberPromptDialog(tf, MaxLayer + 1, e.Prompt, members, e.IsMandatory));
+        var dialog = AttachChild(new PartyMemberPromptDialog(tf, MaxLayer + 1, e.Prompt, members, e.IsMandatory, e.Refusals));
+        dialog.Closed += (_, _) => source.SetResult(dialog.Result);
+        return source.Task;
+    }
+
+    AlbionTask<int> OnListPrompt(ListPromptEvent e)
+    {
+        var source = new AlbionTaskCore<int>("DialogManager.OnListPrompt");
+        var dialog = AttachChild(new ListPromptDialog(Resolve<ITextFormatter>(), MaxLayer + 1, e.Prompt, e.Options));
+        dialog.Closed += (_, _) => source.SetResult(dialog.Result);
+        return source.Task;
+    }
+
+    AlbionTask<int> OnItemPrompt(ItemPromptEvent e)
+    {
+        var source = new AlbionTaskCore<int>("DialogManager.OnItemPrompt");
+        var dialog = AttachChild(new ItemPromptDialog(Resolve<ITextFormatter>(), MaxLayer + 1, e.Prompt, e.Options));
         dialog.Closed += (_, _) => source.SetResult(dialog.Result);
         return source.Task;
     }

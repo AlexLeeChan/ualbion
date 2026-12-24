@@ -8,14 +8,15 @@ namespace UAlbion.Game.Gui.Dialogs;
 
 public class NumericPromptDialog : ModalDialog
 {
-    public NumericPromptDialog(IText text, int min, int max, int depth) : base(DialogPositioning.Center, depth)
+    public NumericPromptDialog(IText text, int min, int max, int depth, int? start = null) : base(DialogPositioning.Center, depth)
     {
         On<CloseWindowEvent>(_ => Close());
+        On<RespondEvent>(e => Value = Math.Clamp(e.Option, min, max));
 
         var textSection = new UiText(text);
         var slider = new Slider(() => Value, x => Value = x, min, max);
         var button = new Button(Base.SystemText.MsgBox_OK).OnClick(Close);
-        Value = min;
+        Value = Math.Clamp(start ?? min, min, max);
 
         // 30
         var stack = new VerticalStacker(
