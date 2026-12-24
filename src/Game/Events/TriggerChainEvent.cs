@@ -10,14 +10,15 @@ public class TriggerChainEvent : IEvent
 {
     public TriggerChainEvent(IEventSet eventSet, ushort entryPoint, EventSource source)
     {
-        EventSet = eventSet ?? throw new ArgumentNullException(nameof(eventSet));
+        EventSet = eventSet;
         Source = source ?? throw new ArgumentNullException(nameof(source));
         EntryPoint = entryPoint;
-        if (entryPoint >= eventSet.Events.Count)
-            throw new InvalidOperationException($"Tried to trigger chain with invalid entry point {entryPoint} (max event index {eventSet.Events.Count - 1})");
     }
 
     public IEventSet EventSet { get; }
+
+    /// <summary>Wrong data or a damaged saved game must not end the program. Whoever runs the chain says so and does nothing.</summary>
+    public bool IsMissing => EventSet == null || EntryPoint >= EventSet.Events.Count;
     public ushort EntryPoint { get; }
     public EventSource Source { get; }
     public EventAction Action { get; init; } // Only for chains that react to an action
@@ -34,6 +35,12 @@ public class TriggerChainEvent : IEvent
     public void Format(IScriptBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        if (IsMissing)
+        {
+            builder.Append($"Triggering missing event {EntryPoint} of {EventSet?.Id.ToString() ?? "nothing"} due to {Source}");
+            return;
+        }
+
         builder.Append("Triggering chain ");
         builder.Append(EventSet.Id);
         builder.Append(":");

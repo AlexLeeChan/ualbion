@@ -183,7 +183,7 @@ public sealed class SelectionHandler3D : GameComponent
 
     static IEvent Deed(Target target, TriggerType type) =>
         target.Person is { HasEvent: true } person
-            ? new TriggerChainEvent(person.State.EventSet, person.State.EventIndex, new EventSource(person.State.Id, type))
+            ? person.BuildEvent(type)
             : new TriggerMapTileEvent(type, target.X, target.Y);
 
     // Rest availability by map RestMode (mapFlags & 0xC): one can wait in towns and camp in dungeons, but not in houses or in the spaceship

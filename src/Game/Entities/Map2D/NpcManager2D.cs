@@ -112,8 +112,8 @@ class NpcManager2D : Component
             }
 
             if (initialise)
-                InitialiseState(npc, state, !game.IsNpcDisabled(_logicalMap.Id, (byte)index), _logicalMap.Events, _logicalMap.TileSize);
-            SetWalk(npc, state);
+                InitialiseState(npc, state, !game.IsNpcDisabled(_logicalMap.Id, (byte)index), _logicalMap.TileSize);
+            SetLinks(npc, state, _logicalMap.Events);
         }
 
         // Re-apply persisted NPC sprite/movement changes (change_npc_* map events) on
@@ -177,14 +177,18 @@ class NpcManager2D : Component
         return _logicalMap.GetUnderlay(x, y)?.SitMode ?? SitMode.None;
     }
 
-    /// <summary>Not only when somebody enters the map: in older saved games of ours it's still missing</summary>
-    internal static void SetWalk(MapNpc npc, NpcState state)
+    /// <summary>
+    /// What leads to the data of the map. Needed after loading a game as well: the events aren't in the file, only the
+    /// number of the first one, and in older saved games of ours the walk is missing.
+    /// </summary>
+    internal static void SetLinks(MapNpc npc, NpcState state, IEventSet mapEvents)
     {
+        state.EventSet = mapEvents;
         if (npc.WaypointOffset != 0) // Maps that don't come from a file of the original don't have it
             state.WaypointDataOffset = npc.WaypointOffset;
     }
 
-    internal static void InitialiseState(MapNpc npc, NpcState state, bool active, IEventSet mapEvents, Vector2 tileSize)
+    internal static void InitialiseState(MapNpc npc, NpcState state, bool active, Vector2 tileSize)
     {
         state.Id = npc.Id;
         state.SpriteOrGroup = npc.SpriteOrGroup;
@@ -196,7 +200,6 @@ class NpcManager2D : Component
         state.ActiveSfx2 = 0xffff;
         state.ActiveSfx3 = 0xffff;
         state.Triggers = npc.Triggers;
-        state.EventSet = mapEvents;
         state.EventIndex = npc.EventIndex;
 
         state.MovementType = npc.Movement;
@@ -211,7 +214,7 @@ class NpcManager2D : Component
         state.Unk1A = 0;
         state.Unk1B = 0;
         state.Unk1D = 0;
-        state.WaypointDataOffset = 0; // See SetWalk
+        state.WaypointDataOffset = 0; // See SetLinks
         state.Unk23 = 0;
         state.Angle = 0;
         state.WaypointIndex = 0;

@@ -290,7 +290,7 @@ public class DungeonMap : GameComponent, IMap
                     npcState = new UAlbion.Formats.Assets.Save.NpcState();
                     game.Npcs[i] = npcState;
                 }
-                NpcManager2D.InitialiseState(npc, npcState, true, _logicalMap.Events, Vector2.One);
+                NpcManager2D.InitialiseState(npc, npcState, true, Vector2.One);
                 (npcState.PixelX, npcState.PixelY) = (0, 0); // Something else in 3D, see Npc3D
             }
 
@@ -309,7 +309,7 @@ public class DungeonMap : GameComponent, IMap
         for (int i = 0; i < _logicalMap.Npcs.Count; i++)
         {
             BuildNpc(_logicalMap.Npcs[i], i, properties, game);
-            NpcManager2D.SetWalk(_logicalMap.Npcs[i], game.Npcs[i]);
+            NpcManager2D.SetLinks(_logicalMap.Npcs[i], game.Npcs[i], _logicalMap.Events);
         }
 
         game.MapIdForNpcs = MapId;

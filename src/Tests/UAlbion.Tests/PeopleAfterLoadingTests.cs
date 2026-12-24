@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UAlbion.Api.Eventing;
+using UAlbion.Base;
+using UAlbion.Config;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Ids;
+using UAlbion.Core;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
+using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.State;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace UAlbion.Tests;
+
+/// <summary>Some people don't simply talk, they have events of their own on the map. These aren't in the saved game, only the number of the first one.</summary>
+[Collection(GameDataCollection.Name)]
+public class PeopleAfterLoadingTests(ITestOutputHelper output)
+{
+    static HeadlessGame Play(string start)
+    {
+        var game = new HeadlessGame(true);
+        game.Do($"new_game {start}");
+        game.Run(0.5f);
+        game.Observer.Errors.Clear();
+        return game;
+    }
+
+    static void Load(HeadlessGame game)
+    {
+        game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+        game.Exchange.FlushQueuedEvents();
+    }
+
+    static List<TriggerChainEvent> Watch(HeadlessGame game)
+    {
+        var chains = new List<TriggerChainEvent>();
+        game.Exchange.Attach(new AdHocComponent("chains", x => x.On<TriggerChainEvent>(e =>
+        {
+            if (e.Source.AssetId.Type != AssetType.Map)
+                chains.Add(e);
+        })));
+        return chains;
+    }
+
+    static T Person<T>(HeadlessGame game, int index) where T : IComponent =>
+        ConversationPlayer.Descendants((Component)game.Exchange.Resolve<IMapManager>().Current)
+            .Concat(ConversationPlayer.Descendants((Component)game.Exchange.Resolve<ISceneManager>().ActiveScene))
+            .OfType<T>()
+            .First(x => x switch { Npc2D a => a.Number == index, Npc3D b => b.Number == index, _ => false });
+
+    /// <summary>All of them. Whoever is away in a new game is called for it.</summary>
+    [GameDataFact]
+    public void EverybodyCanBeTalkedToAfterLoading()
+    {
+        var game = new HeadlessGame(true);
+        var chains = Watch(game);
+        IEvent offer = null;
+        game.Exchange.Attach(new AdHocComponent("menus", x => x.On<ContextMenuEvent>(e =>
+            offer = e.Options.Select(o => o.Event).FirstOrDefault(o => o is TriggerChainEvent))));
+
+        var maps = new HashSet<MapId>();
+        int in2D = 0, in3D = 0;
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => (MapId)x).ToList())
+        {
+            if (game.Assets.LoadMap(id) is not BaseMapData data)
+                continue;
+
+            var people = Enumerable.Range(0, data.Npcs.Count)
+                .Where(i => !data.Npcs[i].Id.IsNone && data.Npcs[i].EventIndex != EventNode.UnusedEventId)
+                .ToList();
+            if (people.Count == 0)
+                continue;
+
+            game.Exchange.Raise(new NewGameEvent(id, 10, 10), null);
+            game.Exchange.FlushQueuedEvents();
+            foreach (var i in people)
+                game.Exchange.Raise(new NpcOnEvent((byte)i), null);
+
+            PartyRulesTests.WithSavedGame(game, () =>
+            {
+                foreach (var i in people)
+                {
+                    Load(game);
+                    var npc = data.Npcs[i];
+                    var where = $"{id} {i} ({npc.Id})";
+                    IEvent talk;
+                    if (data is MapData3D)
+                    {
+                        talk = Person<Npc3D>(game, i).BuildEvent(TriggerType.TalkTo);
+                        in3D++;
+                    }
+                    else
+                    {
+                        offer = null;
+                        var person = Person<Npc2D>(game, i);
+                        person.Receive(new ShowMapMenuEvent(), null);
+                        talk = offer ?? person.BuildInteractionEvent();
+                        Assert.True(offer != null || npc.Type != NpcType.Npc, $"{where} isn't offered to talk");
+                        in2D++;
+                    }
+
+                    chains.Clear();
+                    game.Observer.Errors.Clear();
+                    game.Exchange.Raise(talk, null);
+                    var chain = chains.First();
+                    Assert.False(chain.IsMissing, where);
+                    Assert.Equal((AssetId)id, chain.EventSet.Id);
+                    Assert.Equal(npc.EventIndex, chain.EntryPoint);
+                    Assert.True(game.Observer.Errors.Count == 0, $"{where}: {string.Join(" | ", game.Observer.Errors)}");
+                    maps.Add(id);
+                }
+            });
+        }
+
+        output.WriteLine($"{in2D} in 2D, {in3D} in 3D, on {maps.Count} maps");
+        Assert.Equal((344, 59), (in2D + in3D, maps.Count));
+    }
+
+    /// <summary>In the Hunter Clan somebody comes to the party. After loading a game he ended the program.</summary>
+    [GameDataFact]
+    public void WhoeverComesToThePartyTalksAfterLoading()
+    {
+        const int hunter = 14;
+        var game = Play("Map.HunterClan 10 10");
+        game.Do($"npc_on {hunter}");
+        var chains = Watch(game);
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            Load(game);
+            var npc = game.State.Npcs[hunter];
+            Assert.Equal(NpcMovement.ChaseParty, npc.MovementType);
+            game.Do($"party_jump {npc.X} {npc.Y}");
+            game.Run(0.5f);
+            Assert.Contains(chains, x => x.EntryPoint == npc.EventIndex && x.EventSet.Id == (AssetId)(MapId)Map.HunterClan);
+        });
+    }
+
+    /// <summary>The child in Kenta. After loading a game she said nothing.</summary>
+    [GameDataFact]
+    public void TheChildInKentaTalksAfterLoading()
+    {
+        var game = Play("Map.UmajoKenta 24 4");
+        game.Do("npc_on 1");
+        var talks = new List<StartDialogueEvent>();
+        game.Exchange.Attach(new AdHocComponent("talks", x => x.On<StartDialogueEvent>(talks.Add)));
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            talks.Clear();
+            Load(game);
+            for (int i = 0; i < 40 && talks.Count == 0; i++)
+                game.Run(0.5f);
+
+            Assert.NotEmpty(talks);
+        });
+    }
+
+    /// <summary>Whatever goes wrong with the events of a map or of a saved game, the program goes on</summary>
+    [GameDataTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingEventsAreOnlyReported(bool withoutSet)
+    {
+        const int hunter = 14;
+        var game = Play("Map.HunterClan 10 10");
+        game.Do($"npc_on {hunter}");
+        var npc = game.State.Npcs[hunter];
+        if (withoutSet)
+            npc.EventSet = null;
+        else
+            npc.EventIndex = 0xfffe;
+
+        game.Do($"party_jump {npc.X} {npc.Y}");
+        game.Observer.Errors.Clear();
+        game.Run(0.5f);
+        var error = Assert.Single(game.Observer.Errors);
+        Assert.Contains("missing event", error, StringComparison.Ordinal);
+        Assert.True(game.Exchange.Resolve<IClock>().IsRunning);
+        Assert.Empty(game.Exchange.Resolve<IEventManager>().Contexts);
+    }
+}

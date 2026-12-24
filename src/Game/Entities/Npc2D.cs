@@ -38,6 +38,7 @@ public class Npc2D : Component
     int _targetX;
     int _targetY;
 
+    internal byte Number => _npcNumber;
     public override string ToString() => $"Npc {_npcNumber} @ ({_state.X},{_state.Y}) {_state.Id} {_sprite.Id}";
 
     public Npc2D(Container sceneObjects, NpcState state, MapNpc definition, byte npcNumber, bool isLarge, Vector3 tileSize, Func<int, int, SitMode> getSitMode = null)
@@ -222,7 +223,7 @@ public class Npc2D : Component
         e.Propagating = false;
     }
 
-    IEvent BuildInteractionEvent()
+    internal IEvent BuildInteractionEvent()
     {
         if (_state.EventIndex != EventNode.UnusedEventId)
             return new TriggerChainEvent(

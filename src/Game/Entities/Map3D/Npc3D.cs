@@ -80,7 +80,7 @@ public class Npc3D : GameComponent
     float SecondsPerStep => GameTime.SecondsPerStep / ReadVar(GameTime.Speed(MapType.ThreeD));
     internal NpcState State => _state;
     public byte Number => _number;
-    internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId && _state.EventSet != null;
+    internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId;
     /// <summary>A monster or the like that sees the party. It is no use to lie down then</summary>
     internal bool IsWatching { get; private set; }
     public Vector2 Position => _position;
@@ -369,9 +369,11 @@ public class Npc3D : GameComponent
         if (IsMonster || !IsPresent || (_state.Triggers & TriggerTypes.Normal) == 0 || !HasEvent)
             return false;
 
-        Raise(new TriggerChainEvent(_state.EventSet, _state.EventIndex, new EventSource(_state.Id, TriggerType.Normal)));
+        Raise(BuildEvent(TriggerType.Normal));
         return true;
     }
+
+    internal TriggerChainEvent BuildEvent(TriggerType type) => new(_state.EventSet, _state.EventIndex, new EventSource(_state.Id, type));
 
     bool HasFreeWayTo((int X, int Y) target)
     {
