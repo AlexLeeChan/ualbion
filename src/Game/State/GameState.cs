@@ -28,6 +28,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     const int HoursPerDay = 24;
 
     readonly SheetApplier _sheetApplier;
+    readonly StatusConditionTicker _ticker;
     SavedGame _game;
     Party _party;
     CharacterSheet _leader;
@@ -208,7 +209,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
         AttachChild(new InventoryManager(GetWriteableInventory, GetItem));
         _sheetApplier = AttachChild(new SheetApplier());
-        AttachChild(new StatusConditionTicker());
+        _ticker = AttachChild(new StatusConditionTicker(() => GrowsTired));
         AttachChild(new LeaderSelector());
         _sounds = AttachChild(new MapSounds());
         AttachChild(new UAlbion.Game.Audio.AmbientSoundManager());
@@ -334,6 +335,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     void OnModifyDays(ModifyDaysEvent e) // Only SetAmount + AddAmount
     {
+        ForgetTiredness();
         switch (e.Operation)
         {
             case NumericOperation.SetAmount:
@@ -355,6 +357,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     void OnModifyHours(ModifyHoursEvent e) // Only SetAmount + AddAmount
     {
+        ForgetTiredness();
         switch (e.Operation)
         {
             case NumericOperation.SetAmount:
@@ -373,6 +376,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     void OnModifyMTicks(ModifyMTicksEvent e) // Only SetAmount + AddAmount
     {
+        ForgetTiredness();
         switch (e.Operation)
         {
             case NumericOperation.SetAmount:
@@ -429,8 +433,14 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
     }
 
+    bool _isSkippingTime;
+
+    /// <summary>Nobody gets tired while he sleeps or waits, nor in the spaceship.</summary>
+    bool GrowsTired => !_isSkippingTime && ((TryResolve<IMapManager>()?.Current?.MapData as BaseMapData)?.Flags & MapFlags.TorontoAutomap) is not > 0;
+
     void AdvanceTimeInHours(int hours)
     {
+        _isSkippingTime = true;
         // The original advances bulk time (rest, wait, inn stays) through the normal
         // hour tick (fcn.000439b3), so the per-hour processing — EveryHour map event
         // chains, the poison drain, the fatigue counter, dungeon light decay — runs for
@@ -441,25 +451,23 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         {
             var before = Time;
             _game.ElapsedTime += TimeSpan.FromHours(1);
-            // STATE-01: EventExchange.Raise skips the sender's OWN subscriptions, so GameState's
-            // per-hour handler (fatigue + spell-duration decay) never ran for bulk-advanced hours.
-            // Invoke it directly, and BEFORE the Raise: in the natural GameClock path the parent's
-            // handler runs before child subscribers (StatusConditionTicker), so the fatigue counter
-            // must already be incremented when the ticker reads it — raising first made the 48h
-            // exhaustion check permanently one hour late on bulk advances.
-            ProcessHourElapsed();
+            ProcessHourElapsed(); // Raise skips the handlers of the sender
             Raise(HourElapsedEvent.Instance);
             if (Time.Date != before.Date)
                 Raise(DayElapsedEvent.Instance);
         }
+
+        _isSkippingTime = false;
     }
 
     void ProcessHourElapsed()
     {
         if (_game == null) return;
-        if (_game.HoursSinceResting < ushort.MaxValue) _game.HoursSinceResting++; // fatigue clock (rest resets it)
-        _game.TickActiveSpells(); // shield/light entries decay hourly (fcn.000605ed)
         BurnTorches();
+        _game.TickActiveSpells();
+        if (GrowsTired && _game.HoursSinceResting < ushort.MaxValue)
+            _game.HoursSinceResting++;
+        _ticker.OnHour();
     }
 
     // Torch burn (RE docs/re/RE_MISC7.md §D, fcn.00049584): once per hour, decrement the charge byte
@@ -1027,11 +1035,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_XIsSickAndHeFeelsHisBodyBeingPermanentlyDamaged));
     }
 
-    /// <summary>
-    /// City "Wait" (RestMode 0): prompt for an hour count (SYSTEXTS 724) and advance the
-    /// clock — no recovery, no ration cost. Blocked by active hostile monsters, the same
-    /// flag that gates Rest (popup builder 0x2204e).
-    /// </summary>
+    /// <summary>In towns one can only wait. It makes nobody tired, and nobody recovers.</summary>
     async AlbionTask OnWait(PartyWaitEvent _)
     {
         if (_game == null)
@@ -1048,7 +1052,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (hours <= 0 || _game == null)
             return;
 
-        OnModifyHours(new ModifyHoursEvent(NumericOperation.AddAmount, (ushort)hours));
+        AdvanceTimeInHours(hours);
         Info($"The party waits for {hours} hours.");
     }
 

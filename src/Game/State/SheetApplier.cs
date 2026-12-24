@@ -225,8 +225,10 @@ public class SheetApplier : Component
     {
         static void Penalise(CharacterAttribute attr, int num, int den)
         {
-            if (attr == null || attr.Backup != 0)
-                return; // already penalised — don't stack
+            if (attr == null)
+                return;
+
+            // There may be an old value from the last time, the original never deletes it
             attr.Backup = attr.Current;
             attr.Current = (ushort)(attr.Current * num / den);
         }

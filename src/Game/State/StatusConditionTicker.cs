@@ -1,85 +1,75 @@
 using System;
+using System.Linq;
 using UAlbion.Api.Eventing;
-using UAlbion.Config;
 using UAlbion.Formats.Assets.Sheets;
-using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 
 namespace UAlbion.Game.State;
 
 /// <summary>
-/// Hourly condition effects, per the RE'd original semantics (docs/re/RE_COMBAT.md
-/// "Placeholder formulas" item 7): there is NO timed decay of conditions — they are
-/// cure-only (spells, healers, rest for Exhausted), and the combat-scoped ones
-/// (Irritated/Asleep/Panicking/Fleeing/Paralysed) batch-clear when combat ends.
-/// The only over-time effects (hour tick fcn.00043acc + odd-hour fatigue fcn.00039362):
-///   - Poisoned: drains 1-5 LP per game hour.
-///   - Awake &gt; 24 h: "Everyone is getting tired" message (odd hours).
-///   - Awake &gt; 48 h: Exhausted set (stat penalties applied by SheetApplier — STR×¾,
-///     other attributes/skills ×½ with backups); members ALREADY Exhausted lose 10 % of
-///     current LP per odd-hour check.
+/// What an hour does to the party. Nothing heals by itself. Poison takes a few life points, and whoever doesn't sleep gets
+/// tired after a day and exhausted after two, which costs him a lot of his strength and later his life.
 /// </summary>
 public class StatusConditionTicker : GameComponent
 {
-    int _poisonSeed;
-    bool _oddHour;
+    const int HoursUntilTired = 24;
+    const int HoursUntilExhausted = 48;
+    const int MaxPoisonDamage = 5;
+    readonly Func<bool> _growsTired;
 
-    public StatusConditionTicker()
-    {
-        On<HourElapsedEvent>(_ => TickAll());
-    }
+    /// <param name="growsTired">Not while time is skipped</param>
+    public StatusConditionTicker(Func<bool> growsTired) => _growsTired = growsTired;
 
-    void TickAll()
+    /// <summary>Called when the hours since the last night have been counted</summary>
+    public void OnHour()
     {
-        var party = TryResolve<IParty>();
-        var state = TryResolve<IGameState>();
-        if (party == null || state == null)
+        if (TryResolve<IParty>() is not { } party || TryResolve<IGameState>() is not { } state)
             return;
 
-        // STATE-04: the original gates the fatigue block on the game-clock hour-of-day parity
-        // (fcn.00043acc, 0x153b2e % 2), NOT a per-event toggle — a load or odd-count bulk advance
-        // permanently flipped the phase relative to the real clock. Read it off Time.Hour.
-        _oddHour = (state.Time.Hour & 1) != 0;
+        var random = Resolve<IRandom>();
+        foreach (var x in party.StatusBarOrder.Where(x => Has(x, PlayerConditions.Poisoned) && !Has(x, PlayerConditions.Unconscious)).ToList())
+            Hurt(x, Math.Max(1, random.Generate(MaxPoisonDamage + 1))); // So 1 comes up twice as often
 
-        if (_oddHour && state.HoursSinceResting > 24 && state.HoursSinceResting <= 48)
-        {
-            var tf = TryResolve<Text.ITextFormatter>();
-            if (tf != null)
-                Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Misc_EveryoneIsGettingTired)));
-        }
-
-        foreach (var pm in party.StatusBarOrder)
-        {
-            var combat = pm?.Apparent?.Combat;
-            if (combat == null)
-                continue;
-
-            var target = new TargetId(AssetType.PartyMember, pm.Id.Id);
-
-            // Poison drains 1-5 LP per game hour until cured.
-            if ((combat.Conditions & PlayerConditions.Poisoned) != 0 && combat.LifePoints.Current > 0)
-            {
-                var rng = TryResolve<IRandom>();
-                int drain = 1 + (rng?.Generate(5) ?? (_poisonSeed++ % 5));
-                Raise(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)drain));
-            }
-
-            if (!_oddHour)
-                continue;
-
-            bool exhausted = (combat.Conditions & PlayerConditions.Exhausted) != 0;
-            if (state.HoursSinceResting > 48 && !exhausted)
-            {
-                // Sets the condition; SheetApplier backs up + reduces the stats.
-                Raise(new ChangeStatusEvent(target, PlayerCondition.Exhausted, NumericOperation.SetToMaximum));
-            }
-            else if (exhausted && combat.LifePoints.Current > 1)
-            {
-                // Already exhausted: 10 % of current LP per 2-hour check.
-                int drain = Math.Max(1, combat.LifePoints.Current / 10);
-                Raise(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)drain));
-            }
-        }
+        if (_growsTired() && state.Time.Hour % 2 == 1)
+            CheckTiredness(party, state.HoursSinceResting);
     }
+
+    void CheckTiredness(IParty party, int hours)
+    {
+        if (hours <= HoursUntilTired)
+            return;
+
+        if (hours <= HoursUntilExhausted)
+        {
+            Tell(Base.SystemText.Misc_EveryoneIsGettingTired);
+            return;
+        }
+
+        bool isNew = false;
+        foreach (var x in party.StatusBarOrder.Where(x => !Has(x, PlayerConditions.Unconscious)).ToList())
+        {
+            if (Has(x, PlayerConditions.Exhausted))
+            {
+                Hurt(x, x.Effective.Combat.LifePoints.Current / 10);
+                continue;
+            }
+
+            isNew = true;
+            Raise(new ChangeStatusEvent(x.Id, PlayerCondition.Exhausted, NumericOperation.SetToMaximum)); // See SheetApplier
+        }
+
+        if (isNew)
+            Tell(Base.SystemText.Misc_EverybodyIsExhausted);
+    }
+
+    static bool Has(IPlayer x, PlayerConditions condition) => (x.Effective.Combat.Conditions & condition) != 0;
+
+    void Hurt(IPlayer x, int points)
+    {
+        if (points > 0)
+            Raise(new DataChangeEvent(x.Id, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)points));
+    }
+
+    void Tell(Base.SystemText text) => _ = WithFrozenClock(this, async x => await x.RaiseA(new ShowMessageEvent(text)));
 }
