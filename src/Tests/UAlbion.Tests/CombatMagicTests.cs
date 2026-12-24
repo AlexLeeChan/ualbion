@@ -245,6 +245,19 @@ public class CombatMagicTests
         Assert.Equal(100, fight.LifePoints("Tom"));
     }
 
+    /// <summary>The branch of the thorns bends to the left, comes back and goes a bit to the right. The pictures themselves say how far</summary>
+    [GameDataFact]
+    public void TheRootOfTheBranchIsMeasuredTest()
+    {
+        var branch = new HeadlessGame().Assets.LoadTexture((SpriteId)Base.CombatGfx.ThornSwipe);
+        var roots = Enumerable.Range(0, branch.Regions.Count).Select(x => PictureRoot.Find(branch, x)).ToList();
+        Assert.InRange(roots[0], -2, 2);
+        Assert.InRange(roots.Min(), -35, -25);
+        Assert.InRange(roots.Max(), 8, 18);
+        Assert.True(roots.IndexOf(roots.Min()) < roots.IndexOf(roots.Max()));
+        Assert.InRange(roots[^1], -2, 2);
+    }
+
     /// <summary>14 points are missing, each costs two life points without any stamina</summary>
     [GameDataTheory] // G5
     [InlineData(28, true)]
