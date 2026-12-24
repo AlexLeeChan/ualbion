@@ -119,7 +119,7 @@ public class MapData2D : BaseMapData
 
         map.SerdesZones(s);
         map.SerdesEvents(mapping, map.MapType, s);
-        map.SerdesNpcWaypoints(s);
+        map.SerdesNpcWaypoints(s, startOffset);
         if (map.Events.Any())
             map.SerdesChains(s, 250);
 

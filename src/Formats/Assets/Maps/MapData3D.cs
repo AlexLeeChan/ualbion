@@ -74,6 +74,7 @@ public class MapData3D : BaseMapData
     {
         ArgumentNullException.ThrowIfNull(s);
 
+        var startOffset = s.Offset;
         var map = existing ?? new MapData3D { Id = id };
         map.Flags = s.EnumU16(nameof(Flags), map.Flags); // 0
         _ = s.UInt8("MapType", (byte)map.MapType); // 2
@@ -131,7 +132,7 @@ public class MapData3D : BaseMapData
         }
 
         map.SerdesEvents(mapping, map.MapType, s);
-        map.SerdesNpcWaypoints(s);
+        map.SerdesNpcWaypoints(s, startOffset);
         map.SerdesAutomap(s);
         map.SerdesChains(s, 64);
 

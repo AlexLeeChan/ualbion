@@ -113,6 +113,7 @@ class NpcManager2D : Component
 
             if (initialise)
                 InitialiseState(npc, state, !game.IsNpcDisabled(_logicalMap.Id, (byte)index), _logicalMap.Events, _logicalMap.TileSize);
+            SetWalk(npc, state);
         }
 
         // Re-apply persisted NPC sprite/movement changes (change_npc_* map events) on
@@ -176,6 +177,13 @@ class NpcManager2D : Component
         return _logicalMap.GetUnderlay(x, y)?.SitMode ?? SitMode.None;
     }
 
+    /// <summary>Not only when somebody enters the map: in older saved games of ours it's still missing</summary>
+    internal static void SetWalk(MapNpc npc, NpcState state)
+    {
+        if (npc.WaypointOffset != 0) // Maps that don't come from a file of the original don't have it
+            state.WaypointDataOffset = npc.WaypointOffset;
+    }
+
     internal static void InitialiseState(MapNpc npc, NpcState state, bool active, IEventSet mapEvents, Vector2 tileSize)
     {
         state.Id = npc.Id;
@@ -203,7 +211,7 @@ class NpcManager2D : Component
         state.Unk1A = 0;
         state.Unk1B = 0;
         state.Unk1D = 0;
-        state.WaypointDataOffset = 0;
+        state.WaypointDataOffset = 0; // See SetWalk
         state.Unk23 = 0;
         state.Angle = 0;
         state.WaypointIndex = 0;

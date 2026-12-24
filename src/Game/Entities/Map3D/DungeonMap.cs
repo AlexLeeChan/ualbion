@@ -46,8 +46,13 @@ public class DungeonMap : GameComponent, IMap
         _sceneObjects = new($"MapObjects_{mapId}");
 
         OnAsync<TriggerMapTileEvent>(TileTriggered);
-        On<MapInitEvent>(e => { if (!e.IsSavedGame) FireEventChains(TriggerType.MapInit, true); });
-        On<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
+        On<MapInitEvent>(e =>
+        {
+            _isArriving = !e.IsSavedGame;
+            if (!e.IsSavedGame)
+                FireEventChains(TriggerType.MapInit, true);
+        });
+        On<FastClockEvent>(_ => CheckForNextStep());
         On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
         On<PartyJumpEvent>(e => _jumpGoal = (e.X, e.Y));
@@ -293,7 +298,11 @@ public class DungeonMap : GameComponent, IMap
         }
 
         for (int i = 0; i < _logicalMap.Npcs.Count; i++)
+        {
             BuildNpc(_logicalMap.Npcs[i], i, properties, game);
+            NpcManager2D.SetWalk(_logicalMap.Npcs[i], game.Npcs[i]);
+        }
+
         game.MapIdForNpcs = MapId;
 
         // Build props

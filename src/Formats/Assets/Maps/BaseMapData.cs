@@ -251,7 +251,7 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
     }
 #endif
 
-    protected void SerdesNpcWaypoints(ISerdes s)
+    protected void SerdesNpcWaypoints(ISerdes s, long startOffset)
     {
         ArgumentNullException.ThrowIfNull(s);
         for (var index = 0; index < Npcs.Count; index++)
@@ -260,6 +260,7 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
             if (npc == null) continue;
             s.Begin("NpcWaypoints" + index);
 
+            npc.WaypointOffset = !npc.Id.IsNone && npc.HasWaypoints(Flags) ? (uint)(s.Offset - startOffset) : 0;
             if (!npc.Id.IsNone) // If Id is 0 then NPC is inactive and has no waypoint data at all.
                 npc.LoadWaypoints(s, npc.HasWaypoints(Flags));
             else 
