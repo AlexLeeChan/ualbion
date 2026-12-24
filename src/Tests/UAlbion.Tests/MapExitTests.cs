@@ -114,7 +114,16 @@ public class MapExitTests(ITestOutputHelper output)
         var game = new HeadlessGame(true);
         Do(game, "new_game Map.TorontoBegin 31 76");
         game.Run(1);
+        ReadOn(game);
         return game;
+    }
+
+    // Nobody walks behind a text, e.g. Tom's dream
+    static void ReadOn(HeadlessGame game)
+    {
+        var clock = game.Exchange.Resolve<IClock>();
+        var events = game.Exchange.Resolve<IEventManager>();
+        game.Finish(() => clock.IsRunning && events.Contexts.Count == 0, "texts on arrival");
     }
 
     /// <summary>Asks for the goal in the moment in which the party enters the square, and lets nothing happen there</summary>
@@ -159,6 +168,7 @@ public class MapExitTests(ITestOutputHelper output)
                 Do(game, $"party_jump {way.X - way.Dx} {way.Y - way.Dy}");
                 Do(game, $"party_turn {Walk2D.DirectionOf(way.Dx, way.Dy)}"); // Turning round sets off events as well
                 asker.Forget();
+                game.Exchange.Raise(new StartClockEvent(), null); // Texts don't stop anybody here: this is about the squares only
                 for (int i = 0; i < 4 && asker.Entered == null; i++)
                 {
                     game.Exchange.Raise(new PartyMoveEvent(way.Dx, way.Dy), null);
@@ -265,6 +275,7 @@ public class MapExitTests(ITestOutputHelper output)
         foreach (var way in ways)
         {
             Do(game, $"load_map {way.Map}");
+            ReadOn(game);
             Do(game, $"party_jump {way.X - way.Dx} {way.Y - way.Dy}");
             Do(game, $"party_turn {Walk2D.DirectionOf(way.Dx, way.Dy)}"); // Turning round sets off events as well
             var start = maps.Current;
