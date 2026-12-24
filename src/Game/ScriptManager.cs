@@ -1,4 +1,5 @@
-﻿using UAlbion.Api.Eventing;
+﻿using System.Linq;
+using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
@@ -52,7 +53,7 @@ public class ScriptManager : GameComponent
         var nodes = new EventNode[events.Count];
 
         // Create, link and add all the nodes.
-        for (ushort i = 0; i < events.Count;     i++) nodes[i] = new EventNode(i, events[i]);
+        for (ushort i = 0; i < events.Count;     i++) nodes[i] = new EventNode(i, Translate(events[i]));
         for (ushort i = 0; i < events.Count - 1; i++) nodes[i].Next = nodes[i + 1];
 
         // The texts belong to whatever started the script: an NPC, an item or the map
@@ -61,6 +62,9 @@ public class ScriptManager : GameComponent
         var source = new EventSource(mapManager.Current.MapId, TriggerType.Default); // TODO: Is there a better trigger type for this?
         var trigger = new TriggerChainEvent(set, 0, source);
         var context = Context as EventContext;
+        if (events.Any(x => x is PlayAnimationEvent or StartAnimEvent))
+            Raise(new SceneViewEvent());
+
         await RaiseA(trigger);
 
         // If the script took the party to another map, then the rest of the chain that started it is void.
@@ -75,6 +79,14 @@ public class ScriptManager : GameComponent
         Raise(new CameraUnlockEvent());
         Raise(new ReleaseNpcsEvent());
     }
+
+    /// <summary>The same words mean squares when the game itself moves the camera, and pixels in scripts</summary>
+    static IEvent Translate(IEvent e) => e switch
+    {
+        CameraJumpEvent jump => new SceneCameraJumpEvent(jump.X, jump.Y),
+        CameraMoveEvent move => new SceneCameraMoveEvent(move.X, move.Y),
+        _ => e
+    };
 
     void Dump(DumpScriptEvent dumpScriptEvent)
     {
