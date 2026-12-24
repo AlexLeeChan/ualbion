@@ -253,6 +253,7 @@ public class MapTimeTests(ITestOutputHelper output)
     {
         // A guard at the gate of Jirinaar. He is 55 to 60 cm wide to each side
         var game = Play("Map.110 45 56");
+        game.Exchange.Raise(new UAlbion.Formats.MapEvents.EventChainOffEvent(UAlbion.Formats.MapEvents.SwitchOperation.Set, 18, Base.Map.Jirinaar), null); // Otherwise he speaks first and sends the party back
         var guard = game.Exchange.Resolve<INpcBodies>().All.First(x => x.IsPresent && x.Position == new Vector2(45.5f, 55.5f));
         game.Do("party_turn North");
         DungeonTests.Hold(game, "party_move_3d 0 1", 2);
