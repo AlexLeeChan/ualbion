@@ -29,6 +29,13 @@ public class GameClock : ServiceComponent<IClock>, IClock
         On<StopClockEvent>(_ => IsRunning = false);
         On<ToggleClockEvent>(_ => IsRunning = !IsRunning);
         On<EngineUpdateEvent>(OnEngineUpdate);
+        On<SessionEndingEvent>(_ =>
+        {
+            // Otherwise the clock of the next game would stop when the update is over
+            _currentUpdate = null;
+            _ticksRemaining = 0;
+            IsRunning = false;
+        });
         OnAsync<WallClockTimerEvent>(StartTimer);
 
         OnAsync<GameUpdateEvent>(e =>

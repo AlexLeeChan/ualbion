@@ -4,6 +4,7 @@ using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.Events.Transitions;
 using UAlbion.Game.State;
 
@@ -17,6 +18,7 @@ public class ItemTransitionManager : GameComponent
     {
         OnAsync<LinearItemTransitionEvent>(e => LinearFromUiPositions(e.ItemId, e.FromX, e.FromY, e.ToX, e.ToY, e.TransitionTime));
         OnAsync<LinearMapItemTransitionEvent>(e => LinearFromTilePosition(e.X, e.Y, e.ItemId, e.TransitionTime));
+        On<SessionEndingEvent>(_ => RemoveAllChildren());
         OnAsync<GravityItemTransitionEvent>(e => GravityFromNormPosition(new Vector2(e.FromNormX, e.FromNormY), e.ItemId));
     }
 

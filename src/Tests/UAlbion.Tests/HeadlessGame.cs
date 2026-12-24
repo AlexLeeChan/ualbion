@@ -20,6 +20,7 @@ using UAlbion.Game.Combat;
 using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
+using UAlbion.Game.Gui.Inventory;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
@@ -56,29 +57,47 @@ sealed class HeadlessGame
         return AssetSystem.SetupSimple(new FileSystem(GameDataFactAttribute.BasePath), AssetMapping.Global, "Albion");
     }
 
-    public HeadlessGame()
+    /// <param name="isComplete">
+    /// With the real maps, clocks, fades and the screens for chests and merchants. Time only passes in <see cref="Run"/>.
+    /// </param>
+    public HeadlessGame(bool isComplete = false)
     {
         Exchange = LoadAssets();
         State = new GameState();
-        Observer = new TestObserver();
-        Maps = new TestMapManager();
+        Observer = new TestObserver(!isComplete);
+        Maps = isComplete ? null : new TestMapManager();
         Exchange
             .Register<ICommonColors>(new CommonColors())
             .Register<IBatchManager<SpriteKey, SpriteInfo>>(new BatchManager<SpriteKey, SpriteInfo>(static (key, f) => f.CreateSpriteBatch(key)))
             .Attach(new MockGameFactory())
             .Attach(new MockCursorManager())
             .Attach(new GameWindow(720, 480, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height))
-            .Attach(new TestClock())
+            .Attach(isComplete ? new GameClock() : new TestClock())
             .Attach(BuildScenes())
             // From here on in the same order as in Albion.cs, as that decides who handles an event first
             .Attach(State)
             .Attach(new UAlbion.Game.Magic.PartyMagicMenu())
             .Attach(new RandomNumberGenerator())
-            .Attach(new VideoManager())
+            .Attach(new VideoManager());
+
+        if (isComplete)
+        {
+            Exchange
+                .Attach(new PlaceActionManager())
+                .Attach(new SlowClock())
+                .Attach(new IdleClock())
+                .Attach(new CombatClock())
+                .Attach(new ScreenFadeManager())
+                .Attach(new CollisionManager())
+                .Attach(new InventoryScreenManager())
+                .Attach(new ItemTransitionManager());
+        }
+
+        Exchange
             .Attach(new EventChainManager())
             .Attach(new EventActionManager())
             .Attach(new Querier())
-            .Attach(Maps)
+            .Attach(isComplete ? new MapManager() : Maps)
             .Attach(new SceneStack())
             .Attach(new TextFormatter())
             .Attach(new TextManager())
@@ -140,6 +159,19 @@ sealed class HeadlessGame
             throw new InvalidOperationException($"\"{what}\" caused errors: {string.Join(" | ", Observer.Errors)}");
     }
 
+    /// <summary>Let the time pass, without any input from the player. Only for the complete game.</summary>
+    public void Run(float seconds)
+    {
+        const float frame = 1 / 30.0f;
+        for (float t = 0; t < seconds; t += frame)
+        {
+            Exchange.Raise(new BeginFrameEvent(), null);
+            Exchange.Raise(new EngineUpdateEvent(frame), null);
+            Exchange.Raise(new LayoutEvent(), null);
+            Exchange.FlushQueuedEvents();
+        }
+    }
+
     public SceneId Scene => Exchange.Resolve<ISceneManager>().ActiveSceneId;
 
     /// <summary>Everything that is open in the active scene</summary>
@@ -176,7 +208,7 @@ class TestObserver : Component
     public List<string> Sounds { get; } = []; // Those that last until the party leaves the map
     public bool IsGameOver { get; private set; }
 
-    public TestObserver()
+    public TestObserver(bool skipDelays)
     {
         On<TextEvent>(e => Texts.Add(e.ToString()));
         On<DescriptionTextEvent>(e => Texts.Add(e.Source.ToString()));
@@ -197,7 +229,8 @@ class TestObserver : Component
         On<TeleportEvent>(e => Seen.Add(e));
         On<ShowMessageEvent>(e => Seen.Add(e));
         On<PartyMemberPromptEvent>(e => Seen.Add(e));
-        OnAsync<WallClockTimerEvent>(_ => AlbionTask.CompletedTask);
+        if (skipDelays)
+            OnAsync<WallClockTimerEvent>(_ => AlbionTask.CompletedTask);
     }
 }
 

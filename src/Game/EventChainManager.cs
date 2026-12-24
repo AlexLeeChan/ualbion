@@ -171,8 +171,12 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
 
         context.Status = EventContextStatus.Completing;
 
-        if (context.IsAborted) // Whatever aborted the chain also takes care of the clock
-            return;
+        if (context.IsAborted)
+        {
+            // Whoever started the chain belongs to the game that has ended. He must not go on either, e.g. with the
+            // next chain of the old map, so this never completes. Whatever aborted the chain takes care of the clock.
+            await new AlbionTaskCore("Aborted event chain").UntypedTask;
+        }
 
         if (context.ClockWasRunning)
             Raise(StartClockEvent.Instance);

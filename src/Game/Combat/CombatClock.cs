@@ -24,6 +24,12 @@ public class CombatClock : Component
         On<StartCombatClockEvent>(_ => IsRunning = true);
         On<StopCombatClockEvent>(_ => IsRunning = false);
         On<EngineUpdateEvent>(OnEngineUpdate);
+        On<SessionEndingEvent>(_ => // See GameClock
+        {
+            _currentUpdate = null;
+            _ticksRemaining = 0;
+            IsRunning = false;
+        });
 
         OnAsync<CombatUpdateEvent>(e =>
         {

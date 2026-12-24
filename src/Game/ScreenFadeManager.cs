@@ -52,6 +52,11 @@ public class ScreenFadeManager : ServiceComponent<IScreenFade>, IScreenFade
         OnAsync<WipeEvent>(OnWipe);
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
         On<UnloadMapEvent>(_ => Clear());
+        On<SessionEndingEvent>(_ =>
+        {
+            _pending = null; // Whoever waits for it is gone
+            Clear();
+        });
     }
 
     async AlbionTask OnWipe(WipeEvent e)

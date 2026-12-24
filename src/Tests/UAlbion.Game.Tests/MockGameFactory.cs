@@ -6,6 +6,7 @@ using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Game.Entities;
 using UAlbion.Game.Entities.Map2D;
+using UAlbion.Game.Settings;
 
 namespace UAlbion.Game.Tests;
 
@@ -35,8 +36,17 @@ public class MockGameFactory : Component, IGameFactory
     public RenderableBatch<SpriteKey, SpriteInfo> CreateSpriteBatch(SpriteKey key) => new MockSpriteBatch<SpriteInfo>(key, _disableSprites);
     public RenderableBatch<SpriteKey, BlendedSpriteInfo> CreateBlendedSpriteBatch(SpriteKey key) => new MockSpriteBatch<BlendedSpriteInfo>(key, _disableBlendedSprites);
 
-    public IMapLayer CreateMapLayer(LogicalMap2D logicalMap, ITileGraphics tileset, Vector2 tileSize)
-        => throw new NotImplementedException();
+    public IMapLayer CreateMapLayer(LogicalMap2D logicalMap, ITileGraphics tileset, Vector2 tileSize) => new MockMapLayer();
+
+    class MockMapLayer : Component, IMapLayer
+    {
+        public int? HighlightIndex { get; set; }
+        public int FrameNumber { get; set; }
+        public bool IsUnderlayActive { get; set; }
+        public bool IsOverlayActive { get; set; }
+        public DebugFlags DebugFlags { get; set; }
+        public void SetTile(int index, MapTile tile) { }
+    }
 
     static void DisableSprites(Span<SpriteInfo> instances)
     {

@@ -157,7 +157,8 @@ public class EventCoverageTests
             case PromptPlayerNumericEvent: game.Exchange.Raise(new CloseWindowEvent(), null); break;
         }
 
-        game.Finish(() => task.IsCompleted, e.ToString());
+        // An event chain that leads to the end of the game never comes back
+        game.Finish(() => task.IsCompleted || game.Observer.IsGameOver, e.ToString());
     }
 
     /// <summary>
