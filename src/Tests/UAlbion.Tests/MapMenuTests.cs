@@ -32,7 +32,7 @@ public class MapMenuTests
     }
 
     /// <summary>The menu with one entry, and a click on it</summary>
-    static void Choose(HeadlessGame game, IEvent deed)
+    internal static void Choose(HeadlessGame game, IEvent deed)
     {
         var menu = (ContextMenu)game.Exchange.EnumerateRecipients(typeof(ContextMenuEvent)).Single(x => x is ContextMenu);
         game.Exchange.Raise(new ContextMenuEvent(default, new LiteralText("Menu"), [new ContextMenuOption(new LiteralText("Deed"), deed, ContextMenuGroup.Actions)]), null);

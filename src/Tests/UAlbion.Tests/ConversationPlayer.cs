@@ -38,8 +38,10 @@ class ConversationPlayer : Component
 
     /// <param name="wanted">The standard option to pick, MainText to just leave</param>
     /// <param name="input">The word to enter, or the name of the item to show</param>
-    public ConversationPlayer(BlockId wanted, string input)
+    /// <param name="firstAnswer">Which of its own answers it gives first, the next ones follow in turn</param>
+    public ConversationPlayer(BlockId wanted, string input, int firstAnswer = 0)
     {
+        _answersGiven = firstAnswer;
         _wanted = wanted;
         _input = input;
         _wasAsked = wanted == BlockId.MainText;
@@ -67,7 +69,7 @@ class ConversationPlayer : Component
 
     static string GetText(ConversationOption option) => string.Concat(option.Text.GetBlocks().Select(x => x.Text));
 
-    void Step(HeadlessGame game)
+    internal void Step(HeadlessGame game)
     {
         var dialogs = (Component)Resolve<IDialogManager>();
         List<T> Find<T>() => Descendants(dialogs).OfType<T>().ToList();
@@ -88,6 +90,12 @@ class ConversationPlayer : Component
 
         if (Find<ItemPromptDialog>() is [var things, ..])
         {
+            if (_input == null) // Somebody offers a service and wants to know for which thing
+            {
+                Raise(new RespondEvent(1));
+                return;
+            }
+
             int index = things.Options.ToList().FindIndex(x => Letters(game.Assets.LoadStringSafe(game.Assets.LoadItem(x.Slot.Item).Name))
                 .Contains(Letters(_input), StringComparison.OrdinalIgnoreCase));
             Assert.True(index >= 0, $"Nobody has {_input}");
