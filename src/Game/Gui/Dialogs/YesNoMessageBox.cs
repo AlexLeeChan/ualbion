@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
@@ -21,14 +22,13 @@ class YesNoMessageBox : ModalDialog
         Closed?.Invoke(this, EventArgs.Empty);
     }
 
-    static TextFilter BuildButtonText(IText text, BlockId blockNumber, TextId fallback, ITextFormatter textFormatter) =>
+    static TextFilter BuildButtonText(IText text, int? block, TextId standard, ITextFormatter textFormatter) =>
         new(x => { x.Alignment = TextAlignment.Center; return true; })
-            {
-                Source = 
-                    new TextFallback(
-                        new TextFilter(x => x.BlockId == blockNumber) { Source = text },
-                        textFormatter.Format(fallback))
-            };
+        {
+            Source = block is { } number
+                ? new TextFilter(x => (int)x.BlockId == number) { Source = text }
+                : textFormatter.Format(standard)
+        };
 
     public YesNoMessageBox(IText text, int depth, ITextFormatter textFormatter) : base(DialogPositioning.Center, depth)
     {
@@ -39,10 +39,13 @@ class YesNoMessageBox : ModalDialog
         });
 
         var body = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };
-        var yesText = BuildButtonText(text, (BlockId)10, Base.SystemText.MsgBox_Yes, textFormatter);
-        var noText = BuildButtonText(text, (BlockId)20, Base.SystemText.MsgBox_No, textFormatter);
 
-        // TODO: Block0 = yes text, Block1 = no text.
+        // Some questions of the maps and conversations bring their own answers, in the blocks 0 and 1 of the text. One alone doesn't count
+        var blocks = text.GetBlocks().Select(x => (int)x.BlockId).ToHashSet();
+        bool hasAnswers = blocks.Contains(0) && blocks.Contains(1);
+        IText yesText = BuildButtonText(text, hasAnswers ? 0 : null, Base.SystemText.MsgBox_Yes, textFormatter);
+        IText noText = BuildButtonText(text, hasAnswers ? 1 : null, Base.SystemText.MsgBox_No, textFormatter);
+
         var elements = new VerticalStacker(
             new Spacing(0, 5),
             new FixedSizePanel(231, 30, new UiText(body)),
