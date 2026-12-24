@@ -34,7 +34,7 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
 
     protected override void Unsubscribed() => Resolve<ICollisionManager>()?.Unregister(this);
 
-    const int PartyClass = 0;
+    const int PartyClass = Collision3DStep.PartyClass;
     static uint ClassBit(int collisionClass) => 0x08u << Math.Clamp(collisionClass, 0, 3);
 
     float TileSize => _logicalMap.Labyrinth?.EffectiveWallWidth ?? 512f;
@@ -48,8 +48,8 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
 
     public bool IsTileBlocked(int tileX, int tileY, int collisionClass)
     {
-        if (tileX < 0 || tileY < 0 || tileX >= _logicalMap.Width || tileY >= _logicalMap.Height)
-            return true; // off-map counts as solid (fcn.0001eeb8 bounds check)
+        if (tileX < 1 || tileY < 1 || tileX >= _logicalMap.Width || tileY >= _logicalMap.Height)
+            return true; // Outside of the map. The first row and column are made up, see BaseMapData.OffsetX
 
         uint bit = ClassBit(collisionClass);
 
@@ -80,22 +80,29 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
         if (group == null || objects == null)
             return false;
 
-        uint bit = ClassBit(collisionClass);
         float tileSize = TileSize;
-        float subX = (posX - tx) * tileSize; // world units within the tile, like the original
-        float subZ = (posZ - tz) * tileSize;
+        return Hits(group, _logicalMap.Labyrinth, (posX - tx) * tileSize, (tz + 1 - posZ) * tileSize, collisionClass);
+    }
 
+    /// <summary>
+    /// Is a point inside one of the solid objects of a group (Check_3D_object_group_collision)?
+    /// All coordinates are in cm, from the south-west corner of the field, or of the field that a person is standing in.
+    /// </summary>
+    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, float east, float north, int collisionClass)
+    {
+        uint bit = ClassBit(collisionClass);
         foreach (var sub in group.SubObjects)
         {
-            if (sub == null) continue;
-            if (sub.ObjectInfoNumber >= objects.Count) continue;
-            var info = objects[sub.ObjectInfoNumber];
-            if (info == null) continue;
-            if ((info.Collision & bit) == 0) continue;
+            if (sub == null || sub.ObjectInfoNumber >= labyrinth.Objects.Count)
+                continue;
 
-            float half = info.MapWidth / 2f;
-            if (half <= 0) continue;
-            if (MathF.Abs(subX - sub.X) < half && MathF.Abs(subZ - sub.Z) < half)
+            var info = labyrinth.Objects[sub.ObjectInfoNumber];
+            if (info == null || (info.Collision & bit) == 0)
+                continue;
+
+            int half = info.MapWidth / 2;
+            var place = labyrinth.Place(sub);
+            if (east >= place.X - half && east < place.X + half && north >= place.Z - half && north < place.Z + half)
                 return true;
         }
 

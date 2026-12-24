@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace UAlbion.Game.Entities.Map3D;
 
@@ -18,6 +19,28 @@ namespace UAlbion.Game.Entities.Map3D;
 /// </summary>
 public static class Collision3DStep
 {
+    public const int PartyClass = 0;
+
+    /// <summary>How close one gets to a wall, in fields: a quarter, but at least 50 cm (Get_3D_edge_area)</summary>
+    public static float MarginFor(float tileSize) => MathF.Max(MathF.Floor(tileSize / 4), 50) / tileSize;
+
+    /// <summary>
+    /// Go as far as possible: the whole step, otherwise only its east-west or its north-south part (Make_3D_move).
+    /// That makes the party glide along walls.
+    /// </summary>
+    public static Vector2 Slide(ICollisionManager detector, Vector2 position, Vector2 step, float marginTiles, int collisionClass)
+    {
+        bool isPossible(Vector2 s) => s != Vector2.Zero && IsAllowed(detector, position.X, position.Y, s.X, s.Y, marginTiles, collisionClass);
+        if (isPossible(step))
+            return step;
+
+        var alongX = step with { Y = 0 };
+        var alongY = step with { X = 0 };
+        bool isXFirst = step.X > -step.Y; // The original counts from south to north and compares with the sign
+        var (first, second) = isXFirst ? (alongX, alongY) : (alongY, alongX);
+        return isPossible(first) ? first : isPossible(second) ? second : Vector2.Zero;
+    }
+
     public static bool IsAllowed(
         ICollisionManager detector,
         float posX, float posZ,      // current position, tile units
