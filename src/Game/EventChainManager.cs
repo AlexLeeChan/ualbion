@@ -146,11 +146,9 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         if (context.Status != EventContextStatus.Ready)
             return;
 
-        var oldContext = Context;
-        Context = context; // Set thread-local context for all components
-
         while (context.Node != null)
         {
+            Context = context; // For all components. Whatever happened during the last event may have left its own here
             var node = context.Node;
             context.Status = EventContextStatus.Running;
             try
