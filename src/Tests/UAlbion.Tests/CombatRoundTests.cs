@@ -291,6 +291,56 @@ public class CombatRoundTests
         Assert.InRange(fight.LifePoints(0), 1, 899);
     }
 
+    [GameDataFact] // O8, F5
+    public void AMagicItemIsUsedUntilItIsEmptyTest()
+    {
+        foreach (bool original in new[] { false, true })
+        {
+            var fight = new TestFight("Drirr");
+            fight.Place("Drirr", 24);
+            if (original)
+                fight.UseOriginalFaults();
+            fight.Item(Base.Item.Dagger, x => x.Spell = Base.Spell.LightningStrike);
+            fight.Item(Base.Item.Sword, x => x.Spell = Base.Spell.FrostSplinter);
+            fight.Change("Tom", x =>
+            {
+                x.Attributes.Speed.Current = 20;
+                x.Inventory.Slots[0].Set(Base.Item.Dagger, 1, 0, 2);
+            });
+            fight.Change("Drirr", x => x.Inventory.Slots[0].Set(Base.Item.Sword, 1, 0, 9));
+            fight.Start((Skrinn1, 0));
+            fight.Change(0, x => (x.Combat.BaseAttack, x.Combat.LifePoints.Current, x.Combat.LifePoints.Max) = (0, 9000, 9000));
+            fight.Give("Tom", CombatAction.UseItem, 0, default, Base.Item.Dagger);
+            fight.Give("Drirr", CombatAction.UseItem, 0, default, Base.Item.Sword);
+
+            fight.Round();
+            Assert.Equal((1, 8), (fight.Sheet("Tom").Inventory.Slots[0].Charges, fight.Sheet("Drirr").Inventory.Slots[0].Charges));
+            Assert.InRange(fight.LifePoints(0), 1, 8999);
+            Assert.Equal(CombatAction.UseItem, fight.Order("Drirr").Action);
+            Assert.Equal(original ? CombatAction.None : CombatAction.UseItem, fight.Order("Tom").Action); // His wasn't the last spell
+
+            fight.Round();
+            Assert.Equal(CombatAction.None, fight.Order("Tom").Action); // Empty now
+        }
+    }
+
+    [GameDataFact] // M11, E5
+    public void WhoeverFleesTakesHisThingsAlongTest()
+    {
+        var fight = new TestFight();
+        fight.Start((Skrinn1, 0));
+        fight.Change(0, x =>
+        {
+            (x.Morale, x.ExperienceReward) = (0, 100);
+            x.Inventory.Slots[3].Set(Base.Item.Torch, 2);
+        });
+        int before = fight.Sheet("Tom").Combat.ExperiencePoints;
+        fight.Round();
+        Assert.Equal(CombatResult.Victory, fight.Result);
+        Assert.Equal(before + 100, fight.Sheet("Tom").Combat.ExperiencePoints);
+        Assert.Equal(["TextDialog"], fight.Game.Windows.Where(x => x is not CombatDialog).Select(x => x.GetType().Name));
+    }
+
     [GameDataFact] // O9
     public void TheEnemiesComeCloserAtOnceTest()
     {
