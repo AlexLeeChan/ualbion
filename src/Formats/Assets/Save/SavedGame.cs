@@ -342,7 +342,7 @@ public class SavedGame
             return "Invalid";
 
         s.UInt16(nameof(Unk0), 0);
-        return s.AlbionString(nameof(Name), null, nameLength);
+        return SavedGameName.FromBytes(s.Bytes(nameof(Name), null, nameLength));
     }
 
     // npcMapType: the gfx type to (de)serialize NPC sprites with. SAVE passes the live map's type
@@ -353,9 +353,10 @@ public class SavedGame
         ArgumentNullException.ThrowIfNull(s);
         save ??= new SavedGame();
 
-        ushort nameLength = s.UInt16("NameLength", (ushort)(save.Name?.Length ?? 0));
+        var name = SavedGameName.ToBytes(save.Name);
+        ushort nameLength = s.UInt16("NameLength", (ushort)name.Length);
         save.Unk0 = s.UInt16(nameof(Unk0), save.Unk0);
-        save.Name = s.AlbionString(nameof(Name), save.Name, nameLength);
+        save.Name = SavedGameName.FromBytes(s.Bytes(nameof(Name), name, nameLength));
 
         save.MagicNumber = s.UInt32(nameof(MagicNumber), save.MagicNumber);
         ApiUtil.Assert(save.MagicNumber == 0x25051971, $"Magic number was expected to be 0x25051971 but it was 0x{save.MagicNumber:x}"); // Must be someone's birthday

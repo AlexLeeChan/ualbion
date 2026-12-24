@@ -8,7 +8,7 @@ namespace UAlbion.Formats.Assets;
 
 public class FontDefinition
 {
-    readonly Dictionary<char, (int regionNumber, int advance)> _charInfo = [];
+    readonly Dictionary<char, (int regionNumber, int advance, int top)> _charInfo = [];
     readonly List<(IReadOnlyTexture<byte>, Region)> _sourceRegions = [];
     readonly List<Region> _destRegions = [];
     SpriteSheetLayout _layout;
@@ -30,6 +30,7 @@ public class FontDefinition
     public int Margin { get; set; } = 1; // Default whitespace pixels to include in advance when not overriden by kerning
     public List<FontComponent> Components { get; set; } = [];
     public Dictionary<char, Dictionary<char, int>> Kerning { get; set; } = [];
+    public Dictionary<char, DrawnGlyph> Drawn { get; set; } = []; // Letters that none of the components has
 
     public bool SupportsCharacter(char c) => _charInfo.ContainsKey(c);
     public int GetAdvance(char c, char nextChar)
@@ -39,6 +40,9 @@ public class FontDefinition
 
         return _charInfo.TryGetValue(c, out var value) ? value.advance : SpaceSize;
     }
+
+    /// <summary>How many rows of the letter are above the line</summary>
+    public int GetTop(char c) => _charInfo.TryGetValue(c, out var value) ? value.top : 0;
 
     public Region GetRegion(char c) =>
         _charInfo.TryGetValue(c, out var value)
@@ -53,22 +57,54 @@ public class FontDefinition
             if (region == null)
                 continue;
 
-            var buffer = texture.GetRegionBuffer(region);
-            int width = 0;
-            for (int j = 0; j < buffer.Height; j++)
-            {
-                var row = buffer.GetRow(j);
-                for (int i = 0; i < row.Length; i++)
-                    if (row[i] != 0 && i > width)
-                        width = i;
-            }
-            width++;
-
-            var trimmed = new Region(region.X, region.Y, width, region.Height, texture.Width, texture.Height, region.Layer);
-            _charInfo[c] = (_sourceRegions.Count, width + Margin);
-            _sourceRegions.Add((texture, trimmed));
+            AddGlyph(c, texture, region, 0);
         }
+    }
 
+    void AddGlyph(char c, IReadOnlyTexture<byte> texture, Region region, int top)
+    {
+        var buffer = texture.GetRegionBuffer(region);
+        int width = 0;
+        for (int j = 0; j < buffer.Height; j++)
+        {
+            var row = buffer.GetRow(j);
+            for (int i = 0; i < row.Length; i++)
+                if (row[i] != 0 && i > width)
+                    width = i;
+        }
+        width++;
+
+        var trimmed = new Region(region.X, region.Y, width, region.Height, texture.Width, texture.Height, region.Layer);
+        _charInfo[c] = (_sourceRegions.Count, width + Margin, top);
+        _sourceRegions.Add((texture, trimmed));
+    }
+
+    void AddDrawnGlyphs()
+    {
+        foreach (var (c, glyph) in Drawn)
+        {
+            if (_charInfo.ContainsKey(c))
+                continue;
+
+            ReadOnlyImageBuffer<byte> letter = default;
+            if (glyph.Base != 0)
+            {
+                if (!_charInfo.TryGetValue(glyph.Base, out var info))
+                    continue;
+
+                var (source, region) = _sourceRegions[info.regionNumber];
+                letter = source.GetRegionBuffer(region);
+            }
+
+            var pixels = glyph.Draw(letter, LineHeight, out var width);
+            int height = LineHeight + glyph.Top;
+            var whole = new Region(0, 0, width, height, width, height, 0);
+            AddGlyph(c, new SimpleTexture<byte>(null, $"Drawn {c}", width, height, pixels, [whole]), whole, glyph.Top);
+        }
+    }
+
+    void Arrange()
+    {
         _layout = SpriteSheetUtil.ArrangeSpriteSheet(_sourceRegions.Count, 1, x => _sourceRegions[x].Item1.GetRegionBuffer(_sourceRegions[x].Item2));
         for (int i = 0; i < _sourceRegions.Count; i++)
         {
@@ -92,8 +128,11 @@ public class FontDefinition
                 PopulateRegions(component, texture);
             }
 
-            if (_layout == null)
+            if (_sourceRegions.Count == 0)
                 throw new InvalidOperationException($"Could not build sprite-sheet layout for font {fontId}");
+
+            AddDrawnGlyphs();
+            Arrange();
         }
 
         var metaId = new MetaFontId(fontId, inkId);

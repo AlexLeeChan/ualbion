@@ -99,7 +99,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
                 // Adjust texture coordinates slightly to avoid bleeding
                 // var texOffset = subImage.TexOffset.Y + 0.1f / font.Height;
 
-                var normPosition = window.UiToNormRelative(offset, 0);
+                var normPosition = window.UiToNormRelative(offset, -font.Definition.GetTop(c) * scale);
                 var baseInstance = new SpriteInfo(SpriteFlags.TopLeft, new Vector3(normPosition, 0),
                     window.UiToNormRelative(subImage.Size * scale), subImage);
 
