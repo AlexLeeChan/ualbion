@@ -18,7 +18,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
     // must NOT crash the whole game during text layout, which it used to via AssetNotFoundException).
     MetaFont ResolveFont(TextBlock block)
     {
-        var family = block.Style == TextStyle.Big ? Base.Font.Bold : Base.Font.Regular;
+        const Base.Font family = Base.Font.Regular;
         var font = Assets.LoadFont(family, block.InkId);
         if (font == null)
         {
@@ -28,6 +28,9 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
         return font;
     }
 
+    // Big letters are the same ones twice as large
+    static int ScaleOf(TextBlock block) => block.Style == TextStyle.Big ? 2 : 1;
+
     public Vector2 Measure(TextBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
@@ -36,17 +39,18 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
         if (font == null || block.Text == null)
             return Vector2.Zero;
 
+        int scale = ScaleOf(block);
         for (var index = 0; index < block.Text.Length; index++)
         {
             var c = block.Text[index];
             int nextIndex = index + 1;
             var nextChar = nextIndex < block.Text.Length ? block.Text[nextIndex] : ' ';
-            offset += font.GetAdvance(c, nextChar);
+            offset += font.GetAdvance(c, nextChar) * scale;
             if (block.Style is TextStyle.Fat or TextStyle.FatAndHigh)
                 offset++;
         }
 
-        return new Vector2(offset + 1, font.Definition.LineHeight + 1); // +1 for the drop shadow
+        return new Vector2(offset + scale, (font.Definition.LineHeight + 1) * scale); // Room for the drop shadow
     }
 
     public PositionedSpriteBatch BuildRenderable(TextBlock block, DrawLayer layer, Rectangle? scissorRegion, object caller)
@@ -60,7 +64,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
         var text = block.Text ?? "";
         var isFat = block.Style is TextStyle.Fat or TextStyle.FatAndHigh;
 
-        int offset = 0;
+        int offset = 0, scale = ScaleOf(block);
         var flags = SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.ClampEdges;
         scissorRegion = scissorRegion == null ? null : Resolve<IGameWindow>().UiToPixel(scissorRegion.Value);
         var key = new SpriteKey(font.Texture, SpriteSampler.Point, layer, flags, scissorRegion);
@@ -86,7 +90,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
 
                 if (!font.SupportsCharacter(c))
                 {
-                    offset += font.Definition.SpaceSize;
+                    offset += font.Definition.SpaceSize * scale;
                     continue;
                 }
 
@@ -97,7 +101,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
 
                 var normPosition = window.UiToNormRelative(offset, 0);
                 var baseInstance = new SpriteInfo(SpriteFlags.TopLeft, new Vector3(normPosition, 0),
-                    window.UiToNormRelative(subImage.Size), subImage);
+                    window.UiToNormRelative(subImage.Size * scale), subImage);
 
                 instances[n] = baseInstance;
                 instances[n + 1] = baseInstance;
@@ -118,16 +122,16 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
                 else
                 {
                     instances[n].Flags |= SpriteFlags.DropShadow;
-                    instances[n].OffsetBy(new Vector3(window.UiToNormRelative(1, 1), 0));
+                    instances[n].OffsetBy(new Vector3(window.UiToNormRelative(scale, scale), 0));
                 }
 
-                offset += font.GetAdvance(c, nextChar);
+                offset += font.GetAdvance(c, nextChar) * scale;
                 n += isFat ? 4 : 2;
             }
         }
         finally { lease.Unlock(lockWasTaken); }
 
-        var size = new Vector2(offset + 1, font.Definition.LineHeight + 1); // +1 for the drop shadow
+        var size = new Vector2(offset + scale, (font.Definition.LineHeight + 1) * scale); // Room for the drop shadow
         return new PositionedSpriteBatch(lease, size);
     }
 
