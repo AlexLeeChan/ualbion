@@ -65,6 +65,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         On<IdentifyInventorySlotEvent>(OnIdentifySlot);
         On<RechargeInventorySlotEvent>(OnRechargeSlot);
         On<DestroyCursedEquipmentEvent>(OnDestroyCursed);
+        On<TakeOffEverythingEvent>(OnTakeOffEverything);
 
         ItemInHand = new ReadOnlyItemSlot(_hand);
     }
@@ -142,6 +143,9 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     {
         if (slot.Id.Id.Type != InventoryType.Player || slot.Item.Type != AssetType.Item || !CanItemBeTaken(slot))
             return true; // Cursed items are refused later on
+
+        if (TryResolve<IParty>() is { } party && party[new PartyMemberId(AssetType.PartyMember, slot.Id.Id.Id)] == null)
+            return true; // He has left the party and doesn't need it any more
 
         var item = slot.Item;
         var type = slot.Id.Slot.IsBodyPart() ? ActionType.UnequipItem : ActionType.DropItem;
@@ -1128,6 +1132,20 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             slot.Enchantment++;
         Info($"[Inv] Recharged {slot.Item} to {slot.Charges}/{item.MaxCharges} charges (enchant {slot.Enchantment}/{item.MaxEnchantmentCount})");
         Raise(new InventoryChangedEvent(invId));
+    }
+
+    // Even curses don't hold here. What doesn't fit into the backpack stays where it is.
+    void OnTakeOffEverything(TakeOffEverythingEvent e)
+    {
+        var inventory = _getInventory(new InventoryId(e.MemberId));
+        foreach (var slot in inventory.EnumerateBodyParts())
+        {
+            var free = inventory.BackpackSlots.FirstOrDefault(x => x.Item.IsNone);
+            if (free != null && !slot.Item.IsNone)
+                free.TransferFrom(slot, null, _getItem);
+        }
+
+        Update(inventory.Id);
     }
 
     void OnDestroyCursed(DestroyCursedEquipmentEvent e)

@@ -1,6 +1,9 @@
 ﻿using System.Linq;
 using UAlbion.Api.Eventing;
+using UAlbion.Config;
 using UAlbion.Core.Events;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
@@ -25,6 +28,7 @@ public class InventoryScreenManager : Component
         OnQueryAsync<ChestEvent, bool>(OpenChest);
         OnQueryAsync<DoorEvent, bool>(OpenDoor);
         OnAsync<MerchantEvent>(TalkToMerchant);
+        OnAsync<DistributeItemsEvent>(Distribute);
         On<InventoryOpenEvent>(e => SetDisplayedPartyMember(e.PartyMemberId));
         On<InventorySetPageEvent>(e => _page = e.Page);
         On<InventoryOpenPositionEvent>(e =>
@@ -33,7 +37,7 @@ public class InventoryScreenManager : Component
             if (party?.StatusBarOrder.Count > e.Position)
                 SetDisplayedPartyMember(party.StatusBarOrder[e.Position].Id);
         });
-        On<InventoryCloseEvent>(_ => Close());
+        OnAsync<InventoryCloseEvent>(_ => Close());
         On<SessionEndingEvent>(_ =>
         {
             _modeEvent = new InventoryOpenEvent(PartyMemberId.None);
@@ -60,12 +64,43 @@ public class InventoryScreenManager : Component
         return _source.Task.AsUntyped;
     }
 
-    void Close()
+    AlbionTask Distribute(DistributeItemsEvent e)
+    {
+        if (LeftBehind(e).IsEmpty)
+            return AlbionTask.CompletedTask;
+
+        _source?.SetResult(false);
+        _source = new AlbionTaskCore<bool>("InventoryScreenManager.Distribute");
+        SetMode(e);
+        return _source.Task.AsUntyped;
+    }
+
+    IInventory LeftBehind(DistributeItemsEvent e) => Resolve<IGameState>().GetInventory(new InventoryId(e.PartyMemberId));
+
+    // What the party leaves behind stays with whoever left. Nothing important may get lost that way.
+    async AlbionTask Close()
     {
         if (TryResolve<IDialogManager>()?.HasDialogs == true) // First things first
         {
             Raise(new DismissMessageEvent());
             return;
+        }
+
+        if (_modeEvent is DistributeItemsEvent e)
+        {
+            var assets = Resolve<IAssetManager>();
+            var inventory = LeftBehind(e);
+            if (inventory.EnumerateAll().Any(x => x.Item.Type == AssetType.Item && (assets.LoadItem(x.Item).Flags & ItemFlags.PlotItem) != 0))
+            {
+                await RaiseA(new ShowMessageEvent(Base.SystemText.Combat_YouveLeftAVitalItem));
+                return;
+            }
+
+            if (!inventory.IsEmpty && !await RaiseQueryA(new YesNoPromptEvent(Base.SystemText.Combat_DoYouWantToLeaveTheRestOfTheItems)))
+                return;
+
+            if (_modeEvent != e) // Another game was loaded, or it was closed twice
+                return;
         }
 
         InventoryClosed(false, false);
@@ -149,7 +184,7 @@ public class InventoryScreenManager : Component
     {
         _screen?.Remove();
         var scene = Resolve<ISceneManager>().GetScene(SceneId.Inventory);
-        _screen = new InventoryScreen(_modeEvent, _activeCharacter, () => _page);
+        _screen = new InventoryScreen(_modeEvent, _activeCharacter, () => _page, _modeEvent is DistributeItemsEvent e ? LeftBehind(e) : null);
         scene.Add(_screen);
     }
 

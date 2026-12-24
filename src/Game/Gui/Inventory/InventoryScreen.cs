@@ -1,6 +1,7 @@
 ﻿using System;
 using UAlbion.Api.Eventing;
 using UAlbion.Core;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events.Inventory;
@@ -13,7 +14,8 @@ public class InventoryScreen : Dialog
     public InventoryScreen(
         IEvent modeEvent,
         PartyMemberId activeCharacter,
-        Func<InventoryPage> getPage) : base(DialogPositioning.TopLeft)
+        Func<InventoryPage> getPage,
+        IInventory leftBehind = null) : base(DialogPositioning.TopLeft)
     {
         ArgumentNullException.ThrowIfNull(modeEvent);
         ArgumentNullException.ThrowIfNull(getPage);
@@ -24,6 +26,7 @@ public class InventoryScreen : Dialog
                 InventoryOpenEvent _ => new InventoryCharacterPane(activeCharacter, getPage),
                 MerchantEvent me => new InventoryMerchantPane(me.MerchantId),
                 ChestEvent ce => ce.PickDifficulty == 0 ? (IUiElement)new InventoryChestPane(ce.ChestId) : new InventoryLockPane(ce),
+                DistributeItemsEvent => new InventoryLeftBehindPane(leftBehind),
                 DoorEvent de => new InventoryLockPane(de),
                 _ => throw new InvalidOperationException($"Unexpected inventory mode event {modeEvent}")
             };

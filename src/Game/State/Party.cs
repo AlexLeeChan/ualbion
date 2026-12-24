@@ -9,6 +9,7 @@ using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Gui.Inventory;
 using UAlbion.Game.Text;
 
@@ -159,10 +160,24 @@ public class Party : ServiceComponent<IParty>, IParty
         if (removed && HomeNpcIndex.TryDecode(e.Unk6, out var map, out var slot))
             Raise(new ModifyNpcOffEvent(SwitchOperation.Clear, slot, map));
         SetLastResult(removed);
-
-        if (!removed || !wasLeader || _walkOrder.Count == 0)
+        if (!removed)
             return;
 
+        if (wasLeader && _walkOrder.Count > 0)
+            await ReplaceLeader();
+
+        if (e.GivesBackEquipment && _statusBarOrder.Count > 0)
+        {
+            Raise(new TakeOffEverythingEvent(e.PartyMemberId));
+            await RaiseA(new DistributeItemsEvent(e.PartyMemberId));
+        }
+
+        if (context != null) // The events above may have changed it
+            context.LastEventResult = true;
+    }
+
+    async AlbionTask ReplaceLeader()
+    {
         var next = _statusBarOrder.Find(x => PlayerConditionMasks.CanLead(_characterSheets[x.Id.ToSheet()]));
         bool isDark = TryResolve<IScreenFade>()?.IsDark ?? false;
         if (next == null && isDark)
@@ -181,9 +196,6 @@ public class Party : ServiceComponent<IParty>, IParty
         SetLeader((next ?? _walkOrder[0]).Id);
         if (!isDark)
             await RaiseA(new SelectLeaderEvent());
-
-        if (context != null) // The events above may have changed it
-            context.LastEventResult = true;
     }
 
     bool RemoveMember(PartyMemberId id)

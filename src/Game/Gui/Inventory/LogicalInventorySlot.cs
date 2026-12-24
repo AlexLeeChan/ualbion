@@ -19,6 +19,9 @@ public class LogicalInventorySlot : UiElement
     readonly VisualInventorySlot _visual;
     int _version = 1;
 
+    /// <summary>The owner has left the party. Nobody can use his things before they are taken.</summary>
+    public bool IsLeftBehind { get; init; }
+
     public LogicalInventorySlot(InventorySlotId id)
     {
         On<InventoryChangedEvent>(e =>
@@ -253,6 +256,12 @@ public class LogicalInventorySlot : UiElement
             S(Base.SystemText.InvPopup_Examine),
             new InventoryExamineEvent(item.Id),
             ContextMenuGroup.Actions));
+
+        if (IsLeftBehind)
+        {
+            Raise(new ContextMenuEvent(window.PixelToUi(cursorManager.Position), heading, options));
+            return;
+        }
 
         if (item.TypeId == ItemType.Document && _id.Id.Type == InventoryType.Player)
         {

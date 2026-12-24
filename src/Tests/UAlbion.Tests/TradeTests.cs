@@ -343,4 +343,89 @@ public class TradeTests
             Assert.Equal(1, Count(player, "Tom", Base.Item.Dagger));
         });
     }
+
+    // ------------------------------------------------------------------ leaving
+
+    static AlbionTask Leave(ServicePlayer player, string name, int mode)
+    {
+        var e = Event.Parse($"remove_party_member PartyMember.{name} {mode} 65535", out _);
+        player.Play(e);
+        return AlbionTask.CompletedTask;
+    }
+
+    [GameDataFact]
+    public void WhoLeavesGivesBackHisEquipmentTest()
+    {
+        var player = new ServicePlayer("Sira");
+        player.Wear("Sira", ItemSlotId.Neck, Base.Item.PowerAmulet, ItemSlotFlags.Cursed); // Not even that is a problem
+        player.Give("Sira", Base.Item.StrengthAmulet); // Important
+        int gold = player.Gold("Sira");
+        Assert.True(gold > 0);
+
+        Leave(player, "Sira", 0);
+        Assert.Equal(["Tom"], player.Game.Members);
+        Assert.True(player.IsScreenOpen);
+        Assert.All(player.Sheet("Sira").Inventory.EnumerateBodyParts(), x => Assert.True(x.Item.IsNone));
+
+        void Take(ItemId item)
+        {
+            var slot = player.Slot("Sira", item).Id;
+            player.Game.Do(new InventoryPickupEvent(99, slot.Id, slot.Slot));
+            player.Game.Do(new InventoryGiveItemEvent(Base.PartyMember.Tom));
+        }
+
+        Take(Base.Item.PowerAmulet);
+        Assert.Equal(1, Count(player, "Tom", Base.Item.PowerAmulet));
+
+        player.Clear();
+        player.Close();
+        Assert.Equal(["Combat_YouveLeftAVitalItem"], player.Messages);
+        Assert.True(player.IsScreenOpen);
+
+        Take(Base.Item.StrengthAmulet);
+        player.Close(No); // Some things are still there
+        Assert.True(player.IsScreenOpen);
+        player.Close(Yes);
+        Assert.False(player.IsScreenOpen);
+        Assert.Equal(gold, player.Gold("Sira")); // What nobody wants he keeps
+    }
+
+    [GameDataFact]
+    public void NotEveryoneGivesBackHisEquipmentTest()
+    {
+        foreach (int mode in new[] { 1, 3 })
+        {
+            var player = new ServicePlayer("Sira");
+            Leave(player, "Sira", mode);
+            Assert.False(player.IsScreenOpen);
+            Assert.False(player["Sira"].Inventory.IsEmpty);
+        }
+
+        var poor = new ServicePlayer("Sira");
+        foreach (var slot in poor.Sheet("Sira").Inventory.EnumerateAll())
+        {
+            if (slot.Id.Slot.IsSpecial()) slot.Amount = 0;
+            else slot.Clear();
+        }
+
+        Leave(poor, "Sira", 2);
+        Assert.False(poor.IsScreenOpen);
+    }
+
+    [GameDataFact]
+    public void NothingGetsLostWithAFullBackpackTest()
+    {
+        var player = new ServicePlayer("Sira");
+        var inventory = player.Sheet("Sira").Inventory;
+        foreach (var slot in inventory.BackpackSlots.Where(x => x.Item.IsNone))
+            slot.Item = Base.Item.Sword;
+        player.Wear("Sira", ItemSlotId.Neck, Base.Item.PowerAmulet);
+        int count = inventory.EnumerateAll().Count(x => x.Item.Type == AssetType.Item);
+
+        Leave(player, "Sira", 0);
+        Assert.Equal(count, inventory.EnumerateAll().Count(x => x.Item.Type == AssetType.Item));
+        player.Game.Do(new InventoryPickupEvent(1, inventory.Id, ItemSlotId.Neck)); // It's still where it was
+        player.Game.Do(new InventoryGiveItemEvent(Base.PartyMember.Tom));
+        Assert.Equal(1, Count(player, "Tom", Base.Item.PowerAmulet));
+    }
 }
