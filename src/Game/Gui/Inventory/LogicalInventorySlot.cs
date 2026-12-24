@@ -21,6 +21,9 @@ public class LogicalInventorySlot : UiElement
 
     /// <summary>The owner has left the party. Nobody can use his things before they are taken.</summary>
     public bool IsLeftBehind { get; init; }
+    /// <summary>Things that lie around. Nobody can put anything back</summary>
+    public bool IsJunkPile { get; init; }
+    internal bool IsRefusingItems => IsJunkPile && !Resolve<IInventoryManager>().ItemInHand.Item.IsNone;
 
     public LogicalInventorySlot(InventorySlotId id)
     {
@@ -75,6 +78,9 @@ public class LogicalInventorySlot : UiElement
             })
             .OnClick(() =>
             {
+                if (IsRefusingItems)
+                    return;
+
                 var inputBinder = Resolve<IInputBinder>();
                 if (inputBinder.IsCtrlPressed)
                     Raise(new InventoryPickupEvent(null, _id.Id, _id.Slot));
@@ -85,7 +91,11 @@ public class LogicalInventorySlot : UiElement
                 else
                     Raise(new InventorySwapEvent(_id.Id, _id.Slot));
             })
-            .OnDoubleClick(() => Raise(new InventoryPickupEvent(null, _id.Id, _id.Slot)))
+            .OnDoubleClick(() =>
+            {
+                if (!IsRefusingItems)
+                    Raise(new InventoryPickupEvent(null, _id.Id, _id.Slot));
+            })
             .OnRightClick(OnRightClick)
             .OnHover(Hover)
             .OnBlur(Blur);
@@ -108,6 +118,13 @@ public class LogicalInventorySlot : UiElement
         var inventoryManager = Resolve<IInventoryManager>();
         var inventory = Resolve<IGameState>().GetInventory(_id.Id);
         var tf = Resolve<ITextFormatter>();
+
+        if (IsRefusingItems)
+        {
+            Raise(new HoverTextEvent(tf.Format(Base.SystemText.Chest_YouCantPutItBack)));
+            _visual.Hoverable = false;
+            return;
+        }
 
         var slotInfo = Slot;
         string itemName = null;
@@ -146,7 +163,7 @@ public class LogicalInventorySlot : UiElement
             {
                 if (itemName != null)
                 {
-                    Raise(new HoverTextEvent(new LiteralText(itemName)));
+                    Raise(new HoverTextEvent(tf.Format(Base.SystemText.Item_X, itemName)));
                     Raise(new SetCursorEvent(Base.CoreGfx.CursorSelected));
                 }
                 else if(_id.Slot is ItemSlotId.Gold or ItemSlotId.Rations)
@@ -254,7 +271,7 @@ public class LogicalInventorySlot : UiElement
 
         options.Add(new ContextMenuOption(
             S(Base.SystemText.InvPopup_Examine),
-            new InventoryExamineEvent(item.Id),
+            new InventoryExamineEvent(item.Id) { Slot = slotInfo },
             ContextMenuGroup.Actions));
 
         if (IsLeftBehind)
