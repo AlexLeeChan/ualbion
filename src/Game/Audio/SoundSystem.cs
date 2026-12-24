@@ -58,7 +58,9 @@ public class SoundSystem : GameServiceComponent<ISoundSystem>, ISoundSystem
         {
             PlaySong(GameOverSong);
             PlayAmbient(SongId.None);
-            SwitchEffects(false);
+            SwitchEffects(false); // Until the next map. From then on the places can be heard again too
+            if (_mixer != null)
+                _mixer.LocatedOn = true;
         });
         On<SoundFxOffEvent>(_ => SwitchEffects(false));
         On<PauseSoundEvent>(e =>
@@ -68,7 +70,12 @@ public class SoundSystem : GameServiceComponent<ISoundSystem>, ISoundSystem
             _mixer.SwitchEffects(!e.IsPaused);
         });
         On<MuteEvent>(_ => Silence());
-        On<SessionEndingEvent>(_ => Silence());
+        On<SessionEndingEvent>(_ =>
+        {
+            Silence();
+            if (_mixer != null)
+                _mixer.LocatedOn = true; // A fight may be over with it
+        });
         On<UnloadMapEvent>(_ =>
         {
             _voices.Forget();

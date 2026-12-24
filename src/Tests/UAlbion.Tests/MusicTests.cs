@@ -8,6 +8,8 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Audio;
+using UAlbion.Game.Combat;
+using UAlbion.Game.Events;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -78,6 +80,38 @@ public class MusicTests(ITestOutputHelper output)
         Raise(new GameOverMusicEvent());
         Assert.Equal(["song 43", "ambient 0"], sound.Log);
         Assert.False(system.Mixer.EffectsOn);
+    }
+
+    /// <summary>The sounds of places and people are silent during a fight, and come back however it ends</summary>
+    [GameDataTheory]
+    [InlineData("Victory")]
+    [InlineData("Retreat")]
+    [InlineData("PartyKilled")]
+    [InlineData("another game")]
+    public void PlacesAreHeardAgainAfterFightsTest(string end)
+    {
+        var (game, _) = SoundTestGame.Start("Map.215 161 71");
+        var system = (SoundSystem)game.Exchange.Resolve<ISoundSystem>();
+        Assert.True(system.Mixer.LocatedOn);
+        _ = game.Exchange.RaiseA(new EncounterEvent(Base.MonsterGroup.TwoSanddiver1, Base.CombatBackground.Desert), null);
+        game.Run(0.5f);
+        Assert.False(system.Mixer.LocatedOn);
+
+        if (Enum.TryParse<CombatResult>(end, out var result))
+        {
+            _ = game.Exchange.RaiseA(new EndCombatEvent(result), null);
+            for (int i = 0; i < 150; i++) // The spoils, or the film of the defeat
+            {
+                game.Run(0.09f);
+                game.Exchange.Raise(new DismissMessageEvent(), null);
+            }
+        }
+
+        if (result is CombatResult.PartyKilled || end == "another game")
+            game.Do("new_game Map.TorontoBegin 31 76");
+        game.Run(0.5f);
+        Assert.True(system.Mixer.LocatedOn);
+        Assert.True(system.Mixer.EffectsOn);
     }
 
     /// <summary>In scripts the numbers behind the sound are priority, volume, variability and frequency</summary>
