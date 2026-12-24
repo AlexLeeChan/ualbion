@@ -10,6 +10,10 @@ public static class PlayerConditionMasks
     public const PlayerConditions CannotLead =
         CannotAct | PlayerConditions.Insane | PlayerConditions.Panicking;
 
+    /// <summary>With any of these nobody can have a conversation with him.</summary>
+    public const PlayerConditions CannotTalk =
+        PlayerConditions.Unconscious | PlayerConditions.Paralysed | PlayerConditions.Insane | PlayerConditions.Asleep;
+
     public static bool CanAct(ICharacterSheet sheet) => sheet != null && ((sheet.Combat?.Conditions ?? 0) & CannotAct) == 0;
     public static bool CanLead(ICharacterSheet sheet) => sheet != null && ((sheet.Combat?.Conditions ?? 0) & CannotLead) == 0;
 }

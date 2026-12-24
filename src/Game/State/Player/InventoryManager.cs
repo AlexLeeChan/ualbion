@@ -437,8 +437,6 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return;
 
         var target = Resolve<IParty>()[new PartyMemberId(AssetType.PartyMember, buyer.Id)]?.StatusBarUiPosition ?? Vector2.Zero;
-        await ShowItemMoving(slot.Item, slot.LastUiPosition, target);
-
         var inventory = _getInventory(buyer);
         var goods = ServiceRules.NewItem(item, quantity);
         foreach (var x in inventory.BackpackSlots.OrderBy(x => x.Item.IsNone)) // Heaps first
@@ -452,6 +450,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             Remove(slot, quantity);
 
         services.OnBought();
+        await ShowItemMoving(item.Id, slot.LastUiPosition, target); // Paid and handed over already, only the windows show it afterwards
         Update(e.Id);
         Update(buyer);
         await RaiseA(shop?.BoughtText is { } text
@@ -666,12 +665,11 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
                         (int)slot.LastUiPosition.Y,
                         ReadVar(V.Game.Ui.Transitions.ItemMovementTransitionTimeSeconds));
 
-                    ItemSlot temp = new(new InventorySlotId(InventoryType.Temporary, 0, 0));
-                    temp.TransferFrom(_hand, putQuantity, _getItem);
+                    // It belongs to its new place at once, the game could be saved during the flight. The window shows it afterwards
+                    slot.TransferFrom(_hand, putQuantity, _getItem);
+                    ApplyCurseOnEquip(slot);
                     SetCursor();
                     await RaiseA(transitionEvent);
-
-                    slot.TransferFrom(temp, null, _getItem);
                 }
 
                 break;
@@ -702,19 +700,12 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
                         (int)cursorUiPosition.Y,
                         ReadVar(V.Game.Ui.Transitions.ItemMovementTransitionTimeSeconds));
 
-                    ItemSlot temp1 = new(new InventorySlotId(InventoryType.Temporary, 0, 0));
-                    ItemSlot temp2 = new(new InventorySlotId(InventoryType.Temporary, 0, 0));
-                    temp1.TransferFrom(_hand, null, _getItem);
-                    temp2.TransferFrom(slot, null, _getItem);
-
+                    SwapItems(slot);
+                    ApplyCurseOnEquip(slot);
                     var transition1 = RaiseA(transitionEvent1);
                     var transition2 = RaiseA(transitionEvent2);
-
                     await transition1;
                     await transition2;
-                    slot.TransferFrom(temp1, null, _getItem);
-                    _hand.TransferFrom(temp2, null, _getItem);
-                    _handSource = slot.Id;
                 }
 
                 break;
@@ -841,30 +832,23 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     // void RaiseStatusMessage(TextId textId) => Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format(textId)));
 
     public int GetItemCount(InventoryId id, ItemId item) => _getInventory(id).EnumerateAll().Where(x => x.Item == item).Sum(x => (int?)x.Amount) ?? 0;
-    public ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount, bool canBeTooHeavy = false)
+    public bool IsBackpackFull(InventoryId id) => _getInventory(id)?.BackpackSlots.All(x => !x.Item.IsNone) == true;
+
+    public ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount, bool canBeTooHeavy = true)
     {
         ArgumentNullException.ThrowIfNull(donor);
 
         ushort totalTransferred = 0;
         ushort remaining = amount ?? ushort.MaxValue;
 
-        // Carry-weight cap for party members: don't accept more than fits under
-        // MaxWeight (Strength × grams-per-STR; the Effective sheet tracks totals).
-        if (id.Type == InventoryType.Player && donor.Item.Type == AssetType.Item && !canBeTooHeavy)
+        if (id.Type == InventoryType.Player && donor.Item.Type == AssetType.Item && !canBeTooHeavy
+            && TryResolve<IParty>()?.StatusBarOrder.FirstOrDefault(x => x.Id.Id == id.Id)?.Effective is { } sheet
+            && _getItem(donor.Item) is { Weight: > 0 } item)
         {
-            var member = TryResolve<IParty>()?.StatusBarOrder
-                ?.FirstOrDefault(x => x.Id.Id == id.Id);
-            var eff = member?.Effective;
-            var itemData = _getItem(donor.Item);
-            if (eff != null && itemData != null && itemData.Weight > 0)
-            {
-                long spare = (long)eff.MaxWeight - eff.TotalWeight;
-                int fit = (int)Math.Max(0, spare / itemData.Weight);
-                if (fit < remaining)
-                    remaining = (ushort)fit;
-                if (remaining == 0)
-                    return 0;
-            }
+            int fit = Math.Max(0, sheet.MaxWeight - 1 - sheet.TotalWeight) / item.Weight; // At the limit nobody can walk
+            remaining = (ushort)Math.Min(remaining, fit);
+            if (remaining == 0)
+                return 0;
         }
 
         var inventory = _getInventory(id);
@@ -1234,7 +1218,8 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return AlbionTask.CompletedTask;
 
         var item = _getItem(slot.Item);
-        return item == null ? AlbionTask.CompletedTask : TriggerItemChain(item.Id);
+        PartyMemberId? user = e.SlotId.Id.Type == InventoryType.Player ? new PartyMemberId(AssetType.PartyMember, e.SlotId.Id.Id) : null;
+        return item == null ? AlbionTask.CompletedTask : TriggerItemChain(item.Id, user);
     }
 
     /// <summary>True when the InventoryItems event set has a UseItem chain for the item —

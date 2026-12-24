@@ -18,19 +18,19 @@ public class InventoryCharacterPane : UiElement
     {
         _getPage = getPage ?? throw new ArgumentNullException(nameof(getPage));
         var page = _getPage();
-        _summaryButton = new Button("I")
+        _summaryButton = new Button(Base.SystemText.Inv_I)
         {
             DoubleFrame = true,
             IsPressed = page == InventoryPage.Summary
         }.OnClick(() => Raise(new InventorySetPageEvent(InventoryPage.Summary)));
 
-        _statsButton = new Button("II")
+        _statsButton = new Button(Base.SystemText.Inv_II)
         {
             DoubleFrame = true,
             IsPressed = page == InventoryPage.Stats
         }.OnClick(() => Raise(new InventorySetPageEvent(InventoryPage.Stats)));
 
-        _miscButton = new Button("III")
+        _miscButton = new Button(Base.SystemText.Inv_III)
         {
             DoubleFrame = true,
             IsPressed = page == InventoryPage.Misc

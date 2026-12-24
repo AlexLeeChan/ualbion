@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UAlbion.Api.Eventing;
 
 namespace UAlbion.Game.Entities.Map2D;

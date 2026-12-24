@@ -4,6 +4,7 @@ using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 
 namespace UAlbion.Game.Gui.Controls;
@@ -17,6 +18,7 @@ public class UiSpriteElement : UiElement
     Vector2 _size;
     int _subId;
     SpriteFlags _flags;
+    CommonColor? _silhouette;
     bool _dirty = true;
 
     public UiSpriteElement(SpriteId id)
@@ -46,6 +48,9 @@ public class UiSpriteElement : UiElement
 
     public int SubId { get => _subId; set { if (_subId == value) return; _subId = value; _dirty = true; } }
     public SpriteFlags Flags { get => _flags; set { if (_flags == value) return; _flags = value; _dirty = true; } }
+
+    /// <summary>Only the shape of the picture is drawn, in this colour</summary>
+    public CommonColor? Silhouette { get => _silhouette; set { if (_silhouette == value) return; _silhouette = value; _dirty = true; } }
 
     public override string ToString() => $"UiSpriteElem {_id}";
     public override Vector2 GetSize()
@@ -140,9 +145,12 @@ public class UiSpriteElement : UiElement
             var texture = Assets.LoadTexture(_id);
             if (texture == null)
                 return;
+            _size = texture.LogicalSize();
+            if (_silhouette is { } color)
+                texture = Silhouettes.Get(texture, color);
+
             var key = new SpriteKey(texture, SpriteSampler.Point, order, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform);
             _sprite = sm.Borrow(key, 1, this);
-            _size = texture.LogicalSize();
         }
     }
 }

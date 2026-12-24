@@ -67,7 +67,7 @@ public class PartyInventory : Component
 
             foreach (var member in party.WalkOrder)
             {
-                ushort itemsGiven = inventoryManager.TryGiveItems(new InventoryId(member.Id), slot, null);
+                ushort itemsGiven = inventoryManager.TryGiveItems(new InventoryId(member.Id), slot, null, false);
                 if (itemsGiven > 0)
                     changedMembers.Add(member.Id);
 

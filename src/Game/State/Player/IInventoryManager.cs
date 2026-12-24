@@ -12,7 +12,10 @@ public interface IInventoryManager
     TextId WhyNotSell(InventorySlotId id); // The same for selling
     InventoryAction GetInventoryAction(InventorySlotId id);
     int GetItemCount(InventoryId id, ItemId item);
-    ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount, bool canBeTooHeavy = false); // Return the number of items that were given
+    /// <summary>No place is left, heaps don't count</summary>
+    bool IsBackpackFull(InventoryId id);
+    /// <param name="canBeTooHeavy">In the original nobody asks for the weight before the party wants to walk. Only our "take all" does</param>
+    ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount, bool canBeTooHeavy = true); // Return the number of items that were given
     ushort TryTakeItems(InventoryId id, ItemSlot acceptor, ItemId item, ushort? amount); // Return the number of items that were taken
     bool HasUseChain(ItemId itemId); // gates the context menu's generic "Use" verb
 }

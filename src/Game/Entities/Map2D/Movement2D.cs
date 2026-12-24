@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UAlbion.Api;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
