@@ -1505,11 +1505,11 @@ public sealed class HarnessHttpServer : Component, IDisposable
         return sb.Append("]}").ToString();
     }
 
-    // In 3D things can stand in the middle of a square with room beside them, so there every square has 4 x 4 points: 1 = the party can
+    // In 3D things can stand in the middle of a square with room beside them, so there every square has 8 x 8 points: 1 = the party can
     // stand there. It keeps a quarter of a square away from walls.
     static string BuildWalkMap3D(int width, int height, UAlbion.Game.ICollisionManager collider)
     {
-        const int points = 4;
+        const int points = 8;
         var solid = new bool[width + 2, height + 2];
         for (int y = -1; y <= height; y++)
             for (int x = -1; x <= width; x++)
@@ -1521,7 +1521,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             sb.Append(y > 0 ? ",\"" : "\"");
             for (int x = 0; x < width * points; x++)
             {
-                int dx = (x % points) switch { 0 => -1, points - 1 => 1, _ => 0 }, dy = (y % points) switch { 0 => -1, points - 1 => 1, _ => 0 };
+                int dx = (x % points) switch { < points / 4 => -1, >= points * 3 / 4 => 1, _ => 0 }, dy = (y % points) switch { < points / 4 => -1, >= points * 3 / 4 => 1, _ => 0 };
                 int tx = x / points + 1, ty = y / points + 1;
                 bool isFree = !solid[tx, ty] && !solid[tx + dx, ty] && !solid[tx, ty + dy] && !solid[tx + dx, ty + dy]
                     && !collider.HitsObjectAt((x + 0.5f) / points, (y + 0.5f) / points, 0);
