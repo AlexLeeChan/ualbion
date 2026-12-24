@@ -1,5 +1,5 @@
 {
-  "Game.Audio.PollIntervalSeconds": 0.1,
+  "Game.Audio.PollIntervalSeconds": 0.02,
 
   "Game.Inventory.CarryWeightPerStrength": 1000,
   "Game.Inventory.GramsPerGold": 20,
@@ -41,8 +41,8 @@
   "Core.Visual.TextureSource.CacheCheckIntervalSeconds": 5.0,
 
   "Core.User.Visual.EngineFlags": 16,
-  "User.Audio.FxVolume": 48,
-  "User.Audio.MusicVolume": 32,
+  "User.Audio.FxVolume": 127,
+  "User.Audio.MusicVolume": 127,
   "User.Debug.Flags": 0,
   "User.Gameplay.ActiveMods": "Albion", // Comma separated list
   "User.Gameplay.Language": "ENGLISH",

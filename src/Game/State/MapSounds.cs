@@ -48,7 +48,7 @@ public class MapSounds : GameComponent
                 continue;
 
             var (x, y, e) = _sounds[i];
-            save.Sounds[i] = SavedSound.Build(e.SoundId.ToDisk(AssetMapping.Global), e.Unk3, e.Volume, e.RestartProbability, e.FrequencyOverride, x, y, tileSize);
+            save.Sounds[i] = SavedSound.Build(e.SoundId.ToDisk(AssetMapping.Global), e.Priority, e.Volume, e.RestartProbability, e.FrequencyOverride, x, y, tileSize);
         }
     }
 
@@ -71,7 +71,7 @@ public class MapSounds : GameComponent
             if (!fromScripts.Contains(id))
                 continue;
 
-            var e = new SoundEvent(id, (byte)sound.Volume, (byte)sound.Probability, (byte)sound.Priority, sound.Frequency, SoundMode.LocalLoop);
+            var e = new SoundEvent(id, (byte)sound.Priority, (byte)sound.Volume, (byte)sound.Probability, sound.Frequency, SoundMode.LocalLoop);
             var (x, y) = (sound.X / tileSize, sound.Y / tileSize);
             _sounds.Add((x, y, e));
 

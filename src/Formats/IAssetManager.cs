@@ -45,6 +45,7 @@ public interface IAssetManager : ITextureLoader
     WaveLib LoadWaveLib(WaveLibraryId waveLibraryId);
     FlicFile LoadVideo(VideoId id);
     SmackerFile LoadFilm(VideoId id); // Null if the file isn't there
+    MapMusicTable LoadMapMusic();
     AlbionPalette LoadPalette(PaletteId id);
     IMapData LoadMap(MapId id);
     ItemData LoadItem(ItemId id);

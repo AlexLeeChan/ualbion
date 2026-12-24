@@ -25,8 +25,8 @@ public class UserVars
     public AudioVars Audio { get; } = new();
     public class AudioVars
     {
-        public IntVar FxVolume { get; } = new(Library, "User.Audio.FxVolume", 48);
-        public IntVar MusicVolume { get; } = new(Library, "User.Audio.MusicVolume", 32);
+        public IntVar FxVolume { get; } = new(Library, "User.Audio.FxVolume", 127); // Both as loud as possible, as in the original
+        public IntVar MusicVolume { get; } = new(Library, "User.Audio.MusicVolume", 127);
 
     }
 

@@ -1,27 +1,22 @@
 namespace UAlbion.Game.Audio;
 
 /// <summary>
-/// One ambient-sound sub-entry (RE 6, table @0x13db10, fcn.0004356a / fcn.00062f60).
-/// SampleId 0 = empty slot. Radius is really the sampling rate, 0 → the engine default 11000. Volume 0 → 100.
-/// Loop != 0 means the voice is tracked and looped; loop 0 plays once (fire-and-forget).
+/// One sound of a set. SampleId 0 = there is none. Volume and Frequency 0 stand for the usual ones. Probability: 0 = plays once, 100 = goes on
+/// without a break, anything between = begins again by chance.
 /// </summary>
-public readonly record struct SfxEntry(int SampleId, int Unk1, int Volume, int Loop, int Radius)
+public readonly record struct SfxEntry(int SampleId, int Priority, int Volume, int Probability, int Frequency)
 {
     public bool IsEmpty => SampleId == 0;
-    public int EffectiveVolume => Volume == 0 ? 100 : Volume;
-    public int EffectiveRadius => Radius == 0 ? 11000 : Radius;
-    public bool Looped => Loop != 0;
 }
 
 /// <summary>
 /// The 13 ambient sound-sets (RE batch 6, extracted from MAIN.EXE table 0x13db10).
 /// A map NPC's <c>Sound</c> byte (0..12) selects a row; each row has 4 slots:
-///   0 = ambient (always-on positional loop),
-///   1 = movement (loops only while the NPC is moving),
+///   0 = always there,
+///   1 = only while they are moving,
 ///   2 = chase alert (one-shot, fired when a chase begins),
-///   3 = active-chase loop (loops while a ChaseParty NPC is actively pursuing).
-/// Empty rows (0/7/8/10) are silent. Defaults (unk1/vol/loop=100, radius=11000) applied
-/// per <see cref="SfxEntry"/>.
+///   3 = while they are after the party.
+/// Empty rows (0/7/8/10) are silent.
 /// </summary>
 public static class AmbientSoundSets
 {

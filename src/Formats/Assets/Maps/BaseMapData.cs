@@ -27,9 +27,12 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
     [JsonInclude] public MapFlags Flags { get; set; } // Wait/Rest, Light-Environment, NPC converge range
     [JsonInclude] public int Width { get; protected set; }
     [JsonInclude] public int Height { get; protected set; }
-    [JsonInclude] public SongId SongId { get; set; }
+    [JsonInclude] public SongId SongId { get; set; } // The kind of music, not a song itself. See MapMusicTable
     [JsonInclude] public PaletteId PaletteId { get; set; }
     [JsonInclude] public CombatBackgroundId CombatBackgroundId { get; set; }
+
+    /// <summary>How long a picture of an animation and a step of the cycling colours last. 0 stands for 5, from 150 on everything stands still</summary>
+    [JsonInclude] public byte FrameRate { get; set; }
     [JsonInclude] public List<MapNpc> Npcs { get; protected set; }
     [JsonIgnore] public IList<EventNode> Events { get; private set; } = [];
     [JsonInclude] public IList<ushort> Chains { get; private set; } = [];

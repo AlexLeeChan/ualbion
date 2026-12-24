@@ -731,9 +731,9 @@ public class PartyRulesTests
             0,
             new EventSource(game.Maps.Current.MapId, TriggerType.EveryStep, 5, 6)));
 
-        Play("sound Sample.BubblingWater 100 0 50 11025 LocalLoop");
+        Play("sound Sample.BubblingWater 50 100 0 11025 LocalLoop");
         Assert.Equal(before, Count());
-        Play("sound Sample.BubblingWater 100 40 50 11025 LocalLoop");
+        Play("sound Sample.BubblingWater 50 100 40 11025 LocalLoop");
         Assert.Equal(before + 1, Count());
         Play("sound None 0 0 0 0 LocalLoop"); // Silence
         Assert.Equal(before, Count());

@@ -70,7 +70,6 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         // Remove old map
         RemoveAllChildren();
 
-        await RaiseA(new MuteEvent());
         var map = BuildMap(mapId);
         Current = map;
 
@@ -81,17 +80,14 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         await RaiseA(new SetSceneEvent(map is Entities.Map3D.DungeonMap ? SceneId.World3D : SceneId.World2D));
         AttachChild(map);
 
+        // The same music as before simply goes on. Events of the map may change it, and a saved game knows better.
+        Raise(new Audio.SetMapMusicEvent(map.MapData.SongId.Id));
+
         Info($"Loaded map {mapId.Id}: {mapId}");
         await RaiseA(new MapInitEvent { IsSavedGame = isSavedGame });
 
-        if (!map.MapData.SongId.IsNone)
-            Enqueue(new SongEvent(map.MapData.SongId));
-
-        // Per-map ambient bed (3D maps pair a Song with an Ambient loop). AmbientSongId was
-        // deserialized then dropped — the AudioManager has an On<AmbientEvent> handler that
-        // nothing raised. Fire it on load so the area ambience plays.
-        if (!map.MapData.AmbientSongId.IsNone)
-            Enqueue(new UAlbion.Formats.ScriptEvents.AmbientEvent(map.MapData.AmbientSongId));
+        if (!isSavedGame)
+            Raise(new Audio.PlayMapMusicEvent());
     }
 
     IMap BuildMap(MapId mapId)

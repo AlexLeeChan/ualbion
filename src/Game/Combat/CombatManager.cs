@@ -109,11 +109,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         // Combat music (docs/re/RE_COMBATAUDIO.md, fcn.0004ac00): entry stops music AND the ambient
         // bed, then plays the FIXED battle track Song 26 (CombatMusic2) — no terrain/background
         // selection exists in the original. Exit restores both via SetMapMusic (0x4ae1a).
-        var mapData = Resolve<IMapManager>().Current?.MapData;
-        var mapSong = mapData?.SongId ?? SongId.None;
-        var mapAmbient = mapData?.AmbientSongId ?? SongId.None;
-        Raise(new AmbientEvent(SongId.None)); // stop the ambient bed
-        Raise(new SongEvent((SongId)Base.Song.CombatMusic2));
+        Raise(new Audio.FightMusicEvent(true));
 
         PaletteId paletteId = Assets.GetAssetProperty(backgroundId, AssetProps.Palette);
         if (!paletteId.IsNone)
@@ -132,10 +128,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
             scene.Remove(battle);
             Raise(new PopSceneEvent());
             // Restore music + ambient like the original's SetMapMusic on combat exit.
-            if (!mapSong.IsNone)
-                Raise(new SongEvent(mapSong));
-            if (!mapAmbient.IsNone)
-                Raise(new AmbientEvent(mapAmbient));
+            Raise(new Audio.FightMusicEvent(false));
             onEnded();
         };
 
@@ -164,9 +157,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
     {
         // Game-over music (fcn.00035541 plays Song 43 with ambient + samples stopped).
         Raise(new StopClockEvent());
-        Raise(new AmbientEvent(SongId.None));
-        Raise(new SoundFxOffEvent());
-        Raise(new SongEvent((SongId)Base.Song.HalfBrokenMidi)); // = the game-over track (Song 43)
+        Raise(new Audio.GameOverMusicEvent());
         // Animation x/y/unk are unused for full-screen videos like GameOver — pass 0s.
         await RaiseA(new PlayAnimationEvent(Base.Video.GameOver, 0, 0, 0, 0, 0, 0));
         await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_DeathEndsTheJourneyEveryoneInThePartyIsFatallyWoundedTheyDieSoonAfterwards));

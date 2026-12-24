@@ -32,6 +32,7 @@ public class StubAssetManager : IAssetManager
     public EventSet LoadEventSet(EventSetId id) => throw new NotImplementedException();
     public FlicFile LoadVideo(VideoId id) => throw new NotImplementedException();
     public SmackerFile LoadFilm(VideoId id) => throw new NotImplementedException();
+    public MapMusicTable LoadMapMusic() => throw new NotImplementedException();
     public IList<Block> LoadBlockList(BlockListId id) => throw new NotImplementedException();
     public IList<IEvent> LoadScript(ScriptId id) => throw new NotImplementedException();
     public IMapData LoadMap(MapId id) => throw new NotImplementedException();

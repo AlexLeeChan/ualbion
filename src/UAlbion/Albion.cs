@@ -179,6 +179,7 @@ static class Albion
             new Autosaver(),
             new UAlbion.Game.Magic.FieldMagic(),
             new PlaceActionManager(),
+            new UAlbion.Game.Audio.SoundSystem(),
             new GameClock(),
             new IdleClock(),
             new SlowClock(),
@@ -225,7 +226,7 @@ static class Albion
             // A missing/busy audio device must not kill the game — run silent instead
             // (OpenAL throws AudioException when no device can be opened, e.g. headless
             // sessions, RDP, or a device wedged by force-killed processes).
-            try { gameServices.Add(new AudioManager(false)); }
+            try { gameServices.Add(new AudioManager()); }
             catch (Exception ex) { Console.WriteLine($"Audio device unavailable, running muted: {ex.Message}"); }
         }
 

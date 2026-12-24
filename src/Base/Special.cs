@@ -16,5 +16,6 @@ public enum Special : ushort
     ItemNamesMultiLang,
     ItemNamesSingleLang,
     TiledNpcsLarge,
-    TiledNpcsSmall
+    TiledNpcsSmall,
+    MapMusic
 }

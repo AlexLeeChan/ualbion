@@ -16,7 +16,7 @@ public class MapData3D : BaseMapData
     const int AutomapGraphicsSize = 64;
     public override MapType MapType => MapType.ThreeD;
     [JsonInclude] public LabyrinthId LabDataId { get; set; }
-    [JsonInclude] public SongId AmbientSongId { get; set; }
+
 
     /// <summary>
     /// These either refer to object-groups, or walls. If the value is below 100, it is an object-group index.
@@ -88,7 +88,7 @@ public class MapData3D : BaseMapData
         map.LabDataId = LabyrinthId.SerdesU8(nameof(LabDataId), map.LabDataId, mapping, s); // 6
         map.CombatBackgroundId = CombatBackgroundId.SerdesU8(nameof(CombatBackgroundId), map.CombatBackgroundId, mapping, s); // 7
         map.PaletteId = PaletteId.SerdesU8(nameof(PaletteId), map.PaletteId, mapping, s);
-        map.AmbientSongId = SongId.SerdesU8(nameof(AmbientSongId), map.AmbientSongId, mapping, s);
+        map.FrameRate = s.UInt8(nameof(FrameRate), map.FrameRate); // 9
 
         map.Npcs ??= [];
         int npcCount = (map.Flags & MapFlags.ExtraNpcs) != 0 ? 96 : 32;

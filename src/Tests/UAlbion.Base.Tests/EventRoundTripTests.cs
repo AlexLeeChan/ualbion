@@ -580,7 +580,7 @@ simple_chest 1 Rations.0");
     {
         Test(@"sound None 0 0 0 0
 sound None 1 1 1 11000
-sound Sample.AmbientThrum 0 0 0 0 Silent
+sound Sample.AmbientThrum 0 0 0 0 MapMusic
 sound Sample.IllTemperedLlama 0 1 0 0
 sound Sample.IllTemperedLlama 0 1 1 0
 sound Sample.IllTemperedLlama 0 1 1 11000

@@ -111,6 +111,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<SyntheticScenarioEvent>(e => BuildSyntheticScenario(e.Name));
         OnAsync<LoadGameEvent>(e => LoadGame(e.Id));
         On<GameOverEvent>(_ => _isOver = true);
+        On<StoryEndedEvent>(_ => _isOver = true);
         OnAsync<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
         On<FastClockEvent>(e => TickCount += e.Frames);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
@@ -141,9 +142,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<ModifyHoursEvent>(OnModifyHours);
         On<ModifyMTicksEvent>(OnModifyMTicks);
         OnAsync<TrapEvent>(OnTrap);
-        // pause (map opcode 0x1A, RE docs/re/RE_MISC7.md §C): block the chain for Length/60 seconds
-        // (the byte is 1/60 s system-timer ticks; 0 = wait for input, approximated as a beat).
-        OnAsync<PauseEvent>(e => RaiseA(new WallClockTimerEvent(e.Length == 0 ? 0.5f : e.Length / 60.0f)));
+        // In 1/60 s, 0 = until the player clicks or presses a key (Pause_event)
+        OnAsync<PauseEvent>(e => e.Length == 0 ? RaiseA(new WaitForClickEvent()) : RaiseA(new WallClockTimerEvent(e.Length / 60.0f)));
         // clone_automap (0x10): copy one map's automap discovery bytes onto another — used
         // when a map has pre/post-event variants so exploration carries across the swap.
         On<CloneAutomapEvent>(e =>
@@ -218,7 +218,6 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         _ticker = AttachChild(new StatusConditionTicker(() => GrowsTired));
         AttachChild(new LeaderSelector());
         _sounds = AttachChild(new MapSounds());
-        AttachChild(new UAlbion.Game.Audio.AmbientSoundManager());
     }
 
     void OnLoadMap(LoadMapEvent e)
@@ -1066,7 +1065,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (map == null)
             return;
 
-        _game.SongId = map.SongId;
+        int music = TryResolve<UAlbion.Game.Audio.ISoundSystem>()?.MapMusic ?? map.SongId.Id; // Events may have changed it
+        _game.SongId = music == 0 ? SongId.None : new SongId(AssetType.Song, music);
         _sounds.Save(_game, map);
         if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
         {
@@ -1201,7 +1201,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 dungeon.RestoreView(_game.View3D);
 
             if (TryResolve<IMapManager>()?.Current?.MapData is { } map)
+            {
                 _sounds.Restore(_game, map);
+                Raise(new UAlbion.Game.Audio.SetMapMusicEvent(_game.SongId.Id));
+                Raise(new UAlbion.Game.Audio.PlayMapMusicEvent());
+            }
         }
         else Raise(new PlayerEnteredTileEvent(_game.PartyX, _game.PartyY));
     }

@@ -36,5 +36,5 @@ public class CombatAudio : Component
     }
 
     void Play(Base.Sample sample, byte volume, ushort frequency)
-        => Raise(new SoundEffectEvent(sample, volume, 0, 0, frequency, SoundMode.GlobalOneShot));
+        => Raise(new SoundEffectEvent(sample, 100, volume, 0, frequency, SoundMode.GlobalOneShot));
 }

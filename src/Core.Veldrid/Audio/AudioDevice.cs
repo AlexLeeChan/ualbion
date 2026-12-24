@@ -40,6 +40,7 @@ public sealed class AudioDevice : IDisposable
     }
 
     public AudioBufferUInt8 CreateBuffer(ReadOnlySpan<byte> samples, int sampleRate) => new(_al, samples, sampleRate);
+    public TwoSidedAudioSource CreateTwoSidedSource(AudioBuffer buffer) => new(_al, buffer);
     public SimpleAudioSource CreateSource(AudioBuffer buffer) => new(_al, buffer);
     public StreamingAudioSource CreateStreamingSource(IAudioGenerator generator) => new(_al, generator);
 

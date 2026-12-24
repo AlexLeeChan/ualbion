@@ -50,11 +50,7 @@ public class MenuScene : Container, IScene
         Raise(new PushMouseModeEvent(MouseMode.Normal2D));
         Raise(new PushInputModeEvent(InputMode.MainMenu));
 
-        // Title music - only on the boot/title menu (no game loaded). When the menu is opened over a
-        // running game (Escape), leave the map's music playing instead of stomping it.
-        var state = TryResolve<IGameState>();
-        if (state == null || !state.Loaded)
-            Raise(new SongEvent(Base.Song.JirinaarMusic));
+        Raise(new Audio.PauseSoundEvent(true)); // Nothing is heard while the menu is open (Main_menu_ModInit)
 
         BuildBackdrop();
     }
@@ -102,5 +98,6 @@ public class MenuScene : Container, IScene
             Raise(new StartClockEvent());
 
         TearDown();
+        Raise(new Audio.PauseSoundEvent(false));
     }
 }

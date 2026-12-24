@@ -417,7 +417,7 @@ public class AssetLoadTests : IDisposable
         Assert.Equal(Palette.Argim, map.PaletteId);
         Assert.Equal(Labyrinth.Argim, map.LabDataId);
         Assert.Equal(64, map.AutomapGraphics.Length);
-        Assert.Equal(Song.DungeonAmbient, map.AmbientSongId);
+        Assert.Equal(9, map.FrameRate);
         Assert.Equal(MapFlags.SubMode1 | MapFlags.RestMode1 | MapFlags.V2NpcData | MapFlags.ExtraNpcs, map.Flags);
         Assert.Equal(MapLightingMode.AlwaysDark, map.LightingMode);
         Assert.Equal(RestMode.RestEightHours, map.RestMode);
@@ -439,8 +439,8 @@ public class AssetLoadTests : IDisposable
         Assert.Equal(0, e.FrequencyOverride);
         Assert.Equal(SoundMode.LocalLoop, e.Mode);
         Assert.Equal(0, e.RestartProbability);
-        Assert.Equal(0, e.Unk3);
-        Assert.Equal(0, e.Unk3);
+        Assert.Equal(0, e.Priority);
+        Assert.Equal(0, e.Volume);
         Assert.Equal(SampleId.None, e.SoundId);
 
         Assert.Equal(64, map.Chains.Count);

@@ -9,6 +9,16 @@
     }
   },
 
+  "special.MapMusic": { // Which songs belong to the music numbers of the maps
+    "Files": {
+      "Albion/MAIN.EXE": {
+        "Container": "raw",
+        "Loader": "mapmusic",
+        "IsReadOnly": true
+      }
+    }
+  },
+
   "special.ItemNamesSingleLang": {
     "Files": {
       "!GERMAN": { "Language": "GERMAN" },
@@ -212,8 +222,8 @@
   "sample.1-99":    { "Files": { "Albion/CD/XLDLIBS/SAMPLES0.XLD": { "Loader": "sample" } } }, // TODO: Add mapping for NPC sound id -> sample id
   "sample.100-199": { "Files": { "Albion/CD/XLDLIBS/SAMPLES1.XLD": { "Loader": "sample" } } },
   "sample.200-299": { "Files": { "Albion/CD/XLDLIBS/SAMPLES2.XLD": { "Loader": "sample" } } },
-  "song.1-99":      { "Files": { "Albion/CD/XLDLIBS/SONGS0.XLD": {   "Loader": "song"   } } }, // TODO: Add mapping for song -> ambient song id
-  "wavlib.1-99":    { "Files": { "Albion/CD/XLDLIBS/WAVELIB0.XLD": { "Loader": "wavlib" } } },
+  "song.1-99":      { "Files": { "Albion/CD/XLDLIBS/SONGS0.XLD": {   "Loader": "song"   } } }, // Maps and scripts use other numbers, see special.MapMusic
+  "wavlib.1-99":    { "Files": { "Albion/CD/XLDLIBS/WAVELIB0.XLD": { "Loader": "wavlib" } } }, // Each belongs to the song of the same number
 
   // Videos
   "vid.1-99": {

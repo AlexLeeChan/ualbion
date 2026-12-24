@@ -91,6 +91,7 @@
     "jsonTileset":       "UAlbion.Formats.Parsers.JsonLoader`1[[UAlbion.Formats.Assets.Maps.TilesetData, UAlbion.Formats]], UAlbion.Formats",
     "lab":               "UAlbion.Formats.Parsers.LabyrinthDataLoader, UAlbion.Formats",
     "map":               "UAlbion.Formats.Parsers.MapLoader, UAlbion.Formats",
+    "mapmusic":          "UAlbion.Formats.Parsers.MapMusicLoader, UAlbion.Formats",
     "merchant":          "UAlbion.Formats.Parsers.MerchantLoader, UAlbion.Formats",
     "mongrp":            "UAlbion.Formats.Parsers.MonsterGroupLoader, UAlbion.Formats",
     "multiheader":       "UAlbion.Formats.Parsers.MultiHeaderSpriteLoader, UAlbion.Formats",

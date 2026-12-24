@@ -198,7 +198,7 @@ sealed class DumpText : GameComponent, IAssetDumper
             {
                 sw.Write($"Flags: {map3d.Flags} ");
                 sw.Write($"Labyrinth: {map3d.LabDataId} ");
-                sw.Write($"Sound?:{map3d.AmbientSongId} ");
+                sw.Write($"FrameRate:{map3d.FrameRate} ");
                 lab = assets.LoadLabyrinthData(map3d.LabDataId);
             }
 
