@@ -73,8 +73,8 @@ public partial class Battle
         else if (price > 0)
         {
             LoseLife(caster, price);
-            if (LifePoints(caster) == 0)
-                _fallen.Enqueue(caster);
+            if (LifePoints(caster) == 0) // Told at once, as the spell may wake him up again. For the scripts nobody has struck him down
+                Say(Base.SystemText.Condition_XIsUnconscious, subject: caster);
             Say(Base.SystemText.Magic_XUsedLifePointsForMagic, subject: caster);
         }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Sheets;
@@ -242,5 +243,66 @@ public class CombatMagicTests
         Assert.Equal(1, sheet.Inventory.Slots[0].Charges);
         Assert.False(sheet.Magic.SpellStrengths.TryGetValue(item.Spell, out var strength) && strength > 0); // No practice
         Assert.Equal(100, fight.LifePoints("Tom"));
+    }
+
+    /// <summary>14 points are missing, each costs two life points without any stamina</summary>
+    [GameDataTheory] // G5
+    [InlineData(28, true)]
+    [InlineData(27, false)]
+    public void TheLastPointOfLifeTest(int life, bool isPossible)
+    {
+        var fight = Duel("Drirr");
+        fight.Change("Tom", x =>
+        {
+            (x.Combat.LifePoints.Current, x.Magic.SpellPoints.Current) = ((ushort)life, 0);
+            x.Magic.SpellStrengths[Base.Spell.ThornSnare] = 5000;
+        });
+        fight.Do(new QueueCombatActionEvent(fight.Sheet("Tom").Id, CombatAction.CastSpell, 0, Base.Spell.FrostSplinter));
+        fight.Round();
+        Assert.Equal(isPossible ? 0 : life, fight.LifePoints("Tom"));
+        Assert.Equal(isPossible ? PlayerConditions.Unconscious : 0, fight.Conditions("Tom"));
+        Assert.Equal(isPossible, fight.LifePoints(0) < 200); // The spell still works
+        Assert.Equal(isPossible ? 1 : 0, fight.Texts.Count(x => x.Contains("unconscious", StringComparison.Ordinal)));
+    }
+
+    /// <summary>He is told to be unconscious before his own spell wakes him up again, and for the scripts nobody has fallen.</summary>
+    [GameDataFact]
+    public void HealingWithTheLastPointOfLifeTest()
+    {
+        var fight = Duel("Drirr");
+        int fallen = 0;
+        fight.Game.Exchange.Attach(new Api.Eventing.AdHocComponent("falls", x => x.On<TriggerChainEvent>(e => fallen += e.Action?.Type == ActionType.CombatantDies ? 1 : 0)));
+        fight.Change("Drirr", x =>
+        {
+            (x.Combat.LifePoints.Current, x.Magic.SpellPoints.Current) = (40, 0); // Healing costs 20 points
+            x.Magic.SpellStrengths[Base.Spell.HealingDC] = 5000;
+        });
+        int before = fight.Texts.Count;
+        fight.Do(new QueueCombatActionEvent(fight.Sheet("Drirr").Id, CombatAction.CastSpell, fight.TileOf("Drirr"), Base.Spell.HealingDC));
+        fight.Round();
+        var texts = fight.Texts.Skip(before).ToList();
+        Assert.Equal(1, texts.FindIndex(x => x.Contains("unconscious", StringComparison.Ordinal))); // He casts it, he falls, and it was for magic
+        Assert.Equal(3, texts.Count);
+        Assert.Equal((30, (PlayerConditions)0), (fight.LifePoints("Drirr"), fight.Conditions("Drirr")));
+        Assert.Equal(0, fallen);
+
+        fight.Give("Drirr", CombatAction.None);
+        fight.Do(new CombatDamageEvent(fight.TileOf("Drirr"), 1000));
+        fight.Round();
+        Assert.Equal(1, fallen);
+    }
+
+    [GameDataTheory] // G7
+    [InlineData(255, 255)]
+    [InlineData(254, 253)]
+    [InlineData(1, 0)]
+    public void EndlessThingsTest(byte charges, byte left)
+    {
+        var fight = Duel();
+        fight.Change("Tom", x => x.Inventory.Slots[0].Set(Base.Item.FireRing, 1, 0, charges));
+        fight.Give("Tom", CombatAction.UseItem, 0, fight.Game.Assets.LoadItem(Base.Item.FireRing).Spell, Base.Item.FireRing);
+        fight.Round();
+        Assert.True(fight.LifePoints(0) < 200);
+        Assert.Equal(left, fight.Sheet("Tom").Inventory.Slots[0].Charges);
     }
 }
