@@ -43,7 +43,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
     {
         // Handles EXTERNAL end_combat raises (debug menu, scripts). The battle itself calls HandleCombatEnd directly
         // because Raise() skips the sender's handlers.
-        On<EndCombatEvent>(e => HandleCombatEnd(e.Result));
+        On<EndCombatEvent>(e => HandleCombatEnd(e.Result, false));
         OnAsync<BeginCombatRoundEvent>(BeginRoundAsync);
         OnAsync<ObserveCombatEvent>(Observe);
         On<QueueCombatActionEvent>(OnQueueAction);
@@ -281,7 +281,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
             return false;
 
         Raise(new EndCombatEvent(result));
-        HandleCombatEnd(result);
+        HandleCombatEnd(result, true);
         return true;
     }
 
@@ -291,7 +291,9 @@ public partial class Battle : GameComponent, IReadOnlyBattle
     /// </summary>
     public void Abort() => _combatEnded = true;
 
-    void HandleCombatEnd(CombatResult result)
+    /// <param name="result">How it ends</param>
+    /// <param name="isWon">False if somebody else ended it, e.g. a test</param>
+    void HandleCombatEnd(CombatResult result, bool isWon)
     {
         if (_combatEnded) // Guard against double-handling (external raise + direct call)
             return;
@@ -299,7 +301,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
         _combatEnded = true;
         EndPick();
         ClearCombatScopedConditions();
-        if (result == CombatResult.Victory && HasSpoils)
+        if (result == CombatResult.Victory && (isWon || HasSpoils))
         {
             _ = WithFrozenClock(this, async x =>
             {

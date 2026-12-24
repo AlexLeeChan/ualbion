@@ -41,11 +41,13 @@ public partial class Battle
         if (spell == null)
             return;
 
-        // Whoever is short of spell points pays the rest with his life, less if he has a lot of stamina
+        // Whoever is short of spell points pays the rest with his life, less if he has a lot of stamina. A member of the
+        // party has to be able to afford it. A monster gives what it has and stays there without any life points: only
+        // the next one who hurts it defeats it.
         int points = SpellPoints(caster);
         int stamina = caster.Sheet.Attributes?.Stamina?.Current ?? 0;
         int price = points >= spell.Cost ? 0 : (spell.Cost - points) * Math.Max(1, (100 - stamina) * 3 / 2 + 50) / 100;
-        if (price > LifePoints(caster))
+        if (caster.IsParty && price > LifePoints(caster))
         {
             Info($"[Combat] {caster.Participant.SheetId} can't afford {order.Spell}");
             caster.Order = CombatOrder.None;
@@ -60,13 +62,14 @@ public partial class Battle
             await Settle();
         }
 
-        if (price > 0)
+        if (price > 0 && !caster.IsParty)
+            Change(caster, x => x.Combat.LifePoints.Current = (ushort)Math.Max(0, x.Combat.LifePoints.Current - price));
+        else if (price > 0)
         {
             LoseLife(caster, price);
-            if (LifePoints(caster) == 0 && caster.IsParty)
+            if (LifePoints(caster) == 0)
                 _fallen.Enqueue(caster);
-            if (caster.IsParty)
-                Say(Base.SystemText.Magic_XUsedLifePointsForMagic, subject: caster);
+            Say(Base.SystemText.Magic_XUsedLifePointsForMagic, subject: caster);
         }
 
         ChangeSpellPoints(caster, -Math.Min(points, spell.Cost));
@@ -191,10 +194,7 @@ public partial class Battle
     void GrowSpellMastery(Combatant caster, SpellId spellId)
     {
         // Mastery improves with use (RE post-cast fcn.000603ae: mastery += MagicTalent, cap 10000).
-        if (!caster.IsParty)
-            return;
-
-        var sheet = TryResolve<IGameState>()?.GetSheet(caster.Participant.SheetId);
+        var sheet = caster.IsParty ? TryResolve<IGameState>()?.GetSheet(caster.Participant.SheetId) : caster.Monster.Sheet;
         var strengths = sheet?.Magic?.SpellStrengths;
         int talent = sheet?.Attributes?.MagicTalent?.Current ?? 0;
         if (strengths == null || talent <= 0)
@@ -203,8 +203,11 @@ public partial class Battle
         strengths.TryGetValue(spellId, out var current);
         strengths[spellId] = CombatFormulas.GrowMastery(current, talent);
 
-        // The effective sheet holds a copy that is only renewed by this event
-        Raise(new Events.Inventory.InventoryChangedEvent(new Formats.Assets.Inv.InventoryId(sheet.Id)));
+        // The effective sheet holds a copy that is only renewed by this
+        if (caster.IsParty)
+            Raise(new Events.Inventory.InventoryChangedEvent(new Formats.Assets.Inv.InventoryId(sheet.Id)));
+        else
+            caster.Monster.Refresh();
     }
 
     // ------------------------------------------------------------------ events of the round

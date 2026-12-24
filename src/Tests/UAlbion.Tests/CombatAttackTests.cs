@@ -432,7 +432,8 @@ public class CombatAttackTests
         {
             x.Magic.KnownSpells.Clear();
             x.Magic.KnownSpells.Add(Base.Spell.LightningStrike);
-            (x.Magic.SpellPoints.Current, x.Attributes.Stamina.Current) = (4, 0);
+            (x.Magic.SpellPoints.Current, x.Attributes.Stamina.Current, x.Attributes.MagicTalent.Current) = (4, 0, 50);
+            x.Magic.SpellStrengths.Clear();
         });
         int cost = fight.Game.Assets.LoadSpell(Base.Spell.LightningStrike).Cost;
         fight.Dice.Tactics.Enqueue(0);
@@ -441,10 +442,82 @@ public class CombatAttackTests
         Assert.Equal(0, fight.Battle.GetSpellPoints(fight.Monster(0)));
         Assert.Equal(100 - (cost - 4) * 2, fight.LifePoints(0));
 
+        Assert.Equal(50, fight.Monster(0).Sheet.Magic.SpellStrengths[Base.Spell.LightningStrike]); // Practice
+
         // Without any points left he never tries again
         fight.Dice.Tactics.Enqueue(0);
         fight.Round();
         Assert.DoesNotContain(new CombatAnimationEvent(0, CombatAnimationId.Magic), fight.Shown);
+    }
+
+    [GameDataFact] // M7
+    public void AMonsterThatCantPayGivesEverythingTest()
+    {
+        int price = 12; // For the 6 points that are missing
+        foreach (int life in new[] { price, price - 5 }) // Exactly enough, too little
+        {
+            var fight = new TestFight();
+            fight.Change("Tom", x => x.Skills.CloseCombat.Current = 100);
+            fight.Start((Magician1, 12));
+            fight.Change(12, x =>
+            {
+                x.Magic.KnownSpells.Clear();
+                x.Magic.KnownSpells.Add(Base.Spell.LightningStrike);
+                x.UnkownC = 1; // Otherwise he would go back
+                (x.Magic.SpellPoints.Current, x.Attributes.Stamina.Current, x.Attributes.Speed.Current) = (4, 0, 50);
+                (x.Combat.LifePoints.Current, x.ExperienceReward) = ((ushort)life, 77);
+                x.Inventory.Slots[3].Set(Base.Item.BeastmastersKey, 1);
+            });
+            fight.Dice.Tactics.Enqueue(0);
+            fight.Round();
+            Assert.Contains(new CombatAnimationEvent(12, CombatAnimationId.Magic), fight.Shown);
+            Assert.Equal((0, 0), (fight.LifePoints(12), fight.Battle.GetSpellPoints(fight.Monster(12)))); // And he is still there
+            Assert.Null(fight.Result);
+
+            // The next one who hurts him defeats him, and gets everything
+            int before = fight.Sheet("Tom").Combat.ExperiencePoints;
+            fight.Give("Tom", CombatAction.Melee, 12);
+            fight.Round();
+            Assert.Equal(CombatResult.Victory, fight.Result);
+            Assert.Equal(before + 77, fight.Sheet("Tom").Combat.ExperiencePoints);
+            Assert.Equal(Base.Item.BeastmastersKey, Assert.Single(fight.Game.Windows.OfType<Game.Gui.Dialogs.BattleLootDialog>()).Slots[0].Item);
+        }
+    }
+
+    [GameDataFact] // M7
+    public void ASpellForARowGoesWhereMostAreTest()
+    {
+        foreach (bool inFront in new[] { true, false })
+        {
+            var fight = new TestFight("Drirr", "Sira");
+            fight.Place("Tom", inFront ? 18 : 24);
+            fight.Place("Drirr", inFront ? 19 : 25);
+            fight.Place("Sira", inFront ? 29 : 23);
+            fight.Start((Magician1, 0));
+            fight.Change(0, x =>
+            {
+                x.Magic.KnownSpells.Clear();
+                x.Magic.KnownSpells.Add(Base.Spell.FireRain);
+                x.Magic.SpellPoints.Current = 100;
+                x.Magic.SpellStrengths[Base.Spell.FireRain] = 10000;
+            });
+            fight.Dice.Tactics.Enqueue(0);
+            fight.Round();
+            Assert.Equal(inFront ? [18, 19] : [24, 25], fight.Shown.OfType<CombatHitEvent>().Select(x => x.TileIndex));
+        }
+    }
+
+    [GameDataFact] // M2
+    public void NobodyGoesBackToASquareOfHisWayTest()
+    {
+        // The way back is blocked everywhere, so he goes to the side, to the wall. There he has to stop
+        var fight = new TestFight();
+        fight.Start((Skrinn1, 0), (Skrinn1, 1), (Skrinn1, 2), (Skrinn1, 3), (Skrinn1, 8));
+        foreach (int tile in new[] { 0, 1, 2, 3 })
+            fight.Change(tile, x => x.Combat.Conditions = PlayerConditions.Paralysed);
+        fight.Change(8, x => (x.Morale, x.Attributes.Speed.Current) = (0, 90));
+        fight.Round();
+        Assert.Equal([7, 6], Assert.Single(fight.Shown.OfType<CombatWalkEvent>()).Waypoints);
     }
 
     [GameDataFact] // M8, F3, F4
