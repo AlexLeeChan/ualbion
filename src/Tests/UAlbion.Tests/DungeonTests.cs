@@ -385,6 +385,32 @@ public class DungeonTests(ITestOutputHelper output)
         Assert.True(count(magic, AutomapSymbol.Trap) > 0);
     }
 
+    /// <summary>The spell shows people, monsters and traps, but no field where the party hasn't been</summary>
+    [GameDataFact]
+    public void MapViewDoesntExploreTheMap()
+    {
+        var game = Play("new_game Map.Jirinaar 45 54");
+        game.Exchange.Raise(new FastClockEvent(1), null); // Looks around
+        var id = new AutomapId(((MapId)Base.Map.Jirinaar).Id);
+        var before = game.State.Automaps[id].ToArray();
+        var plain = game.Exchange.Resolve<IAutomapper>().Compose();
+        game.Do("add_party_member PartyMember.Harriet");
+        var harriet = (Formats.Assets.Sheets.CharacterSheet)game.State.GetSheet(Base.PartySheet.Harriet);
+        int points = harriet.Magic.SpellPoints.Current;
+        game.Do(new Game.Magic.CastPartySpellEvent(Base.PartyMember.Harriet, Base.Spell.MapView));
+        Assert.Equal(points - 8, harriet.Magic.SpellPoints.Current);
+        Assert.Equal(SceneId.Automap, game.Scene);
+        Assert.Equal(before, game.State.Automaps[id]);
+        int known = before.Sum(x => BitOperations.PopCount(x));
+        Assert.InRange(known, 1, before.Length * 4);
+
+        // The next time it is an ordinary map again
+        game.Do("show_automap");
+        game.Do("show_automap");
+        Assert.NotNull(plain);
+        Assert.Equal(before, game.State.Automaps[id]);
+    }
+
     /// <summary>In the original a picture that takes long makes a long step. When the hour strikes, it carries the party through a wall.</summary>
     [GameDataFact]
     public void NobodyGetsThroughAWallWhenThePictureStops()
