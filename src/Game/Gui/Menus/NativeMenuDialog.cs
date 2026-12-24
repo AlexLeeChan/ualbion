@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using UAlbion.Api.Eventing;
@@ -202,12 +203,21 @@ public abstract class NativeMenuDialog : Dialog
         return order + 3;
     }
 
+    // With a window of 720 rows. The same sizes as below
+    float GetHeight() => 2 * (54 + 14) + 102 + 42 * 1.18f + 30 + 4 * 10 + Widgets.Sum(w => w.Kind switch
+    {
+        Kind.Header => 25 * 1.5f,
+        Kind.Spacer => 25 * 0.5f,
+        _ => 25 * 1.95f + 7
+    });
+
     void Rebuild(DrawLayer layer, int W, int H)
     {
         _dirty = false;
         ClearLeases();
         var text = TryResolve<ITextRasterizer>();
-        float s = Scale = H / 720f;
+        const float fullHeight = 720f, maxHeight = 0.96f * fullHeight;
+        float s = Scale = H / fullHeight * MathF.Min(1, maxHeight / GetHeight()); // A long menu gets smaller, nothing falls off
 
         var panelTex = Asset("MenuPanel.png");
         var btnTex = Asset("MenuButton.png");
@@ -233,7 +243,13 @@ public abstract class NativeMenuDialog : Dialog
         // Content width: widest of the title and the (padded) widget labels.
         float maxW = text?.Measure(Title, titlePx) ?? 200;
         foreach (var w in Widgets)
-            if (w.Label != null) maxW = MathF.Max(maxW, (text?.Measure(w.Label, rowPx) ?? 0) + 240 * s);
+        {
+            if (w.Label == null)
+                continue;
+
+            float width = text?.Measure(w.Label, rowPx) ?? 0;
+            maxW = MathF.Max(maxW, w.Kind == Kind.Slider ? (width + 130 * s) / 0.6f : width + 240 * s); // The bar takes 40 % and needs room for the number behind it
+        }
 
         int contentH = emblemH + gap + titleH + gap + dividerH + gap;
         foreach (var w in Widgets)
