@@ -96,7 +96,7 @@ public class NightTests
         game.Exchange.Attach(player);
         player.Play(game, () => !IsTalking(game));
         Until(game, () => game.Exchange.Resolve<IEventManager>().Contexts.Count == 0);
-        Assert.InRange((game.State.Time - before).TotalHours, 3, 3.5);
+        Assert.InRange((game.State.Time - before).TotalHours, 4.3, 4.9); // The scene takes 83 minutes
         Assert.False(IsCampFireShown(game));
     }
 

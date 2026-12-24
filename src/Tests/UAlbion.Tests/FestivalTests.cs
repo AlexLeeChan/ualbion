@@ -79,6 +79,6 @@ public class FestivalTests
         Read(game, () => IsTalking(game));
         Assert.Equal(40, Hours(game));
         Assert.Equal(1, game.Observer.Seen.OfType<TeleportEvent>().Count());
-        Assert.InRange((game.State.Time - before).TotalHours, 4, 4.1); // Nor does the time go on in the scene
+        Assert.InRange((game.State.Time - before).TotalHours, 5.3, 5.5); // The scene takes 83 minutes in the original
     }
 }

@@ -104,8 +104,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
 
         if (IsRunning)
         {
-            // In a scene the people walk, but the hour does not strike: only the party on its way moves the time (Update_time)
-            var state = _currentUpdate == null ? Resolve<IGameState>() : null;
+            var state = Resolve<IGameState>();
             if (state != null)
             {
                 var lastGameTime = state.Time;
