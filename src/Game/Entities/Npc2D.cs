@@ -450,8 +450,12 @@ public class Npc2D : GameComponent
         await WithFrozenClock(this, static async x =>
         {
             await x.FaceParty();
-            await x.RaiseA(new ShowMessageEvent(Base.SystemText.Misc_Attack));
+            if (x.Exchange != null)
+                await x.RaiseA(new ShowMessageEvent(Base.SystemText.Misc_Attack));
         });
+
+        if (Exchange == null) // Another game was loaded in the meantime
+            return;
 
         // Some of them have the mark of people with a single sentence as well, so their number was taken for that of a text
         var group = new MonsterGroupId(AssetType.MonsterGroup, _state.Id.Id);
@@ -531,6 +535,7 @@ public class Npc2D : GameComponent
             return;
 
         await x.FaceParty();
-        await x.RaiseA(talk);
+        if (x.Exchange != null) // Another game could have been loaded
+            await x.RaiseA(talk);
     });
 }

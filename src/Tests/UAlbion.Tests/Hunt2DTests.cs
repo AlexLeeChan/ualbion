@@ -5,6 +5,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Base;
 using UAlbion.Config;
 using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Ids;
@@ -14,8 +15,10 @@ using UAlbion.Game;
 using UAlbion.Game.Entities;
 using UAlbion.Game.Entities.Map2D;
 using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
+using UAlbion.Game.Text;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -327,6 +330,59 @@ public class Hunt2DTests(ITestOutputHelper output)
         Assert.Equal(place, At(monster));
     }
 
+    /// <summary>Nothing moves while the menu of the right button is open, as in the original. Afterwards the hunt goes on</summary>
+    [GameDataFact]
+    public void TheMenuStopsEverybody()
+    {
+        var (game, _, monster) = Meet("Map.Nakiridaani", 4);
+        var menu = new UAlbion.Game.Gui.Controls.ContextMenu();
+        game.Exchange.Attach(menu);
+        var clock = game.Exchange.Resolve<IClock>();
+        for (int i = 0; i < 2; i++)
+        {
+            game.Run(0.9f);
+            var (place, time) = ((monster.PixelX, monster.PixelY), game.State.Time);
+            game.Exchange.Raise(new ContextMenuEvent(default, new LiteralText("Menu"), [new ContextMenuOption(new LiteralText("Something"), null, ContextMenuGroup.Actions)]), null);
+            game.Run(4);
+            Assert.Equal((place, time), ((monster.PixelX, monster.PixelY), game.State.Time));
+            game.Exchange.Raise(new CloseWindowEvent(), null);
+            Assert.True(clock.IsRunning);
+        }
+
+        Assert.True(RunUntil(game, 6, () => IsAttacked(game)));
+
+        // The menu of a clock that stands still doesn't start it
+        Assert.False(clock.IsRunning);
+        game.Exchange.Raise(new ContextMenuEvent(default, new LiteralText("Menu"), [new ContextMenuOption(new LiteralText("Something"), null, ContextMenuGroup.Actions)]), null);
+        game.Exchange.Raise(new CloseWindowEvent(), null);
+        Assert.False(clock.IsRunning);
+    }
+
+    /// <summary>In the moment in which the two turn to each other another game is loaded</summary>
+    [GameDataFact]
+    public void LoadingWhileTheyTurn()
+    {
+        var (game, _, monster) = Meet("Map.Nakiridaani", 3);
+        Assert.True(monster.X > game.Exchange.Resolve<IMapManager>().Current.PartyPosition.X);
+        game.Do("party_turn West"); // Looks away
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            var clock = game.Exchange.Resolve<IClock>();
+            for (int i = 0; i < 600 && clock.IsRunning; i++)
+                game.Run(1 / 30f);
+            Assert.False(clock.IsRunning);
+            Assert.False(IsAttacked(game)); // They still turn
+
+            game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+            game.Exchange.FlushQueuedEvents();
+            game.Run(0.5f);
+            Assert.False(IsAttacked(game));
+            Assert.True(clock.IsRunning);
+            Assert.Empty(game.Observer.Errors);
+            Assert.True(RunUntil(game, 8, () => IsAttacked(game))); // The hunt of the saved game
+        });
+    }
+
     /// <summary>A scene that leads the party right in front of a monster goes on to its end. The fight comes afterwards</summary>
     [GameDataFact]
     public void ScenesEndBeforeTheFight()
@@ -364,6 +420,66 @@ public class Hunt2DTests(ITestOutputHelper output)
     }
 
     /// <summary>Nobody walks through others, but people don't mind the party: they come to its square (Check_2D_NPC_collision)</summary>
+    /// <summary>
+    /// Whoever comes to the square of the party does his deed at once. When the party turns at the same moment, everything on its square happens
+    /// again, and he is on it by then, but once is enough. Afterwards he counts like everybody who stands there
+    /// </summary>
+    [GameDataFact]
+    public void WhoeverComesDoesHisDeedOnce()
+    {
+        var game = Play("Map.Nakiridaani 20 20"); // There are things that crawl after the party
+        var ground = game.Exchange.Resolve<ICollisionManager>();
+        var crawlers = Enumerable.Range(0, 96)
+            .Where(i => game.State.Npcs[i] is { Type: not NpcType.Monster, MovementType: NpcMovement.ChaseParty, EventIndex: not EventNode.UnusedEventId } x && (x.Triggers & TriggerTypes.Normal) != 0)
+            .ToList();
+
+        int seen = 0;
+        foreach (var (dx, dy, phase) in from way in new[] { (1, 0), (-1, 0) } from phase in Enumerable.Range(0, 6) select (way.Item1, way.Item2, phase)) // Whoever goes to the west counts for the square from the start of his step, to the east from the end
+        {
+            foreach (int number in crawlers)
+            {
+                for (byte i = 0; i < 96; i++)
+                    game.Exchange.Raise(i == number ? new NpcOnEvent(i) : new NpcOffEvent(i), null);
+
+                var somebody = game.State.Npcs[number];
+                var (x, y) = At(somebody);
+                if (Enumerable.Range(1, 3).Any(k => ground.IsOccupied(x + dx * (k - 1), y + dy * (k - 1), x + dx * k, y + dy * k)))
+                    continue;
+
+                var deeds = new List<int>();
+                int frame = 0;
+                var listener = new AdHocComponent("deeds", c => c.On<TriggerChainEvent>(e =>
+                {
+                    if (e.Source.AssetId == somebody.Id && e.Source.Trigger == TriggerType.Normal)
+                        deeds.Add(frame);
+                }));
+                game.Exchange.Attach(listener);
+                game.Do($"party_jump {x + 3 * dx} {y + 3 * dy}");
+                for (; frame < 360 && (deeds.Count == 0 || frame <= deeds[0] + 1); frame++) // The next picture is too early for a second one
+                {
+                    game.Exchange.Raise((frame + phase) % 6 < 3 ? new PartyMoveEvent(0, -1) : new PartyMoveEvent(1, 0), null); // So the party always turns and never walks
+                    game.Exchange.Raise(new BeginFrameEvent(), null);
+                    game.Exchange.Raise(new EngineUpdateEvent(1 / 60f), null);
+                    game.Exchange.FlushQueuedEvents();
+                }
+
+                Assert.True(deeds.Count < 2, "Twice"); // Now and then something is in his way
+                listener.Remove();
+                for (int i = 0; i < 3; i++) // He may have said something
+                {
+                    game.Exchange.Raise(new DismissMessageEvent(), null);
+                    game.Run(0.2f);
+                }
+
+                game.Do("party_jump 20 20");
+                seen += deeds.Count;
+                break;
+            }
+        }
+
+        Assert.True(seen > 5, $"{seen}");
+    }
+
     [GameDataFact]
     public void PeopleAreInTheWay()
     {

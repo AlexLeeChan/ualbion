@@ -18,7 +18,7 @@ public abstract class GameComponent : Component
 
         await func(context);
 
-        if (wasClockRunning)
+        if (wasClockRunning && Exchange != null) // Another game could have been loaded, its clock is none of our business
             Raise(StartClockEvent.Instance);
     }
 }
@@ -35,7 +35,7 @@ public abstract class GameServiceComponent<T> : ServiceComponent<T>
 
         await func(context);
 
-        if (wasClockRunning)
+        if (wasClockRunning && Exchange != null) // Another game could have been loaded, its clock is none of our business
             Raise(StartClockEvent.Instance);
     }
 }

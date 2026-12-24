@@ -11,13 +11,18 @@ namespace UAlbion.Game.Gui.Controls;
 public class ContextMenu : Dialog
 {
     ContextMenuEvent _event;
+    bool _wasClockRunning;
     Vector2 _uiPosition;
 
     public ContextMenu() : base(DialogPositioning.TopLeft, int.MaxValue)
     {
         On<ContextMenuEvent>(Display);
         On<CloseWindowEvent>(_ => Display(null));
-        On<SessionEndingEvent>(_ => Display(null)); // It belongs to the game that ends
+        On<SessionEndingEvent>(_ =>
+        {
+            _wasClockRunning = false; // The clock of the next game is none of its business
+            Display(null); // It belongs to the game that ends
+        });
     }
 
     public override int Selection(Rectangle extents, int order, SelectionContext context)
@@ -74,6 +79,8 @@ public class ContextMenu : Dialog
         RemoveAllChildren();
         _event = null;
         Raise(new PopInputModeEvent());
+        if (_wasClockRunning)
+            Raise(StartClockEvent.Instance);
     }
 
     void Display(ContextMenuEvent contextMenuEvent)
@@ -83,6 +90,11 @@ public class ContextMenu : Dialog
 
         if (contextMenuEvent == null)
             return;
+
+        // Nobody moves while it is open, as in the original (Do_PUM)
+        _wasClockRunning = TryResolve<IClock>()?.IsRunning ?? false;
+        if (_wasClockRunning)
+            Raise(StopClockEvent.Instance);
 
         _event = contextMenuEvent;
         _uiPosition = contextMenuEvent.UiPosition;
