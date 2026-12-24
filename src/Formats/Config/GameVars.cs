@@ -84,6 +84,9 @@ public class GameVars
         // Classic 1996 main menu (default) vs the modern native-res menu; set false to opt in to modern.
         public BoolVar ClassicMainMenu                  { get; } = new(Library, "Game.UI.ClassicMainMenu", true);
 
+        // The original always shows the intro when the program starts, Escape skips it
+        public BoolVar IntroAtStart                     { get; } = new(Library, "Game.UI.IntroAtStart", true);
+
         public TransitionsVars Transitions { get; } = new();
         public class TransitionsVars
         {

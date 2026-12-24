@@ -73,7 +73,8 @@ static class Albion
         }
         else
         {
-            global.Raise(new SetSceneEvent(SceneId.MainMenu), null);
+            // Whoever drives the game from outside doesn't want to wait for a film
+            global.Raise(new UAlbion.Game.Gui.Menus.ProgramStartEvent(!commandLine.HarnessHttpPort.HasValue), null);
         }
 
         var engine = (Engine)global.Resolve<IEngine>();
@@ -180,6 +181,7 @@ static class Albion
             new UAlbion.Game.Magic.FieldMagic(),
             new PlaceActionManager(),
             new UAlbion.Game.Audio.SoundSystem(),
+            new UAlbion.Game.Gui.Menus.MainMenuLogic(),
             new GameClock(),
             new IdleClock(),
             new SlowClock(),

@@ -79,7 +79,16 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
         {
             _animation?.Forget();
             Clear();
+            RemoveAllChildren(); // A film
         });
+        OnAsync<PlayFilmEvent>(PlayFilm);
+    }
+
+    AlbionTask PlayFilm(PlayFilmEvent e)
+    {
+        var source = new AlbionTaskCore("VideoManager.PlayFilm");
+        AttachChild(new Film(e.VideoId, source.Complete));
+        return source.UntypedTask;
     }
 
     async AlbionTask Play(PlayAnimationEvent e)

@@ -64,16 +64,7 @@ public class MenuScene : Container, IScene
         _backdropClassic = classic;
         if (classic)
         {
-            // Vanilla 1996 look: a single full-screen title picture + the original bitmap-UI menu.
-            _backdrop = AttachChild(new Sprite(
-                (SpriteId)Base.Picture.MenuBackground8,
-                DrawLayer.Interface,
-                SpriteKeyFlags.NoTransform,
-                SpriteFlags.LeftAligned)
-            {
-                Position = new Vector3(-1.0f, 1.0f, 0),
-                Size = new Vector2(2.0f, -2.0f)
-            });
+            _backdrop = AttachChild(new ClassicMenuBackdrop());
             _menuUi = AttachChild(new Gui.Menus.MainMenu());
         }
         else

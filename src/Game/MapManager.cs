@@ -105,6 +105,8 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
     {
         if (e.ExitType == MapExitType.EndSequence) // The last event of the game
         {
+            await RaiseA(new PlayFilmEvent(Base.Video.Credits)); // The original leaves this to the menu
+            Raise(new StoryEndedEvent());
             Raise(new PushSceneEvent(SceneId.MainMenu));
             return;
         }

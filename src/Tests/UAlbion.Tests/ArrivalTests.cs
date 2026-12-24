@@ -218,7 +218,7 @@ public class ArrivalTests
         Assert.DoesNotContain(SceneId.MainMenu, _watcher.Scenes);
         Assert.True(PlayUntil(() => Map == Base.Map.Endgame, 120), $"Still at {Map} {Position}, {string.Join(", ", _watcher.Films)}");
         Assert.DoesNotContain(SceneId.MainMenu, _watcher.Scenes);
-        Assert.True(PlayUntil(() => _game.Scene == SceneId.MainMenu, 120), $"Still at {Map} {Position}, {string.Join(", ", _watcher.Films)}");
+        Assert.True(PlayUntil(() => _game.Scene == SceneId.MainMenu, 300), $"Still at {Map} {Position}, {string.Join(", ", _watcher.Films)}");
         Assert.Equal(
             ["Video.ThrowingSeed", "Video.CpuGoBoom", "start_anim 16 0 0 3", "start_anim 17 0 0 1 3", "Video.Endgame3", "start_anim 19 0 0 3"],
             _watcher.Films);

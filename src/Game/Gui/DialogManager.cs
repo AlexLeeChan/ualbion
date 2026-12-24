@@ -97,10 +97,11 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         return source.Task;
     }
 
-    AlbionTask<string> OnTextPrompt(TextPromptEvent _)
+    AlbionTask<string> OnTextPrompt(TextPromptEvent e)
     {
         var source = new AlbionTaskCore<string>("DialogManager.OnTextPrompt");
-        var dialog = AttachChild(new TextPromptDialog(MaxLayer + 1));
+        var title = e.Title.IsNone ? null : Resolve<ITextFormatter>().Center().Format(e.Title);
+        var dialog = AttachChild(new TextPromptDialog(MaxLayer + 1, title, e.Value));
         dialog.Closed += (_, _) => source.SetResult(dialog.Value);
         return source.Task;
     }
