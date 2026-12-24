@@ -35,6 +35,11 @@ public class UserVars
     {
         public StringVar Language { get; } = new(Library, "User.Gameplay.Language", Base.Language.English);
         public IntVar CombatDelay { get; } = new(Library, "User.Gameplay.Combat.MessageDelay", 3);
+
+        /// <summary>
+        /// Known faults of the original are repaired. This brings them back, for those who want to play it exactly as it was.
+        /// </summary>
+        public BoolVar OriginalFaults { get; } = new(Library, "User.Gameplay.OriginalFaults", false);
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);
 
         public CustomVar<List<string>, string> ActiveMods { get; } = new(

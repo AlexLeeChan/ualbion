@@ -99,6 +99,7 @@ static class Albion
                 .Add(new PaletteManager()))
 
             .Add(new AutomapScene()
+                .Add(new AutomapScreen())
                 .Add(new StatusBar())
                 .Add(new DialogManager())
                 .Add(new PaletteManager()))

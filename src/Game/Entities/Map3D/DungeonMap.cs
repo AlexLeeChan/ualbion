@@ -12,9 +12,11 @@ using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Entities.Map2D;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
+using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Entities.Map3D;
 
@@ -25,13 +27,16 @@ public class DungeonMap : GameComponent, IMap
     readonly Container _sceneObjects;
     LabyrinthData _labyrinthData;
     LogicalMap3D _logicalMap;
-    AutomapDialog _automap;
+    Automapper _automap;
+    (int X, int Y)? _jumpGoal; // Where the last teleport led, until the party arrives
+    bool _isArriving = true;
     TilemapRequest _tilemapProperties;
     readonly System.Collections.Generic.Dictionary<int, Npc3D> _npc3ds = [];
     float _backgroundRed;
     float _backgroundGreen;
     float _backgroundBlue;
     ISkybox _skybox;
+    int _step = -1;
 
     public DungeonMap(MapId mapId, MapData3D mapData, ICamera camera)
     {
@@ -41,11 +46,18 @@ public class DungeonMap : GameComponent, IMap
         _sceneObjects = new($"MapObjects_{mapId}");
 
         On<TriggerMapTileEvent>(TileTriggered);
-        On<MapInitEvent>(e => { if (!e.IsSavedGame) FireEventChains(TriggerType.MapInit, true); });
-        On<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
+        On<MapInitEvent>(e =>
+        {
+            _isArriving = !e.IsSavedGame;
+            if (!e.IsSavedGame)
+                FireEventChains(TriggerType.MapInit, true);
+        });
+        On<FastClockEvent>(_ => CheckForNextStep());
         On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
+        On<PartyJumpEvent>(e => _jumpGoal = (e.X, e.Y));
         OnAsync<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
+        On<NpcEnteredTileEvent>(OnNpcEnteredTile);
         On<ChangeNpcMovementEvent>(OnChangeNpcMovement);
         On<ChangeNpcSpriteEvent>(OnChangeNpcSprite);
         On<ChangeIconEvent>(ChangeIcon);
@@ -95,30 +107,70 @@ public class DungeonMap : GameComponent, IMap
 
     AlbionTask OnPlayerEnteredTile(PlayerEnteredTileEvent e)
     {
-        _automap?.MarkDiscovered(e.X, e.Y);
+        bool hasJumped = !_isArriving && _jumpGoal == (e.X, e.Y);
+        _isArriving = false;
+        _jumpGoal = null;
 
-        // Stepping on a goto-point (automap marker) tile discovers it — the original's
-        // fcn.0005c10a sets switch(7, MarkerId). Gates the automap goto glyph (18) and
-        // the Teleporter spell's destination list.
-        var state = TryResolve<IGameState>();
-        if (state != null && _mapData.Automap != null)
+        if (!hasJumped) // Somebody who was only moved around doesn't look around until his next step
         {
-            foreach (var marker in _mapData.Automap)
-            {
-                if (marker == null || marker.X != e.X || marker.Y != e.Y)
-                    continue;
-                if (!state.IsAutomapMarkerFound(marker.MarkerId))
-                {
-                    state.SetAutomapMarkerFound(marker.MarkerId);
-                    Info($"[Automap] Discovered goto-point {marker.MarkerId} '{marker.Name}' at ({e.X},{e.Y})");
-                }
-            }
+            _automap?.LookAround();
+            NotePoint(e.X, e.Y);
         }
 
-        // Fire any tile-scoped Normal-trigger event chain on the tile the party just entered.
-        // Mirrors FlatMap.OnPlayerEnteredTile (2D); the 3D variant emits PlayerEnteredTileEvent
-        // from Movement3D once the camera position crosses a tile boundary.
+        return TriggerField(e.X, e.Y);
+    }
+
+    // The original goes on in steps of 75 seconds. With each of them everything happens again that happens to somebody who enters
+    // the field of the party, e.g. in a fire (Next_step)
+    void CheckForNextStep()
+    {
+        var game = TryResolve<IGameState>();
+        if (game == null || _logicalMap == null)
+            return;
+
+        int step = game.MTicksToday;
+        if (step == _step)
+            return;
+
+        bool isFirst = _step == -1;
+        _step = step;
+        if (isFirst || Resolve<IEventManager>().Contexts.Count > 0)
+            return;
+
+        FireEventChains(TriggerType.EveryStep, false);
+        if (_automap != null)
+            _ = TriggerField(_automap.PartyTile.X, _automap.PartyTile.Y);
+    }
+
+    // The points one can travel to on the automap, and by magic (Check_for_new_goto_points)
+    void NotePoint(int x, int y)
+    {
+        var state = TryResolve<IGameState>();
+        var point = _mapData.Automap?.Find(p => p.X == x && p.Y == y);
+        if (state == null || point == null || state.IsAutomapMarkerFound(point.MarkerId))
+            return;
+
+        state.SetAutomapMarkerFound(point.MarkerId);
+        if (TryResolve<ITextFormatter>() is { } formatter)
+            Raise(new DescriptionTextEvent(formatter.Format(Base.SystemText.Misc_PointHasBeenMarked)));
+    }
+
+    // Somebody walks onto a pressure plate or the like
+    void OnNpcEnteredTile(NpcEnteredTileEvent e)
+    {
         var zone = _logicalMap?.GetOffsetZone(e.X, e.Y);
+        if (zone?.Node != null && (zone.Trigger & TriggerTypes.Npc) != 0)
+            Raise(new TriggerChainEvent(_mapData, zone.EventIndex, new EventSource(_mapData.Id, TriggerType.Npc, zone.X, zone.Y)));
+    }
+
+    // Tile-scoped Normal-trigger event chain. Somebody who stands there comes first
+    AlbionTask TriggerField(int x, int y)
+    {
+        foreach (var npc in _npc3ds.Values)
+            if (npc.Tile == (x, y) && npc.RaiseNormalEvent())
+                return AlbionTask.CompletedTask;
+
+        var zone = _logicalMap?.GetOffsetZone(x, y);
         if (zone?.Node == null)
             return AlbionTask.CompletedTask;
 
@@ -135,7 +187,7 @@ public class DungeonMap : GameComponent, IMap
     public IMapData MapData => _mapData;
     public Direction PartyDirection => Facing.FromLookDirection(_camera.LookDirection);
     public Vector3 TileSize => _labyrinthData?.TileSize ?? Vector3.One * 512;
-    public float BaseCameraHeight => (_labyrinthData?.CameraHeight ?? 0) != 0 ? _labyrinthData.CameraHeight * 8 : TileSize.Y / 2;
+    public float BaseCameraHeight => Math.Clamp(DungeonCamera.EyeHeight, TileSize.Y / 32, TileSize.Y - TileSize.Y / 32);
 
     void Setup(IGameState state)
     {
@@ -154,7 +206,7 @@ public class DungeonMap : GameComponent, IMap
             Id = MapId,
             Width = (uint)_logicalMap.Width,
             Scale = _labyrinthData.TileSize,
-            Origin = _labyrinthData.TileSize.Y / 2 * Vector3.UnitY,
+            Origin = _labyrinthData.TileSize / 2, // The tiles are centred on it, field (x, y) goes from x to x + 1
             HorizontalSpacing = _labyrinthData.TileSize * Vector3.UnitX,
             VerticalSpacing = _labyrinthData.TileSize * Vector3.UnitZ,
             AmbientLightLevel = _labyrinthData.Lighting,
@@ -164,18 +216,23 @@ public class DungeonMap : GameComponent, IMap
             SmoothTextures = ReadVar(V.Game.Graphics.SmoothDungeonTextures) // #34: opt-in, default off = vanilla
         };
 
+        if (_camera is DungeonCamera eyes)
+        {
+            eyes.Horizon = (short)_labyrinthData.CameraHeight; // Where the party looks when it arrives
+            Raise(new CameraPlanesEvent(DungeonCamera.NearestDistance, _labyrinthData.MaxVisibleTiles * _labyrinthData.EffectiveWallWidth));
+        }
+
         // These belong to the scene so we don't render when in menus etc
         var renderable = new MapRenderable3D(_logicalMap, _labyrinthData, properties);
         var selection = new Selection3D();
         _sceneObjects.Add(renderable);
         _sceneObjects.Add(selection);
-        _sceneObjects.Add(new SelectionHandler3D(_logicalMap, TileSize));
-        _automap = new AutomapDialog(_logicalMap, _mapData);
-        _sceneObjects.Add(_automap);
+        var bodies = AttachChild(new NpcBodyCollider3D(_npc3ds, _labyrinthData));
+        _sceneObjects.Add(new SelectionHandler3D(_logicalMap, bodies));
+        _automap = AttachChild(new Automapper(_logicalMap, _mapData, _camera));
 
         AttachChild(new ScriptManager());
         AttachChild(new Collider3D(_logicalMap));
-        AttachChild(new NpcBodyCollider3D(_npc3ds, _labyrinthData)); // e832 step 5: NPC bodies block movers
         AttachChild(new Movement3D(_camera));
         AttachChild(new PartyGoto3D()); // party_goto: harness organic-walk (BFS over the collision grid)
 
@@ -197,11 +254,15 @@ public class DungeonMap : GameComponent, IMap
         _backgroundGreen = ((backgroundColour & 0xff00) >> 8) / 255.0f;
         _backgroundBlue = ((backgroundColour & 0xff0000) >> 16) / 255.0f;
 
-        //if (_labyrinthData.CameraHeight != 0)
-        //    Debugger.Break();
-
-        //if (_labyrinthData.Unk12 != 0) // 7=1|2|4 (Jirinaar), 54=32|16|4|2, 156=128|16|8|2 (Tall town)
-        //    Debugger.Break();
+        if (_skybox != null)
+        {
+            _skybox.Placement = new SkyPlacement(
+                _labyrinthData.BackgroundTileAmount,
+                _labyrinthData.BackgroundYPosition,
+                DungeonCamera.FocalHeight,
+                MathF.Atan(DungeonCamera.ViewWidth / 2f / DungeonCamera.FocalWidth), // The left edge of the view looks at the start
+                new Vector3(_backgroundRed, _backgroundGreen, _backgroundBlue));
+        }
 
         // Raise(new LogEvent(LogEvent.Level.Info, $"WallHeight: {_labyrinthData.WallHeight} MaxObj: {maxObjectHeightRaw} EffWallWidth: {_labyrinthData.EffectiveWallWidth}"));
 
@@ -220,6 +281,7 @@ public class DungeonMap : GameComponent, IMap
                     game.Npcs[i] = npcState;
                 }
                 NpcManager2D.InitialiseState(npc, npcState, true, _logicalMap.Events, Vector2.One);
+                (npcState.PixelX, npcState.PixelY) = (0, 0); // Something else in 3D, see Npc3D
             }
 
             // Re-apply persisted NPC morphs (change_npc_* map events) before building.
@@ -246,7 +308,7 @@ public class DungeonMap : GameComponent, IMap
                 var group = _logicalMap.GetObject(x, y);
                 if (group == null) continue;
                 foreach (var subObject in group.SubObjects)
-                    _sceneObjects.Add(MapObject.Build(x, y, _labyrinthData, subObject, properties));
+                    _sceneObjects.Add(MapObject.Build(x + 0.5f, y + 0.5f, _labyrinthData, subObject, properties));
             }
         }
     }
@@ -263,10 +325,15 @@ public class DungeonMap : GameComponent, IMap
         if (_labyrinthData == null)
             Setup(state);
 
+        _sceneObjects.Add(new Background(_backgroundRed, _backgroundGreen, _backgroundBlue));
         var scene = Resolve<ISceneManager>().ActiveScene;
         scene.Add(_sceneObjects);
+    }
 
-        Raise(new SetClearColourEvent(_backgroundRed, _backgroundGreen, _backgroundBlue, 1.0f));
+    // The map stays active when another screen is shown, the things in its scene do not. All other screens want a black background
+    sealed class Background(float red, float green, float blue) : Component
+    {
+        protected override void Subscribed() => Raise(new SetClearColourEvent(red, green, blue, 1.0f));
     }
 
     protected override void Unsubscribed()
@@ -315,11 +382,13 @@ public class DungeonMap : GameComponent, IMap
             return;
         }
 
-        var npc3d = new Npc3D(state, npc, properties, _logicalMap.Width, _logicalMap.Height, (byte)index);
         var objectData = _labyrinthData.ObjectGroups[group.Id - 1];
+        var view = new Npc3D.LogicalMap3DView(_logicalMap.Width, _logicalMap.Height, _labyrinthData.EffectiveWallWidth, _automap.BlocksSight, () => objectData);
+        var npc3d = new Npc3D(state, npc, properties, view, (byte)index);
+        npc3d.InitialisePosition();
         foreach (var subObject in objectData.SubObjects)
         {
-            var obj = MapObject.Build(state.X, state.Y, _labyrinthData, subObject, properties);
+            var obj = MapObject.Build(state.X + 0.5f, state.Y + 0.5f, _labyrinthData, subObject, properties);
             npc3d.AddPart(obj, state.X, state.Y);
         }
 

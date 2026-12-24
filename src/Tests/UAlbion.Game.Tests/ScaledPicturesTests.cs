@@ -277,9 +277,10 @@ public class ScaledPicturesTests
         for (int i = 0; i < largePixels.Length; i++)
             largePixels[i] = palette[pixels[i / large.Width / Scale * size + i % large.Width / Scale]];
 
-        var expected = AutomapDialog.Shrink(original);
-        Assert.Contains(expected, x => x != 0);
-        Assert.Equal(expected, AutomapDialog.Shrink(PaletteShadedTexture.Build(large, original, palette)));
-        Assert.Null(AutomapDialog.Shrink(large)); // no palette entries to show
+        var expected = Automapper.Shrink(original, palette);
+        Assert.True(expected.Distinct().Count() > 40);
+        Assert.Equal(expected, Automapper.Shrink(PaletteShadedTexture.Build(large, original, palette), palette));
+        Assert.Equal(expected, Automapper.Shrink(large, palette));
+        Assert.Null(Automapper.Shrink(null, palette));
     }
 }

@@ -1,0 +1,188 @@
+using System;
+using System.Numerics;
+using UAlbion.Api.Visual;
+using UAlbion.Config;
+using UAlbion.Core;
+using UAlbion.Core.Events;
+using UAlbion.Core.Visual;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game.Entities.Map3D;
+using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Controls;
+
+namespace UAlbion.Game.Gui;
+
+/// <summary>
+/// The map of a dungeon on the whole screen above the status bar. It scrolls when the mouse is at the edge, faster the closer it is.
+/// The status bar tells what the symbols mean, a click on one of the marked points takes the party there. A right click closes the map.
+/// </summary>
+public class AutomapScreen : Dialog
+{
+    const int EdgeSize = 16;
+    const float ScrollsPerSecond = 20;
+    const float PicturesPerSecond = 10;
+
+    static readonly Base.CoreGfx[] Cursors =
+    [
+        Base.CoreGfx.Cursor2dUpLeft, Base.CoreGfx.Cursor2dUp, Base.CoreGfx.Cursor2dUpRight,
+        Base.CoreGfx.Cursor2dLeft, Base.CoreGfx.Cursor, Base.CoreGfx.Cursor2dRight,
+        Base.CoreGfx.Cursor2dDownLeft, Base.CoreGfx.Cursor2dDown, Base.CoreGfx.Cursor2dDownRight
+    ];
+
+    readonly SimpleTexture<uint> _texture;
+    BatchLease<SpriteKey, SpriteInfo> _sprite;
+    AutomapPicture _map;
+    Vector2? _mouse;
+    Vector2 _scroll;
+    (int, int, int)? _drawn;
+    (AutomapSymbol, int, int) _described;
+    int _cursor;
+    float _time;
+
+    public AutomapScreen() : base(DialogPositioning.TopLeft)
+    {
+        var size = new Vector2(AutomapPicture.ScreenWidth, AutomapPicture.ScreenHeight);
+        _texture = new SimpleTexture<uint>(new SpriteId(AssetType.AutomapGfx, 998), "Automap", (int)size.X, (int)size.Y, [new Region(Vector2.Zero, size, size, 0)]);
+
+        On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
+        On<UiMouseMoveEvent>(e => _mouse = new Vector2(e.X, e.Y));
+        On<UiLeftClickEvent>(e =>
+        {
+            e.Propagating = false;
+            if (Hovered is (AutomapSymbol.GotoPoint, var x, var y))
+                Resolve<IAutomapper>().Travel(x, y);
+        });
+        On<UiRightClickEvent>(e =>
+        {
+            e.Propagating = false;
+            Raise(new ShowAutomapEvent());
+        });
+        On<BackendChangedEvent>(_ => Release());
+    }
+
+    public override Vector2 GetSize() => new(AutomapPicture.ScreenWidth, AutomapPicture.ScreenHeight);
+
+    protected override void Subscribed()
+    {
+        if (TryResolve<IAutomapper>() is not { } automapper)
+            return;
+
+        Raise(new LoadPaletteEvent(automapper.PaletteId));
+        _map = automapper.Compose();
+        var (x, y) = automapper.PartyTile;
+        var (left, top) = _map.CentreOn(x, y);
+        _scroll = new Vector2(left, top);
+        _mouse = null; // Wherever it is, it hasn't been moved to an edge yet
+        _drawn = null;
+        _described = default;
+        _cursor = 4;
+    }
+
+    protected override void Unsubscribed()
+    {
+        Release();
+        Raise(new HoverTextEvent(null));
+    }
+
+    void Release()
+    {
+        _sprite?.Dispose();
+        _sprite = null;
+    }
+
+    (AutomapSymbol, int, int) Hovered =>
+        _map != null && _mouse is { } mouse && Zone(mouse) == 4 ? _map.Find((int)(_scroll.X + mouse.X), (int)(_scroll.Y + mouse.Y)) : default;
+
+    // 0 to 8 in rows, 4 = not at an edge
+    static int Zone(Vector2 mouse)
+    {
+        if (mouse.Y >= AutomapPicture.ScreenHeight)
+            return 4;
+
+        int column = mouse.X < EdgeSize ? 0 : mouse.X < AutomapPicture.ScreenWidth - EdgeSize ? 1 : 2;
+        int row = mouse.Y < EdgeSize ? 0 : mouse.Y < AutomapPicture.ScreenHeight - EdgeSize ? 1 : 2;
+        return row * 3 + column;
+    }
+
+    void Update(float seconds)
+    {
+        if (_map == null || TryResolve<IAutomapper>() is not { } automapper)
+            return;
+
+        if (_mouse is { } mouse)
+        {
+            int zone = Zone(mouse);
+            if (zone != _cursor)
+                Raise(new SetCursorEvent(Cursors[zone]));
+            _cursor = zone;
+
+            if (zone != 4)
+            {
+                static float towards(float x, int size) => x < EdgeSize ? x - EdgeSize : MathF.Max(0, x - (size - EdgeSize));
+                _scroll += new Vector2(
+                    Math.Clamp(towards(mouse.X, AutomapPicture.ScreenWidth), -EdgeSize, EdgeSize),
+                    Math.Clamp(towards(mouse.Y, AutomapPicture.ScreenHeight), -EdgeSize, EdgeSize)) * ScrollsPerSecond * seconds;
+                var (x, y) = _map.Clamp((int)_scroll.X, (int)_scroll.Y);
+                if (x != (int)_scroll.X) _scroll.X = x;
+                if (y != (int)_scroll.Y) _scroll.Y = y;
+            }
+        }
+
+        var hovered = Hovered;
+        if (hovered != _described)
+        {
+            _described = hovered;
+            Raise(new HoverTextEvent(automapper.Describe(hovered.Item1, hovered.Item2, hovered.Item3)));
+        }
+
+        _time += seconds * PicturesPerSecond;
+        var state = ((int)_scroll.X, (int)_scroll.Y, (int)_time);
+        if (state == _drawn)
+            return;
+
+        _drawn = state;
+        automapper.Draw(_map, _texture.MutablePixelData, _texture.Width, _texture.Height, (state.Item1, state.Item2), state.Item3);
+    }
+
+    public override int Selection(Rectangle extents, int order, SelectionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (extents.Contains((int)context.UiPosition.X, (int)context.UiPosition.Y))
+        {
+            _mouse = context.UiPosition; // A click comes before the news that the mouse has moved
+            context.AddHit(order, this);
+        }
+
+        return order;
+    }
+
+    public override int Render(Rectangle extents, int order, LayoutNode parent)
+    {
+        if (!IsSubscribed || _drawn == null)
+            return order;
+
+        _ = parent == null ? null : new LayoutNode(parent, this, extents, order);
+        if (_sprite == null || _sprite.Key.RenderOrder != (DrawLayer)order)
+        {
+            Release();
+            var key = new SpriteKey(_texture, SpriteSampler.Point, (DrawLayer)order, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform);
+            _sprite = Resolve<IBatchManager<SpriteKey, SpriteInfo>>().Borrow(key, 1, this);
+        }
+
+        var window = Resolve<IGameWindow>();
+        bool lockWasTaken = false;
+        var instances = _sprite.Lock(ref lockWasTaken);
+        try
+        {
+            instances[0] = new SpriteInfo(
+                SpriteFlags.TopLeft,
+                new Vector3(window.UiToNorm(extents.X, extents.Y), 0),
+                window.UiToNormRelative(extents.Width, extents.Height),
+                _texture.Regions[0]);
+        }
+        finally { _sprite.Unlock(lockWasTaken); }
+
+        return order;
+    }
+}

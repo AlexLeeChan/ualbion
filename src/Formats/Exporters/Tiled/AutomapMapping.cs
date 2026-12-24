@@ -52,7 +52,7 @@ public static class AutomapMapping
             Properties =
             [
                 new(Prop.Visual, tile.ToString()),
-                new(Prop.Unk2, marker.Unk2.ToString()),
+                new(Prop.Unk2, marker.Direction.ToString()),
                 new(Prop.Unk3, marker.MarkerId.ToString())
             ]
         };
@@ -76,7 +76,7 @@ public static class AutomapMapping
             Name = obj.Name,
             X = (byte)(obj.X / tileWidth),
             Y = (byte)(obj.Y / tileHeight),
-            Unk2 = (byte)unk2,
+            Direction = (byte)unk2,
             MarkerId = (byte)unk3,
         }, (byte)visual);
     }
