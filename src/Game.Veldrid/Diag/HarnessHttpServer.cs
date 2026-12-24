@@ -54,6 +54,7 @@ namespace UAlbion.Game.Veldrid.Diag;
 ///   GET  /collisionscan                 → classify every 3D tile (wall/water/object/open) + IsOccupied, report blockMismatch
 ///   GET  /tile?x=&y=                     → inspect one 3D tile: floor/wall/ceiling/object records + per-direction occupancy
 ///   GET  /findtiles?kind=water|wall|open|floor0|object[&max=N] → coords of tiles matching a kind
+///   GET  /walkmap                       → for every square of the map the ways that are open to the party, as bits
 ///   GET  /switch?id=Switch.X            → current value of a story switch
 ///   GET  /ticker?id=Ticker.X           → current value of a ticker counter
 ///   GET  /quest                         → progress snapshot: all set switches, non-zero tickers, discovered words, pooled gold/rations
@@ -244,6 +245,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             case "GET /tile":            WriteJson(ctx, BuildTileInspect(ctx)); break;
             case "GET /collide":         WriteJson(ctx, BuildCollideProbe(ctx)); break;
             case "GET /findtiles":       WriteJson(ctx, BuildFindTiles(ctx)); break;
+            case "GET /walkmap":         WriteJson(ctx, BuildWalkMap()); break;
             case "GET /switch":          WriteJson(ctx, BuildSwitchQuery(ctx)); break;
             case "GET /ticker":          WriteJson(ctx, BuildTickerQuery(ctx)); break;
             case "GET /quest":           WriteJson(ctx, BuildQuestDump()); break;
@@ -1462,6 +1464,40 @@ public sealed class HarnessHttpServer : Component, IDisposable
         sb.Append($"\"frame\":{_frameCount}");
         sb.Append('}');
         return sb.ToString();
+    }
+
+    // GET /walkmap — one row of text per row of squares, two hexadecimal digits per square: bit 0 = the way to the north is
+    // open, then clockwise (north-east, east, ...). It asks the same collision rules as the walking party, so people who
+    // stand in the way count as well. A driver can choose its keys with it.
+    string BuildWalkMap()
+    {
+        var map = TryResolve<UAlbion.Game.IMapManager>()?.Current?.MapData;
+        var collider = TryResolve<UAlbion.Game.ICollisionManager>();
+        if (map == null || collider == null)
+            return "{\"rows\":[]}";
+
+        (int X, int Y)[] ways = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
+        var sb = new StringBuilder("{\"width\":").Append(map.Width).Append(",\"height\":").Append(map.Height).Append(",\"rows\":[");
+        for (int y = 0; y < map.Height; y++)
+        {
+            sb.Append(y > 0 ? ",\"" : "\"");
+            for (int x = 0; x < map.Width; x++)
+            {
+                int open = 0;
+                for (int i = 0; i < ways.Length; i++)
+                {
+                    int toX = x + ways[i].X, toY = y + ways[i].Y;
+                    if (toX >= 0 && toY >= 0 && toX < map.Width && toY < map.Height && !collider.IsOccupied(x, y, toX, toY))
+                        open |= 1 << i;
+                }
+
+                sb.Append(open.ToString("x2", CultureInfo.InvariantCulture));
+            }
+
+            sb.Append('"');
+        }
+
+        return sb.Append("]}").ToString();
     }
 
     // GET /switch?id=Switch.X — current value of a story switch (for chain/quest assertions).
