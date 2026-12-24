@@ -55,6 +55,39 @@ public class SceneAndKeysTests
         Assert.Empty(game.Observer.Errors);
     }
 
+    /// <summary>The same in the first person: nobody walks or turns away while he is reading</summary>
+    [GameDataFact]
+    public void NobodyWalksBehindATextInTowns()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.Jirinaar 56 18");
+        game.Run(0.5f);
+        (float X, float Y, float Yaw) Now() => (game.Party.Leader.GetPosition().X, game.Party.Leader.GetPosition().Z, game.Exchange.Resolve<UAlbion.Game.State.ISceneManager>().ActiveScene.Camera.Yaw);
+        void Steer()
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                game.Exchange.Raise(new PartyMove3DEvent(0, 1, 1), null); // Backwards and round, that is free here
+                game.Run(1 / 60f);
+            }
+        }
+
+        game.Exchange.RaiseA(new YesNoPromptEvent((UAlbion.Formats.Ids.TextId)Base.SystemText.MapPopup_ReallyRest), null);
+        game.Exchange.Raise(new StopClockEvent(), null);
+        var before = Now();
+        Steer();
+        game.Exchange.Raise(new PartyTurn3DEvent(90), null);
+        game.Run(1);
+        Assert.Equal(before, Now());
+
+        game.Exchange.Raise(new RespondEvent(2), null);
+        game.Exchange.Raise(new StartClockEvent(), null);
+        Steer();
+        var after = Now();
+        Assert.NotEqual((before.X, before.Y), (after.X, after.Y));
+        Assert.NotEqual(before.Yaw, after.Yaw);
+    }
+
     /// <summary>A key that was pressed behind a text is forgotten when the text is closed</summary>
     [GameDataFact]
     public void NobodyWalksBehindAText()

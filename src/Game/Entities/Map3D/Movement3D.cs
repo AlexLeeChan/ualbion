@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
@@ -46,7 +47,11 @@ public class Movement3D : Component
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         On<PartyMove3DEvent>(OnMove);
         On<PartyJumpEvent>(e => (_tileX, _tileY) = (e.X, e.Y)); // That is no step. Whoever teleports takes care of the goal
-        On<PartyTurn3DEvent>(e => _remainingTurn -= e.YawDegrees * MathF.PI / 180); // The yaw grows to the left
+        On<PartyTurn3DEvent>(e =>
+        {
+            if (IsFree)
+                _remainingTurn -= e.YawDegrees * MathF.PI / 180; // The yaw grows to the left
+        });
         On<PartyLook3DEvent>(OnLook);
         On<PartyFace3DEvent>(e =>
         {
@@ -79,8 +84,14 @@ public class Movement3D : Component
 
     Vector3 TileSize => TryResolve<IMapManager>()?.Current?.TileSize ?? new Vector3(512);
 
+    // Behind texts and questions the player can't steer, as nothing moves on the map while its time stands still
+    bool IsFree => TryResolve<IClock>() is not { IsRunning: false };
+
     void OnMove(PartyMove3DEvent e)
     {
+        if (!IsFree)
+            return;
+
         if (e.Pitch != 0)
             _camera.Pitch += e.Pitch * _frameSeconds;
 
