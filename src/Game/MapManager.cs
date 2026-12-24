@@ -118,8 +118,10 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
             return;
         }
 
-        var (x, y) = GetGoal(e);
+        var (oldX, oldY) = GetPosition();
+        var (x, y) = GetGoal(e, oldX, oldY);
         var mapId = e.MapId.IsNone ? Current?.MapId ?? MapId.None : e.MapId;
+        bool isMoving = mapId != Current?.MapId || (x, y) != (oldX, oldY);
 
         // Raise event rather than calling directly so that GameState.Map will get updated.
         // Need to explicitly pass null sender as this class handles the event.
@@ -138,17 +140,18 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         Raise(new CameraJumpEvent(x, y));
 
         // Something may be waiting there. Much of the story begins this way.
-        await RaiseA(new PlayerEnteredTileEvent(x, y));
+        if (isMoving) // Otherwise a chain that leads to its own square would never end
+            await RaiseA(new PlayerEnteredTileEvent(x, y));
+    }
+
+    (int X, int Y) GetPosition()
+    {
+        var position = TryResolve<IParty>()?.Leader?.GetPosition() ?? default;
+        return ((int)position.X, (int)(Current?.MapType == MapType.ThreeD ? position.Z : position.Y));
     }
 
     /// <summary>The square where a teleport leads. It can depend on the place where the party is now.</summary>
-    (int X, int Y) GetGoal(TeleportEvent e)
-    {
-        var position = TryResolve<IParty>()?.Leader?.GetPosition() ?? default;
-        int x = (int)position.X;
-        int y = (int)(Current?.MapType == MapType.ThreeD ? position.Z : position.Y);
-        return (
-            e.ExitType is MapExitType.RelativeX or MapExitType.RelativeXY ? x + (sbyte)e.X : e.X == 0 ? x : e.X,
-            e.ExitType is MapExitType.RelativeY or MapExitType.RelativeXY ? y + (sbyte)e.Y : e.Y == 0 ? y : e.Y);
-    }
+    static (int X, int Y) GetGoal(TeleportEvent e, int x, int y) => (
+        e.ExitType is MapExitType.RelativeX or MapExitType.RelativeXY ? x + (sbyte)e.X : e.X == 0 ? x : e.X,
+        e.ExitType is MapExitType.RelativeY or MapExitType.RelativeXY ? y + (sbyte)e.Y : e.Y == 0 ? y : e.Y);
 }
