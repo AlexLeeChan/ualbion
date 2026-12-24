@@ -89,7 +89,8 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
             Node = firstNode,
             ClockWasRunning = wasClockRunning,
             LastAction = firstNode.Event as ActionEvent,
-            Action = e.Action
+            Action = e.Action,
+            UsedItemOverride = e.UsedItem
         };
 
         if (wasClockRunning)

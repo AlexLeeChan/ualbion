@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -165,11 +165,10 @@ public sealed class SelectionHandler3D : GameComponent
                 : new ContextMenuOption(text(name), e, ContextMenuGroup.Actions));
         }
 
-        bool hasItem = !(TryResolve<State.Player.IInventoryManager>()?.ItemInHand.Item.IsNone ?? true);
         add(TriggerTypes.TalkTo, Base.SystemText.MapPopup_TalkTo, target.Person is { HasEvent: false } person ? new TalkTo3DEvent(person.Number) : Deed(target, TriggerType.TalkTo));
         add(TriggerTypes.Examine, Base.SystemText.MapPopup_Examine, Deed(target, TriggerType.Examine));
         add(TriggerTypes.Manipulate, Base.SystemText.MapPopup_Manipulate, Deed(target, TriggerType.Manipulate));
-        add(TriggerTypes.UseItem, Base.SystemText.MapPopup_UseItem, hasItem ? Deed(target, TriggerType.UseItem) : null);
+        add(TriggerTypes.UseItem, Base.SystemText.MapPopup_UseItem, Deed(target, TriggerType.UseItem)); // The map asks what should be used
         add(TriggerTypes.Take, Base.SystemText.MapPopup_Take, Deed(target, TriggerType.Take));
 
         options.Add(new ContextMenuOption(text(Base.SystemText.MapPopup_Map), new ShowAutomapEvent(), ContextMenuGroup.Actions2));

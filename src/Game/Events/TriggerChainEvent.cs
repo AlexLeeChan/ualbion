@@ -1,5 +1,6 @@
 ﻿using System;
 using UAlbion.Api.Eventing;
+using UAlbion.Config;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.MapEvents;
 
@@ -20,6 +21,7 @@ public class TriggerChainEvent : IEvent
     public ushort EntryPoint { get; }
     public EventSource Source { get; }
     public EventAction Action { get; init; } // Only for chains that react to an action
+    public AssetId? UsedItem { get; init; } // Only if the player used something on the map
     public bool IgnoreDisabled { get; init; } // Scripts can run chains that have been switched off
 
     public override string ToString()

@@ -37,7 +37,14 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         {
             var ctx = (EventContext)Context;
             var used = ctx.UsedItemOverride ?? ctx.Source.AssetId; // change_used_item override, else the UseItem source
-            return used == (AssetId)q.ItemId;
+            if (used == (AssetId)q.ItemId)
+                return true;
+
+            // The original says so if the script has nothing to say itself
+            if (ctx.Source.Trigger == TriggerType.UseItem && ctx.Node is IBranchNode { NextIfFalse: null })
+                Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format(Base.SystemText.MapPopup_ThisItemDoesntWorkHere)));
+
+            return false;
         });
         // change_used_item (RE docs/re/RE_OPCODES_FLAGS.md, handler 0x3bed3): the original CONSUMES one
         // of the tool the player just applied and GIVES one of the event's ItemId — an inventory

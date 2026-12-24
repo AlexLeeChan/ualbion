@@ -45,9 +45,8 @@ public class EventContext
         }
     }
 
-    // The "used item" for `query used_item`, overridable mid-chain by `change_used_item`
-    // (sets it to a transformed item, or to None to mark the tool consumed). Null = no
-    // override, so the query falls back to the trigger Source's AssetId (the UseItem verb).
+    // The "used item" for `query used_item`: what was used on the map, or what `change_used_item` made
+    // of it. Null = things that were used in the inventory, there the Source is the thing itself.
     public UAlbion.Config.AssetId? UsedItemOverride { get; set; }
 
     public override string ToString() => $"{Id} Status:{Status} Src:{Source} Node:{Node}";

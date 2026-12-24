@@ -344,16 +344,13 @@ public class PlaceActionManager : GameServiceComponent<IPlaceActionManager>, IPl
         TextId question,
         Func<IReadOnlyItemSlot, ItemData, TextId> getRefusal)
     {
-        var inventory = Party.Leader.Effective.Inventory;
-        var options = Enumerable.Range(0, inventory.Slots.Count)
-            .Select(x => (Id: (ItemSlotId)x, Slot: inventory.Slots[x]))
-            .Where(x => x.Slot.Item.Type == AssetType.Item)
-            .OrderBy(x => x.Id.IsBodyPart() ? 0 : 1)
-            .Select(x => new ItemPromptOption(x.Id, x.Slot, getRefusal(x.Slot, Assets.LoadItem(x.Slot.Item))))
-            .ToArray();
+        var prompt = ItemPromptEvent.ForThingsOf(
+            Party.Leader.Effective.Inventory,
+            service.Text(service.Event.SelectorText, question),
+            x => getRefusal(x, Assets.LoadItem(x.Item)));
 
-        int choice = await RaiseQueryA(new ItemPromptEvent(service.Text(service.Event.SelectorText, question), options));
-        return choice < 0 ? null : (options[choice], Assets.LoadItem(options[choice].Slot.Item));
+        int choice = await RaiseQueryA(prompt);
+        return choice < 0 ? null : (prompt.Options[choice], Assets.LoadItem(prompt.Options[choice].Slot.Item));
     }
 
     async AlbionTask<bool> Examine(Service service)

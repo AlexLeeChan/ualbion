@@ -13,7 +13,6 @@ using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
-using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Entities.Map2D;
@@ -331,12 +330,8 @@ public sealed class SelectionHandler2D : GameComponent
                     ContextMenuGroup.Actions));
             }
 
-            // Use-item: only when the player is holding an item and the zone accepts it
-            // (tool-on-obstacle puzzles — pick-axe/screwdriver/staff). The held item is
-            // carried into the UseItem trigger's EventSource by FlatMap so the zone chain's
-            // query used_item matches. (B4: was never offered, so these puzzles were dead.)
-            if ((zone.Trigger & TriggerTypes.UseItem) != 0 && InReach(2)
-                && !(TryResolve<IInventoryManager>()?.ItemInHand.Item.IsNone ?? true))
+            // The map asks what should be used
+            if ((zone.Trigger & TriggerTypes.UseItem) != 0 && InReach(2))
             {
                 options.Add(new ContextMenuOption(
                     S(Base.SystemText.MapPopup_UseItem),

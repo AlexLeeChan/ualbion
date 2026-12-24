@@ -45,14 +45,9 @@ public class DungeonMap : GameComponent, IMap
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _sceneObjects = new($"MapObjects_{mapId}");
 
-        On<TriggerMapTileEvent>(TileTriggered);
-        On<MapInitEvent>(e =>
-        {
-            _isArriving = !e.IsSavedGame;
-            if (!e.IsSavedGame)
-                FireEventChains(TriggerType.MapInit, true);
-        });
-        On<FastClockEvent>(_ => CheckForNextStep());
+        OnAsync<TriggerMapTileEvent>(TileTriggered);
+        On<MapInitEvent>(e => { if (!e.IsSavedGame) FireEventChains(TriggerType.MapInit, true); });
+        On<SlowClockEvent>(_ => FireEventChains(TriggerType.EveryStep, false));
         On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
         On<PartyJumpEvent>(e => _jumpGoal = (e.X, e.Y));
@@ -443,24 +438,29 @@ public class DungeonMap : GameComponent, IMap
         _logicalMap.Modify(npcNum, 0, type, temp, ChangeIconLayers.None, value);
     }
 
-    void TileTriggered(TriggerMapTileEvent e)
+    async AlbionTask TileTriggered(TriggerMapTileEvent e)
     {
         // Raised by SelectionHandler3D's context menu (Examine / Manipulate / Take / TalkTo / UseItem)
         var zone = _logicalMap?.GetOffsetZone(e.X, e.Y);
         if (zone?.Node == null)
             return;
 
-        // UseItem carries the held item id as the source so `query used_item == X` matches.
-        AssetId sourceId = _mapData.Id;
+        AssetId? usedItem = null;
         if (e.Type == TriggerType.UseItem)
         {
-            var held = TryResolve<UAlbion.Game.State.Player.IInventoryManager>()?.ItemInHand.Item ?? AssetId.None;
-            if (!held.IsNone)
-                sourceId = held;
+            var prompt = ItemPromptEvent.ForThingsOf(
+                Resolve<IParty>().Leader.Effective.Inventory,
+                new StringId((TextId)Base.SystemText.MapPopup_UseWhichItem));
+
+            int choice = await RaiseQueryA(prompt);
+            if (choice < 0)
+                return;
+
+            usedItem = prompt.Options[choice].Slot.Item;
         }
 
-        var source = new EventSource(sourceId, e.Type, zone.X, zone.Y);
-        Raise(new TriggerChainEvent(_mapData, zone.EventIndex, source));
+        var source = new EventSource(_mapData.Id, e.Type, zone.X, zone.Y);
+        Raise(new TriggerChainEvent(_mapData, zone.EventIndex, source) { UsedItem = usedItem });
     }
 
     void FireEventChains(TriggerType type, bool log)
