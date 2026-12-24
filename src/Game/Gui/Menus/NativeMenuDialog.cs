@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Reflection;
@@ -8,6 +9,7 @@ using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Input;
@@ -76,17 +78,26 @@ public abstract class NativeMenuDialog : Dialog
     {
         On<BackendChangedEvent>(_ => _dirty = true);
         On<GameWindowResizedEvent>(_ => _dirty = true);
+        On<LanguageChangedEvent>(_ => Rebuild());
         On<UiLeftClickEvent>(OnPress);
         On<UiLeftReleaseEvent>(OnRelease);
         On<UiRightClickEvent>(e => { e.Propagating = false; OnCancel(); });
         On<CloseWindowEvent>(e => { e.Propagating = false; OnCancel(); });
     }
 
-    protected override void Subscribed()
+    void Rebuild()
     {
         Widgets.Clear();
         BuildWidgets();
         _dirty = true;
+    }
+
+    protected string Text(TextId id) => Assets.LoadStringSafe(id);
+    protected string Heading(TextId id) => Text(id).ToUpper(CultureInfo.CurrentCulture);
+
+    protected override void Subscribed()
+    {
+        Rebuild();
         _cursorMoved = false;
         _pressed = -1;
         _draggingSlider = false;
@@ -311,7 +322,7 @@ public abstract class NativeMenuDialog : Dialog
                         DrawTex(lt, innerX + (int)(28 * s), y + (rowH - lt.Regions[0].Height) / 2, lt.Regions[0].Width, lt.Regions[0].Height, txtLayer, W, H);
                         bool on = w.GetBool?.Invoke() ?? false;
                         var pill = on ? Gold : Dim;
-                        string st = on ? "ON" : "OFF";
+                        string st = Heading(on ? Base.UAlbionString.On : Base.UAlbionString.Off);
                         var stt = text.Render(st, rowPx, pill.r, pill.g, pill.b);
                         DrawTex(stt, innerX + innerW - stt.Regions[0].Width - (int)(28 * s), y + (rowH - stt.Regions[0].Height) / 2, stt.Regions[0].Width, stt.Regions[0].Height, txtLayer, W, H);
                     }

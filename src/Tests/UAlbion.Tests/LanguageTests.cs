@@ -6,6 +6,7 @@ using System.Text.Json;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Game;
 using UAlbion.Formats;
@@ -13,7 +14,10 @@ using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
-using UAlbion.Game.Gui.Dialogs;
+using UAlbion.Game.Gui;
+using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.Gui.Menus;
+using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Text;
 using Xunit;
 
@@ -143,6 +147,118 @@ public sealed class LanguageTests : IDisposable
         }
 
         Assert.Same(picture, assets.LoadTexture((SpriteId)Base.CoreGfx.Cursor)); // Pictures aren't loaded again
+    }
+
+    static List<string> Texts(IComponent component) => ConversationPlayer.Descendants(component)
+        .OfType<UiTextLine>()
+        .Select(x => string.Concat(ConversationPlayer.Descendants(x).OfType<UiTextBlock>().Select(y => y.Block.Text)))
+        .ToList();
+
+    static string Language(HeadlessGame game) => V.User.Gameplay.Language.Read(game.Exchange.Resolve<Api.Settings.ISettings>());
+
+    [GameDataFact]
+    public void ClassicOptionsTest()
+    {
+        var game = new HeadlessGame();
+        var menu = new OptionsMenu();
+        game.Exchange.Attach(menu);
+        menu.GetSize();
+        var before = Texts(menu);
+        Assert.DoesNotContain("English", before); // Nothing to choose
+        menu.Remove();
+
+        BuildMod();
+        Write("system.json", new Dictionary<int, string> { [741] = "Hudba" });
+        Write("ualbion.json", new Dictionary<int, string> { [0] = "Jazyk" });
+        game = new HeadlessGame();
+        menu = new OptionsMenu();
+        game.Exchange.Attach(menu);
+        menu.GetSize();
+        Assert.Contains("Language", Texts(menu));
+        Click("Čeština");
+        Assert.Equal(Czech, Language(game));
+        Assert.Contains("Jazyk", Texts(menu));
+        Assert.Contains("Hudba", Texts(menu));
+        Assert.Contains(before[^1], Texts(menu)); // Not translated
+        Click("English");
+        Assert.Equal("ENGLISH", Language(game));
+        Assert.DoesNotContain("Hudba", Texts(menu));
+        Assert.Contains("Language", Texts(menu));
+
+        void Click(string text)
+        {
+            var button = ConversationPlayer.Descendants(menu).OfType<Button>().Single(x => Texts(x).Contains(text));
+            Assert.False(button.IsPressed); // The other one is the current language
+            Assert.Single(ConversationPlayer.Descendants(menu).OfType<Button>(), x => x.IsPressed);
+            button.Receive(new HoverEvent(), null);
+            button.Receive(new UiLeftClickEvent(), null);
+            button.Receive(new UiLeftReleaseEvent(), null);
+            menu.GetSize();
+        }
+    }
+
+    // Shows its entries, which are only drawn as pictures otherwise
+    class OpenOptions : ModernOptionsMenu
+    {
+        public IEnumerable<string> Labels => Widgets.Select(x => x.Label);
+        public void Press(string label) => Widgets.Single(x => x.Label == label).Action();
+    }
+
+    [GameDataFact]
+    public void ModernOptionsTest()
+    {
+        var game = new HeadlessGame();
+        var menu = new OpenOptions();
+        game.Exchange.Attach(menu);
+        Assert.DoesNotContain("English", menu.Labels);
+        menu.Remove();
+
+        BuildMod();
+        Write("system.json", new Dictionary<int, string> { [741] = "Hudba" });
+        Write("ualbion.json", new Dictionary<int, string> { [0] = "Jazyk čeština" });
+        game = new HeadlessGame();
+        menu = new OpenOptions();
+        game.Exchange.Attach(menu);
+        Assert.Contains("LANGUAGE", menu.Labels);
+        menu.Press("English");
+        Assert.Equal(Czech, Language(game));
+        Assert.Contains("JAZYK ČEŠTINA", menu.Labels);
+        Assert.Contains("Hudba", menu.Labels);
+        menu.Press("Čeština");
+        Assert.Equal("ENGLISH", Language(game));
+        Assert.DoesNotContain("Hudba", menu.Labels);
+    }
+
+    [GameDataFact]
+    public void HiddenTextsChangeTooTest()
+    {
+        BuildMod();
+        Write("system.json", new Dictionary<int, string> { [741] = "Hudba" });
+        var game = new HeadlessGame();
+        var text = new UiTextBuilder(Base.SystemText.Options_MusicVolume);
+        var container = new Container("Window", text);
+        game.Exchange.Attach(container);
+        text.GetSize();
+        Assert.DoesNotContain("Hudba", Texts(container));
+        container.Remove();
+        game.Exchange.Raise(new SetLanguageEvent(Czech), null);
+        game.Exchange.Attach(container);
+        text.GetSize();
+        Assert.Equal(["Hudba"], Texts(container));
+    }
+
+    [GameDataFact]
+    public void GenderTest()
+    {
+        var game = new HeadlessGame();
+        var formatter = game.Exchange.Resolve<ITextFormatter>();
+        string Format(string text, SheetId who) => string.Concat(formatter
+            .Format(text, [(Token.Subject, game.Assets.LoadSheet(who))])
+            .GetBlocks().Select(x => x.Text));
+
+        Assert.Equal("Tom byl unaven.", Format("{SUBJ}{NAME} {GEND byl|byla|bylo} unaven{GEND |a|o}.", Base.PartySheet.Tom));
+        Assert.Equal("Sira byla unavena.", Format("{SUBJ}{NAME} {GEND byl|byla|bylo} unaven{GEND |a|o}.", Base.PartySheet.Sira));
+        Assert.Equal("Sira x", Format("{SUBJ}{NAME} {GEND x}", Base.PartySheet.Sira)); // Too few
     }
 
     static bool IsMissing(string text) => string.IsNullOrWhiteSpace(text) || text.StartsWith('!');

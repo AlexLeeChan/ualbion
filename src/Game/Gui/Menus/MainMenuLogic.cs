@@ -142,7 +142,7 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
 
         // The original keeps a game that hasn't been saved in a place of its own. Here that is the place of the automatic saves.
         if (TryResolve<IGameState>() is { CanSave: true } && _savedSteps != CurrentStep)
-            Raise(new SaveGameEvent(Autosaver.AutosaveSlot, "Autosave"));
+            Raise(new SaveGameEvent(Autosaver.AutosaveSlot, Assets.LoadStringSafe(Base.UAlbionString.Autosave)));
 
         Raise(new QuitEvent());
         return false;

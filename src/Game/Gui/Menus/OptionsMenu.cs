@@ -17,31 +17,35 @@ public class OptionsMenu : ModalDialog
     int _combatDelay;
     int _combatDetail;
 
-    bool HasLanguageFiles(string language)
-        => Assets.IsStringDefined(Base.SystemText.MainMenu_MainMenu, language);
-
-    public OptionsMenu() : base(DialogPositioning.Center) { }
+    public OptionsMenu() : base(DialogPositioning.Center) => On<LanguageChangedEvent>(_ => Build());
 
     protected override void Subscribed()
     {
-        var languageButtons = new List<IUiElement>();
-        void SetLanguage(string language) => Raise(new SetLanguageEvent(language));
+        _musicVolume = ReadVar(V.User.Audio.MusicVolume);
+        _fxVolume    = ReadVar(V.User.Audio.FxVolume);
+        _combatDelay = ReadVar(V.User.Gameplay.CombatDelay);
+        _combatDetail = ReadVar(V.User.Gameplay.CombatDetail);
+        Build();
+    }
 
-        var languages = new List<(string, string)>();
-        var modApplier = Resolve<IModApplier>();
-        foreach (var kvp in modApplier.Languages.OrderBy(x => x.Value.ShortName))
-            if (HasLanguageFiles(kvp.Key))
-                languages.Add((kvp.Key, kvp.Value.ShortName));
+    void Build()
+    {
+        RemoveAllChildren();
+        var elements = new List<IUiElement> { new Spacing(156, 2) };
 
-        foreach (var (language, shortName) in languages)
-            languageButtons.Add(new Button(shortName).OnClick(() => SetLanguage(language)));
-
-        var elements = new List<IUiElement>
+        // Only the languages whose texts are there. With one of them there is nothing to choose
+        var languages = Resolve<IModApplier>().AvailableLanguages.ToList();
+        if (languages.Count > 1)
         {
-            new Spacing(156,2),
-            new Label(Base.UAlbionString.LanguageLabel),
-            new HorizontalStacker(languageButtons),
-            new Spacing(0,2),
+            var current = ReadVar(V.User.Gameplay.Language);
+            elements.Add(new Label(Base.UAlbionString.LanguageLabel));
+            elements.Add(new HorizontalStacker(languages
+                .Select(IUiElement (x) => new Button(x.DisplayName) { IsPressed = x.Id == current }.OnClick(() => Raise(new SetLanguageEvent(x.Id))))
+                .ToList()));
+            elements.Add(new Spacing(0, 2));
+        }
+
+        elements.AddRange([
             new Label(Base.SystemText.Options_MusicVolume),
             new Slider(() => _musicVolume, x => _musicVolume = x, 0, 127),
             new Spacing(0,2),
@@ -55,15 +59,10 @@ public class OptionsMenu : ModalDialog
             new Slider(() => _combatDelay, x => _combatDelay = x, 1, 50),
             new Spacing(0,2),
             new Button(Base.SystemText.MsgBox_OK).OnClick(SaveAndClose),
-            new Spacing(0,2),
-        };
-        var stack = new VerticalStacker(elements);
-        AttachChild(new DialogFrame(stack));
+            new Spacing(0,2)
+        ]);
 
-        _musicVolume = ReadVar(V.User.Audio.MusicVolume);
-        _fxVolume    = ReadVar(V.User.Audio.FxVolume);
-        _combatDelay = ReadVar(V.User.Gameplay.CombatDelay);
-        _combatDetail = ReadVar(V.User.Gameplay.CombatDetail);
+        AttachChild(new DialogFrame(new VerticalStacker(elements)));
     }
 
     void SaveAndClose()

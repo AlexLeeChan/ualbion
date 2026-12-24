@@ -1099,7 +1099,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         // If there is no room for it, it would be missing in the file
         if (!CanSave || TryResolve<IInventoryManager>() is { } inventoryManager && !inventoryManager.ItemInHand.Item.IsNone)
         {
-            Raise(new DescriptionTextEvent(new LiteralText("The game can't be saved right now.")));
+            Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.CannotSaveNow)));
             return;
         }
 

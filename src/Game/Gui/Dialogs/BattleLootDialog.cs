@@ -112,12 +112,14 @@ public class BattleLootDialog : ModalDialog
         Rebuild();
     }
 
+    static string Plain(IText text) => string.Concat(text.GetBlocks().Select(x => x.Text));
     string Describe(ItemSlot slot)
     {
+        var tf = Resolve<ITextFormatter>();
         if (slot.Item == AssetId.Gold)
-            return $"{(decimal)slot.Amount / 10:0.#} gold";
+            return Plain(tf.Format(Base.SystemText.Gold_NNGold, slot.Amount / 10, slot.Amount % 10));
         if (slot.Item == AssetId.Rations)
-            return $"{slot.Amount} rations";
+            return Plain(tf.Format(Base.SystemText.Gold_NRations, slot.Amount));
 
         var item = Assets.LoadItem(slot.Item);
         var name = item == null ? slot.Item.ToString() : Assets.LoadStringSafe(item.Name);

@@ -87,6 +87,7 @@ public class ModernSaveMenu : Dialog
         var disk = Resolve<IFileSystem>();
         var pathResolver = Resolve<IPathResolver>();
         var imgLoader = TryResolve<IRgbaImageLoader>();
+        var assets = Resolve<IAssetManager>();
 
         for (ushort i = 1; i <= MaxSlots; i++)
         {
@@ -98,9 +99,9 @@ public class ModernSaveMenu : Dialog
                 try
                 {
                     using var s = AlbionSerdes.CreateReader(disk.OpenRead(savePath));
-                    slot.Name = SavedGame.GetName(s) ?? "Saved game";
+                    slot.Name = SavedGame.GetName(s) ?? assets.LoadStringSafe(Base.UAlbionString.UnnamedSave);
                 }
-                catch { slot.Name = "Saved game"; }
+                catch { slot.Name = assets.LoadStringSafe(Base.UAlbionString.UnnamedSave); }
 
                 try { if (System.IO.File.Exists(savePath)) slot.Date = System.IO.File.GetLastWriteTime(savePath).ToString("yyyy-MM-dd HH:mm"); }
                 catch { /* ignore */ }
@@ -195,6 +196,7 @@ public class ModernSaveMenu : Dialog
         _dirty = false;
         ClearLeases();
         var text = TryResolve<ITextRasterizer>();
+        var assets = Resolve<IAssetManager>();
 
         float s = H / 720f;
         float titlePx = MathF.Round(40 * s);
@@ -221,7 +223,7 @@ public class ModernSaveMenu : Dialog
 
         if (text != null)
         {
-            var title = text.Render(_saveMode ? "Save Game" : "Load Game", titlePx, Gold.r, Gold.g, Gold.b);
+            var title = text.Render(assets.LoadStringSafe(_saveMode ? Base.SystemText.MainMenu_SaveGame : Base.SystemText.MainMenu_LoadGame), titlePx, Gold.r, Gold.g, Gold.b);
             DrawTex(title, panelX + (panelW - title.Regions[0].Width) / 2, panelY + pad,
                 title.Regions[0].Width, title.Regions[0].Height, (DrawLayer)((int)layer + 2), W, H);
             DrawQuad(Solid(Border), panelX + pad, panelY + pad + titleArea - (int)(8 * s), panelW - pad * 2, Math.Max(1, (int)(2 * s)), layer, W, H);
@@ -255,7 +257,7 @@ public class ModernSaveMenu : Dialog
             {
                 int textX = tx + thumbW + (int)(16 * s);
                 var nameCol = hov ? HoverText : (slot.Exists ? White : Dim);
-                string nameStr = slot.Exists ? $"{slot.Number}.  {slot.Name}" : $"{slot.Number}.  -- empty --";
+                string nameStr = slot.Exists ? $"{slot.Number}.  {slot.Name}" : $"{slot.Number}.  {assets.LoadStringSafe(Base.SystemText.MainMenu_EmptyPosition)}";
                 var nameTex = text.Render(nameStr, namePx, nameCol.r, nameCol.g, nameCol.b);
                 DrawTex(nameTex, textX, rowY + (int)(10 * s), nameTex.Regions[0].Width, nameTex.Regions[0].Height, (DrawLayer)((int)layer + 2), W, H);
                 if (!string.IsNullOrEmpty(slot.Date))

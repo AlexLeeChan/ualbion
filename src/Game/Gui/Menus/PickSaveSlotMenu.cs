@@ -105,7 +105,7 @@ public class PickSaveSlotMenu : ModalDialog
             if (disk.FileExists(filename))
             {
                 using var s = AlbionSerdes.CreateReader(disk.OpenRead(filename));
-                var name = SavedGame.GetName(s) ?? "Invalid";
+                var name = SavedGame.GetName(s) ?? Assets.LoadStringSafe(Base.UAlbionString.UnnamedSave);
                 var text = $"{i,2}    {name}";
                 ushort slotNumber = i;
                 buttons.Add(new ConversationOption(new LiteralText(text), MaxSaveSlotWidth, null, () => PickSlot(slotNumber)));

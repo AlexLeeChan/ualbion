@@ -34,6 +34,9 @@ public class UiText : UiElement
             _lastExtents = new Rectangle(_lastExtents.X, _lastExtents.Y, maxWidth.Value, _lastExtents.Height);
     }
 
+    // Nobody tells a text of a hidden window that the language was changed
+    protected override void Subscribed() => _lastVersion = 0;
+
     void RegisterEvents()
     {
         On<BackendChangedEvent>(_ => _lastVersion = 0);

@@ -52,7 +52,7 @@ public class MainMenu : Dialog
 
         elements.Add(new Spacing(0, 4));
         Entry(Base.SystemText.MainMenu_Options, Options);
-        elements.Add(new Button("Extras").OnClick(Extras)); // remake-only: opt-in enhancements
+        elements.Add(new Button(Base.UAlbionString.Extras).OnClick(Extras)); // remake-only: opt-in enhancements
         if (logic.CanWatchFilms)
         {
             Task(Base.SystemText.MainMenu_ViewIntro, () => logic.Watch(Base.Video.Intro));

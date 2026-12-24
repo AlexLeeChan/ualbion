@@ -21,19 +21,19 @@ public class ModernMainMenu : NativeMenuDialog
         bool loaded = TryResolve<IGameState>()?.Loaded == true;
         var logic = Resolve<IMainMenuLogic>();
 
-        if (loaded) AddButton("Continue", () => Raise(new PopSceneEvent()), primary: true);
-        else if (logic.IsProgramStart) AddButton("Continue", () => _ = Run(logic.ContinueLastGame), primary: true);
-        AddButton("New Game", () => _ = Run(logic.NewGame), primary: !loaded && !logic.IsProgramStart);
-        AddButton("Load Game", logic.HasSavedGames ? LoadGame : () => _ = Run(logic.TellNoSavedGames));
-        if (TryResolve<IGameState>()?.CanSave == true) AddButton("Save Game", SaveGame);
-        AddButton("Options", OpenOptions);
-        AddButton("Extras", OpenExtras);
+        if (loaded) AddButton(Text(Base.SystemText.MainMenu_ContinueGame), () => Raise(new PopSceneEvent()), primary: true);
+        else if (logic.IsProgramStart) AddButton(Text(Base.SystemText.MainMenu_ContinueGame), () => _ = Run(logic.ContinueLastGame), primary: true);
+        AddButton(Text(Base.SystemText.MainMenu_NewGame), () => _ = Run(logic.NewGame), primary: !loaded && !logic.IsProgramStart);
+        AddButton(Text(Base.SystemText.MainMenu_LoadGame), logic.HasSavedGames ? LoadGame : () => _ = Run(logic.TellNoSavedGames));
+        if (TryResolve<IGameState>()?.CanSave == true) AddButton(Text(Base.SystemText.MainMenu_SaveGame), SaveGame);
+        AddButton(Text(Base.SystemText.MainMenu_Options), OpenOptions);
+        AddButton(Text(Base.UAlbionString.Extras), OpenExtras);
         if (logic.CanWatchFilms)
         {
-            AddButton("View Intro", () => _ = Run(() => logic.Watch(Base.Video.Intro)));
-            AddButton("Credits", () => _ = Run(() => logic.Watch(Base.Video.Credits)));
+            AddButton(Text(Base.SystemText.MainMenu_ViewIntro), () => _ = Run(() => logic.Watch(Base.Video.Intro)));
+            AddButton(Text(Base.SystemText.MainMenu_Credits), () => _ = Run(() => logic.Watch(Base.Video.Credits)));
         }
-        AddButton("Quit", () => _ = Run(logic.Quit));
+        AddButton(Text(Base.SystemText.MainMenu_QuitGame), () => _ = Run(logic.Quit));
     }
 
     protected override void OnCancel()

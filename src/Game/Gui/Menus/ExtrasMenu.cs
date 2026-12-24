@@ -48,25 +48,25 @@ public class ExtrasMenu : ModalDialog
         var elements = new List<IUiElement>
         {
             new Spacing(192, 2),
-            new BoldHeader(new SimpleText("Extras / Customisation").Fat().Center()),
+            new BoldHeader(new UiTextBuilder(Base.UAlbionString.ExtrasTitle).Fat().Center()),
             new Divider(CommonColor.Yellow3),
             new Spacing(0, 3),
 
-            new SimpleText("3D rendering").Center(),
-            ToggleRow("Smooth textures", V.Game.Graphics.SmoothDungeonTextures),
-            ToggleRow("Highlight interactable", V.Game.Graphics.HighlightInteractableTiles),
-            ToggleRow("Distance fog / lighting", V.Game.Graphics.DungeonFog),
-            ToggleRow("Bump mapping", V.Game.Graphics.BumpMapping),
+            new UiTextBuilder(Base.UAlbionString.Rendering3D).Center(),
+            ToggleRow(Base.UAlbionString.SmoothTextures, V.Game.Graphics.SmoothDungeonTextures),
+            ToggleRow(Base.UAlbionString.HighlightInteractable, V.Game.Graphics.HighlightInteractableTiles),
+            ToggleRow(Base.UAlbionString.DistanceFog, V.Game.Graphics.DungeonFog),
+            ToggleRow(Base.UAlbionString.BumpMapping, V.Game.Graphics.BumpMapping),
             new Spacing(0, 3),
 
-            new SimpleText("Interface").Center(),
-            ToggleRow("3D minimap", V.Game.Graphics.Minimap),
-            ToggleRow("Context-menu reach limit", V.Game.Ui.ContextMenuReachLimit),
-            ToggleRow("Classic main menu", V.Game.Ui.ClassicMainMenu),
-            ToggleRow("Faults of the original", V.User.Gameplay.OriginalFaults),
+            new UiTextBuilder(Base.UAlbionString.Interface).Center(),
+            ToggleRow(Base.UAlbionString.Minimap3D, V.Game.Graphics.Minimap),
+            ToggleRow(Base.UAlbionString.ContextMenuReachLimit, V.Game.Ui.ContextMenuReachLimit),
+            ToggleRow(Base.UAlbionString.ClassicMainMenu, V.Game.Ui.ClassicMainMenu),
+            ToggleRow(Base.UAlbionString.OriginalFaults, V.User.Gameplay.OriginalFaults),
             new Spacing(0, 3),
 
-            new SimpleText("Gamma").Center(),
+            new UiTextBuilder(Base.UAlbionString.Gamma).Center(),
             new Slider(() => _gamma100, SetGamma, 50, 250,
                 x => (x / 100f).ToString("0.00", CultureInfo.InvariantCulture)),
             new Spacing(0, 3),
@@ -78,13 +78,13 @@ public class ExtrasMenu : ModalDialog
         AttachChild(new DialogFrame(new VerticalStacker(elements)));
     }
 
-    Button ToggleRow(string name, BoolVar var)
+    Button ToggleRow(Base.UAlbionString name, BoolVar var)
     {
         var toggle = new Toggle { Var = var, Original = ReadVar(var), Current = ReadVar(var) };
         _toggles.Add(toggle);
 
         return new Button(new DynamicText(
-                () => [new TextBlock($"{name}: {(toggle.Current ? "On" : "Off")}") { Alignment = TextAlignment.Center }],
+                () => [new TextBlock($"{Assets.LoadStringSafe(name)}: {Assets.LoadStringSafe(toggle.Current ? Base.UAlbionString.On : Base.UAlbionString.Off)}") { Alignment = TextAlignment.Center }],
                 _ => _version))
             .OnClick(() =>
             {
