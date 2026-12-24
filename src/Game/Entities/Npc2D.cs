@@ -63,20 +63,6 @@ public class Npc2D : Component
         _onTileEnteredDelegate = (x, y) => Raise(new NpcEnteredTileEvent(_npcNumber, x, y));
 
         On<FastClockEvent>(_ => Update());
-        On<Combat.EndCombatEvent>(e =>
-        {
-            if (!_inContactCombat)
-                return;
-            _inContactCombat = false;
-            if (e.Result == Combat.CombatResult.Victory)
-                Raise(new NpcOffEvent(_npcNumber));
-            else
-                // Fled/retreated with the chaser still adjacent: without re-arming, the very
-                // next tick re-raises the encounter — an inescapable combat loop. Latch the
-                // contact trigger; it resets once the party breaks contact (MovementChaseParty),
-                // so the chaser must genuinely catch the party again.
-                _contactTriggered = true;
-        });
         OnDirectCall<ShowMapMenuEvent>(OnRightClick);
         OnDirectCall<NpcJumpEvent>(OnJump);
         OnDirectCall<NpcMoveEvent>(OnMove);
@@ -299,6 +285,20 @@ public class Npc2D : Component
     bool _inContactCombat;
     bool _contactTriggered;
 
+    async AlbionTask Fight()
+    {
+        bool isBeaten = await MonsterEncounter.Begin(Exchange, this, (MonsterGroupId)_state.Id, _state.Id);
+        _inContactCombat = false;
+        if (isBeaten)
+            Raise(new NpcOffEvent(_npcNumber));
+        else
+            // Fled/retreated with the chaser still adjacent: without re-arming, the very
+            // next tick re-raises the encounter — an inescapable combat loop. Latch the
+            // contact trigger; it resets once the party breaks contact (MovementChaseParty),
+            // so the chaser must genuinely catch the party again.
+            _contactTriggered = true;
+    }
+
     void MovementChaseParty()
     {
         var party = Resolve<IParty>();
@@ -322,7 +322,7 @@ public class Npc2D : Component
             if (_state.Id.Type == AssetType.MonsterGroup)
             {
                 _inContactCombat = true;
-                Raise(new EncounterEvent((MonsterGroupId)_state.Id, CombatBackgroundId.None));
+                _ = Fight();
                 return;
             }
 

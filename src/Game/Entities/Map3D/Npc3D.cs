@@ -2,84 +2,109 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Config;
 using UAlbion.Core.Visual;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Entities.Map3D;
 
 /// <summary>
-/// A 3D-map NPC: a group of billboard MapObjects that follows the NPC's movement schedule.
-/// Waypoint NPCs walk toward the waypoint for the current M-tick (1152 slots/day, one per
-/// 75 game-seconds — same resolution as the 2D <see cref="Npc2D"/> path); random-wander
-/// NPCs pick adjacent tiles. Replaces the old static-prop placement in DungeonMap.BuildNpc.
+/// Somebody or something on a 3D map that isn't part of the building: people, monsters, moving objects (the 3D half of NPCS.C).
+/// <list type="bullet">
+/// <item>Those with a path are where their daily plan says, in between of two entries of it on a straight line. Nothing stops them.</item>
+/// <item>Those who stroll go straight on for a while, or until something is in the way, and then turn by 70 to 110 degrees.</item>
+/// <item>Those who hunt come straight at the party as long as they can see it. When they get stuck, they try to walk
+/// around on one side, then on the other one, then backwards. Without seeing the party, they stroll once they have been woken up.</item>
+/// </list>
+/// All of them walk around the same obstacles as the party.
 /// </summary>
 public class Npc3D : GameComponent
 {
-    // 3D NPC walk speed, RE 5D (fcn.0004166c): step = Speed(30) × Δt ÷ 5 world units
-    // per logic frame ≈ 360 units/s at the original's 20 Hz logic rate — about 0.7
-    // tiles/s on the standard 512-unit tiles (the party moves ~5.6× faster). At the
-    // remake's ~8 FastClock ticks/s that is ≈ 0.0875 tiles per tick.
-    const float TilesPerTick = 0.0875f;
+    const float SpeedInCm = 360; // Per second, on every map
+    const float TicksPerSecond = 60;
+    const float SecondsPerPicture = 1 / 20.0f; // Some durations of the original are counted in pictures
+    const int StrollLength = 200;
+    const int DetourLength = 75;
+    const float ReactionRadius = 1.5f; // From here a monster attacks
+
+    enum ChaseState : byte { Waiting, Hunting, Strolling, AroundLeft, AroundRight, Backwards }
 
     readonly NpcState _state;
     readonly MapNpc _mapData;
     readonly TilemapRequest _properties;
-    readonly int _mapWidth;
-    readonly int _mapHeight;
-    readonly byte _npcNumber;
+    readonly LogicalMap3DView _map;
+    readonly byte _number;
     readonly List<(MapObject Object, Vector3 Offset)> _parts = [];
-    Vector2 _position; // Tile units (continuous)
-    bool _inContactCombat;
-    bool _contactTriggered;
+    Vector2 _position; // Of the middle, in fields
+    Vector2 _direction; // Where a stroller is going, length 1 or 0
+    float _pathLeft; // In pictures
+    float _peace; // Seconds until monsters move again
+    (int X, int Y) _oldTile;
+    int _relativeStep; // For paths that don't depend on the time of day
+    int _lastStep = -1;
+    bool _isFighting;
+    bool _isShown = true;
 
-    /// <summary>The live save-state record (position, object group) — read by the NPC
-    /// body collider (e832 step 5: movers collide with live NPC bodies).</summary>
-    internal NpcState State => _state;
-    /// <summary>Continuous position in tile units (the visual glide position).</summary>
-    internal Vector2 Position => _position;
+    /// <summary>What Npc3D has to know about its map</summary>
+    public record LogicalMap3DView(int Width, int Height, float TileSize, Func<int, int, bool> BlocksSight, Func<ObjectGroup> Group);
 
-    public Npc3D(NpcState state, MapNpc mapData, TilemapRequest properties, int mapWidth, int mapHeight, byte npcNumber)
+    public Npc3D(NpcState state, MapNpc mapData, TilemapRequest properties, LogicalMap3DView map, byte number)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _mapData = mapData ?? throw new ArgumentNullException(nameof(mapData));
         _properties = properties ?? throw new ArgumentNullException(nameof(properties));
-        _mapWidth = mapWidth;
-        _mapHeight = mapHeight;
-        _npcNumber = npcNumber;
-        _position = new Vector2(_state.X, _state.Y);
-        _targetX = _state.X;
-        _targetY = _state.Y;
-        On<FastClockEvent>(_ => Update());
-        On<Combat.EndCombatEvent>(e =>
+        _map = map ?? throw new ArgumentNullException(nameof(map));
+        _number = number;
+        _position = LoadPosition();
+        _oldTile = Tile;
+
+        On<FastClockEvent>(e => Update(e.Frames / TicksPerSecond));
+        On<TalkTo3DEvent>(e =>
         {
-            if (!_inContactCombat)
+            if (e.NpcNum != _number || SelectionHandler3D.BuildNpcInteraction(_state, Assets) is not { } talk)
                 return;
-            _inContactCombat = false;
-            if (e.Result == Combat.CombatResult.Victory)
-                Raise(new UAlbion.Formats.ScriptEvents.NpcOffEvent(_npcNumber));
-            else
-                // Same re-arm as Npc2D: a fled fight with the chaser still adjacent must not
-                // re-raise the encounter on the next tick (inescapable loop) — the trigger
-                // resets once the party breaks contact.
-                _contactTriggered = true;
+
+            Raise(new PartyFace3DEvent(_position.X, _position.Y));
+            Raise(talk);
         });
     }
 
-    int _targetX;
-    int _targetY;
+    // The daily plans have an entry for every 75 seconds
+    float SecondsPerStep => 75 / Math.Max(ReadVar(V.Game.Time.GameSecondsPerSecond), 0.01f);
+    internal NpcState State => _state;
+    public byte Number => _number;
+    internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId && _state.EventSet != null;
+    /// <summary>A monster or the like that sees the party. It is no use to lie down then</summary>
+    internal bool IsWatching { get; private set; }
+    public Vector2 Position => _position;
+    internal ObjectGroup Group => _map.Group();
+    internal bool IsMonster => _state.Type == NpcType.Monster;
+    internal (int X, int Y) Tile => ((int)MathF.Floor(_position.X), (int)MathF.Floor(_position.Y));
 
-    protected override void Subscribed()
+    /// <summary>Not switched off, and on its plan it isn't somewhere else</summary>
+    public bool IsPresent =>
+        !_state.Id.IsNone
+        && _position is { X: >= 1, Y: >= 1 }
+        && TryResolve<IGameState>()?.IsNpcDisabled(MapId.None, _number) != true;
+
+    bool HasPath => _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2;
+
+    protected override void Subscribed() // Also after a fight. Then all others wait a little as well
     {
-        if (!_loggedCreation)
-        {
-            _loggedCreation = true;
-            Info($"[Npc3D] active: {_state.Id} {_state.MovementType} @ ({_state.X},{_state.Y}) parts={_parts.Count}");
-        }
+        if (TryResolve<Combat.ICombatManager>()?.IsFighting == true)
+            _peace = 4 * SecondsPerStep;
+
+        MoveParts();
+        ShowOrHide();
     }
-    bool _loggedCreation;
 
     public void AddPart(MapObject obj, int tileX, int tileY)
     {
@@ -89,210 +114,302 @@ public class Npc3D : GameComponent
         AttachChild(obj);
         // The per-part offset is whatever Build added beyond the tile contribution, so the
         // group can be repositioned to any tile by re-adding the tile contribution.
-        var tileContribution = tileX * _properties.HorizontalSpacing + tileY * _properties.VerticalSpacing;
+        var tileContribution = (tileX + 0.5f) * _properties.HorizontalSpacing + (tileY + 0.5f) * _properties.VerticalSpacing;
         _parts.Add((obj, obj.InitialPosition - tileContribution));
     }
 
-    void Update()
+    void Update(float seconds)
     {
-        // Waypoint NPCs are schedule-driven: the target is always the current M-tick's
-        // waypoint (redirecting mid-step when the slot changes). Wanderers keep their
-        // in-flight target until they arrive, then occasionally pick an adjacent tile.
-        if (_state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2)
-        {
-            var (wx, wy) = GetWaypointTarget();
-            _targetX = wx;
-            _targetY = wy;
-        }
-        else if (_state.MovementType == NpcMovement.ChaseParty && AtTarget)
-        {
-            var party = TryResolve<IParty>();
-            var pos = party?.Leader?.GetPosition();
-            if (pos != null)
-            {
-                // 3D: tile Y comes from world Z (the camera IS the party).
-                int px = (int)MathF.Floor(pos.Value.X);
-                int py = (int)MathF.Floor(pos.Value.Z);
-                int dx = Math.Abs(px - _state.X);
-                int dy = Math.Abs(py - _state.Y);
+        ShowOrHide();
+        if (_state.Id.IsNone || TryResolve<IGameState>()?.IsNpcDisabled(MapId.None, _number) == true)
+            return;
 
-                // Contact triggers (same/adjacent tile), mirroring Npc2D.MovementChaseParty:
-                // a chasing MONSTER group starts combat (victory removes it via npc_off); any
-                // other chaser fires its talk interaction — dialogue, event chain or map-text
-                // popup (city guards etc). Re-arms once the party moves away, so a body-blocked
-                // talker doesn't wedge the player in a doorway with no way to trigger it.
-                bool inContact = Math.Max(dx, dy) <= 1;
-                if (!inContact)
-                    _contactTriggered = false;
-
-                if (inContact && !_inContactCombat && !_contactTriggered
-                    && _state.Id.Type == UAlbion.Config.AssetType.MonsterGroup)
-                {
-                    _inContactCombat = true;
-                    Raise(new UAlbion.Formats.MapEvents.EncounterEvent(
-                        (UAlbion.Formats.Ids.MonsterGroupId)_state.Id,
-                        UAlbion.Formats.Ids.CombatBackgroundId.None));
-                }
-                else if (inContact && !_contactTriggered
-                    && _state.Id.Type != UAlbion.Config.AssetType.MonsterGroup)
-                {
-                    var talk = SelectionHandler3D.BuildNpcInteraction(_state, TryResolve<UAlbion.Formats.IAssetManager>());
-                    if (talk != null)
-                    {
-                        _contactTriggered = true;
-                        Raise(talk);
-                    }
-                }
-                else if (HasLineOfSight(px, py)) // 3D detection = Bresenham LOS, no distance cap (RE 5D fcn.00041c3c)
-                {
-                    // Step one tile toward the party, axis-major, respecting walls. Collision
-                    // class per the RE: NoClip NPCs are class 1 (pass 0x08 walls, blocked by
-                    // 0x10 fences); everything else class 0 like the party.
-                    int nx = _state.X + Math.Sign(px - _state.X);
-                    int ny = _state.Y + Math.Sign(py - _state.Y);
-                    var detector = TryResolve<ICollisionManager>();
-                    if (nx != _state.X && (detector == null || !TileBlockedForNpc(detector, nx, _state.Y)))
-                        _targetX = nx;
-                    else if (ny != _state.Y && (detector == null || !TileBlockedForNpc(detector, _state.X, ny)))
-                        _targetY = ny;
-                }
-            }
-        }
-        else if (_state.MovementType == NpcMovement.RandomWander && AtTarget)
+        var old = _position;
+        _peace = MathF.Max(0, _peace - seconds);
+        switch (_state.MovementType)
         {
-            var rng = Resolve<IRandom>();
-            if (rng.Generate(8) == 0) // Only occasionally start a new step
-            {
-                int nx = _state.X, ny = _state.Y;
-                switch (rng.Generate(4))
-                {
-                    case 0: nx = _state.X - 1; break;
-                    case 1: nx = _state.X + 1; break;
-                    case 2: ny = _state.Y - 1; break;
-                    default: ny = _state.Y + 1; break;
-                }
-
-                // Stay on the map (state coords are ushort — walking past 0 wraps to 65535)
-                // and respect walls/props via the 3D collider.
-                if (nx >= 0 && ny >= 0 && nx < _mapWidth && ny < _mapHeight)
-                {
-                    var detector = TryResolve<ICollisionManager>();
-                    if (detector == null || !TileBlockedForNpc(detector, nx, ny))
-                    {
-                        _targetX = nx;
-                        _targetY = ny;
-                    }
-                }
-            }
+            case NpcMovement.Waypoints or NpcMovement.Waypoints2: FollowPath(); break;
+            case NpcMovement.RandomWander: Stroll(seconds); break;
+            case NpcMovement.ChaseParty: Hunt(seconds); break;
         }
 
-        var target = new Vector2(_targetX, _targetY);
-        var delta = target - _position;
-        float dist = delta.Length();
-        if (dist > 8)
-        {
-            // Way off schedule (e.g. player just arrived / big time jump): snap like Npc2D.
-            _position = target;
-        }
-        else if (dist > 0.01f)
-        {
-            float step = Math.Min(TilesPerTick, dist);
-            var next = _position + Vector2.Normalize(delta) * step;
+        bool hasMoved = _position != old;
+        foreach (var (obj, _) in _parts)
+            obj.IsStandingStill = !hasMoved && (_mapData.Flags & MapNpcFlags.Unk5) == 0;
 
-            // e832 step 4 for the glide too: never walk INTO the party's body (chasers stop
-            // adjacent where contact combat fires; schedule NPCs wait until the player moves).
-            // Only refuse when the step gets CLOSER, so an NPC already overlapping can leave.
-            var pp = TryResolve<IParty>()?.Leader?.GetPosition();
-            if (pp != null)
-            {
-                var party = new Vector2(pp.Value.X, pp.Value.Z);
-                var body = _position + new Vector2(0.5f, 0.5f); // body centre vs tile-origin position
-                float curDist = (party - body).Length();
-                float nextDist = (party - (next + new Vector2(0.5f, 0.5f))).Length();
-                if (nextDist < 0.75f && nextDist < curDist)
-                    return;
-            }
-
-            _position = next;
-        }
-        else
+        if (hasMoved)
         {
-            return; // At target, nothing to update
+            MoveParts();
+            SavePosition();
         }
 
-        _state.X = (ushort)MathF.Round(_position.X);
-        _state.Y = (ushort)MathF.Round(_position.Y);
-        SyncParts();
+        React();
     }
 
-    bool AtTarget => (new Vector2(_targetX, _targetY) - _position).Length() <= 0.01f;
-
-    // NPC collision class (RE docs/re/RE_COLLISION3D.md): NoClip NPCs (MapNpc flag 0x40 → NpcState+5)
-    // are class 1 — they test collision bit 0x10 instead of the party's 0x08, letting them
-    // pass normal walls while dedicated fence records stop them. Others are class 0.
-    // Also e832 step 4: NPC movers are blocked by the PARTY's body — an NPC never steps
-    // onto the party's tile (chasers stop adjacent, where contact combat triggers).
-    bool TileBlockedForNpc(ICollisionManager detector, int x, int y)
+    void ShowOrHide()
     {
-        int cls = _state.NoClip ? 1 : 0;
-        if (detector.IsTileBlocked(x, y, cls) || detector.HitsObjectAt(x + 0.5f, y + 0.5f, cls))
-            return true;
+        bool isShown = IsPresent;
+        if (isShown == _isShown)
+            return;
 
-        var leader = TryResolve<IParty>()?.Leader;
-        if (leader != null)
-        {
-            var p = leader.GetPosition();
-            if (MathF.Abs(p.X - (x + 0.5f)) < 0.75f && MathF.Abs(p.Z - (y + 0.5f)) < 0.75f)
-                return true;
-        }
-
-        return false;
+        _isShown = isShown;
+        foreach (var (obj, _) in _parts)
+            obj.IsActive = isShown;
     }
 
-    /// <summary>
-    /// 3D chase detection (RE 5D, fcn.00041c3c): a Bresenham line from the NPC to the
-    /// party with NO distance cap; any sight-blocking wall (the automap's BlocksSight
-    /// flag — wall Properties bit 0x04, queried via the collision manager as a proxy)
-    /// breaks detection. On loss the original drops to wandering.
-    /// </summary>
-    bool HasLineOfSight(int px, int py)
+    void FollowPath()
     {
-        var detector = TryResolve<ICollisionManager>();
-        if (detector == null)
-            return true;
+        if (_mapData.Waypoints is not { Length: > 1 } path || TryResolve<IGameState>() is not { } game)
+            return;
 
-        int x0 = _state.X, y0 = _state.Y, x1 = px, y1 = py;
-        int dx = Math.Abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-        int dy = -Math.Abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-        int err = dx + dy;
-        int guard = 0;
-        while ((x0 != x1 || y0 != y1) && guard++ < 256)
+        double steps = game.Time.TimeOfDay.TotalSeconds / 75;
+        int step = (int)steps;
+        if (_state.MovementType == NpcMovement.Waypoints2) // A round trip that ends with an empty entry
         {
-            int e2 = 2 * err;
-            int nx = x0, ny = y0;
-            if (e2 >= dy) { err += dy; nx += sx; }
-            if (e2 <= dx) { err += dx; ny += sy; }
-            if ((nx != x1 || ny != y1) && detector.IsOccupied(x0, y0, nx, ny))
-                return false; // wall in the way
-            x0 = nx; y0 = ny;
+            if (step != _lastStep && _lastStep != -1)
+            {
+                _relativeStep++;
+                var following = path[(_relativeStep + 1) % path.Length];
+                if (following.X == 0 || following.Y == 0)
+                    _relativeStep = 0;
+            }
+
+            _lastStep = step;
+            step = _relativeStep;
         }
+
+        var from = path[step % path.Length];
+        var to = path[(step + 1) % path.Length];
+        _position = PathPosition(from, to, (float)(steps - Math.Floor(steps)));
+    }
+
+    /// <summary>Between two entries of a plan. An entry without coordinates means that the person is somewhere else</summary>
+    public static Vector2 PathPosition(NpcWaypoint from, NpcWaypoint to, float progress)
+    {
+        if (from is { X: 0, Y: 0 } || to is { X: 0, Y: 0 })
+            return Vector2.Zero;
+
+        return Vector2.Lerp(new Vector2(from.X, from.Y), new Vector2(to.X, to.Y), progress) + new Vector2(0.5f);
+    }
+
+    void Stroll(float seconds)
+    {
+        _pathLeft -= seconds / SecondsPerPicture;
+        if (_direction != Vector2.Zero && Walk(_direction, seconds) && _pathLeft > 0)
+            return;
+
+        var random = Resolve<IRandom>();
+        int turn = 70 + random.Generate(40);
+        int angle = (_state.Angle + (random.Generate(2) == 0 ? turn : 360 - turn)) % 360;
+        _state.Angle = (ushort)angle;
+        _direction = new Vector2(MathF.Cos(angle * MathF.PI / 180), -MathF.Sin(angle * MathF.PI / 180));
+        _pathLeft = StrollLength;
+    }
+
+    void Hunt(float seconds)
+    {
+        var state = (ChaseState)_state.Unk29;
+        IsWatching = false;
+        if (PartyPosition is not { } party || !CanSee(party))
+        {
+            if (state == ChaseState.Waiting)
+                return;
+
+            if (state != ChaseState.Strolling)
+            {
+                _state.Unk29 = (byte)ChaseState.Strolling;
+                _direction = Vector2.Zero;
+            }
+
+            if (_peace <= 0)
+                Stroll(seconds);
+            return;
+        }
+
+        IsWatching = _state.Type is NpcType.Monster or NpcType.Prop;
+        if (state is ChaseState.Waiting or ChaseState.Strolling)
+            state = ChaseState.Hunting;
+
+        if (_peace <= 0)
+        {
+            _pathLeft -= seconds / SecondsPerPicture;
+            if (_pathLeft <= 0)
+                state = ChaseState.Hunting;
+
+            var way = party - _position;
+            way = state switch
+            {
+                ChaseState.AroundLeft => new Vector2(way.Y, -way.X),
+                ChaseState.AroundRight => new Vector2(-way.Y, way.X),
+                ChaseState.Backwards => -way,
+                _ => way
+            };
+
+            // The original starts all over as soon as somebody has moved at all, so it hardly gets anywhere
+            if (Walk(way, seconds))
+            {
+                if (ReadVar(V.User.Gameplay.OriginalFaults))
+                    state = ChaseState.Hunting;
+            }
+            else if (state != ChaseState.Backwards)
+            {
+                state++;
+                if (state == ChaseState.Strolling) // Comes behind Hunting
+                    state = ChaseState.AroundLeft;
+                _pathLeft = DetourLength;
+            }
+        }
+
+        _state.Unk29 = (byte)state;
+    }
+
+    // Returns false when there was no way at all
+    bool Walk(Vector2 way, float seconds)
+    {
+        float length = way.Length();
+        if (length == 0)
+            return false;
+
+        float distance = MathF.Min(SpeedInCm * seconds / _map.TileSize, length);
+        var step = way * distance / length;
+        if (TryResolve<ICollisionManager>() is { } detector)
+            step = Collision3DStep.Slide(new Obstacles(detector, TryResolve<INpcBodies>(), PartyPosition, this), _position, step, Collision3DStep.MarginFor(_map.TileSize), _state.NoClip ? 1 : 0);
+
+        if (step == Vector2.Zero)
+            return false;
+
+        _position += step;
         return true;
     }
 
-    (int X, int Y) GetWaypointTarget()
+    // For everybody else the party is in the way, but nobody is in his own way
+    sealed class Obstacles(ICollisionManager others, INpcBodies bodies, Vector2? party, Npc3D self) : ICollisionManager
     {
-        if (_mapData.Waypoints == null || _mapData.Waypoints.Length == 0)
-            return (_targetX, _targetY);
+        public bool IsOccupied(int fromX, int fromY, int toX, int toY) => others.IsOccupied(fromX, fromY, toX, toY);
+        public bool IsTileBlocked(int tileX, int tileY, int collisionClass) => others.IsTileBlocked(tileX, tileY, collisionClass);
+        public bool IsBlockedAt(float posX, float posZ, int collisionClass) => IsTileBlocked((int)posX, (int)posZ, collisionClass) || HitsObjectAt(posX, posZ, collisionClass);
+        public void Register(IMovementCollider collider) => throw new NotSupportedException();
+        public void Unregister(IMovementCollider collider) => throw new NotSupportedException();
+        public bool HitsObjectAt(float posX, float posZ, int collisionClass)
+        {
+            if (bodies == null)
+                return others.HitsObjectAt(posX, posZ, collisionClass);
 
-        var game = Resolve<IGameState>();
-        int index = game.MTicksToday;
-        if (index >= _mapData.Waypoints.Length)
-            index = 0;
-        var wp = _mapData.Waypoints[index];
-        return (wp.X, wp.Y);
+            // The party has no body of its own. It keeps the same distance from others as they do from the party
+            if (party is { } p && bodies.Hits(self.Group, p, posX, posZ, collisionClass))
+                return true;
+
+            bodies.Mover = self;
+            try { return others.HitsObjectAt(posX, posZ, collisionClass); }
+            finally { bodies.Mover = null; }
+        }
     }
 
-    void SyncParts()
+    Vector2? PartyPosition => TryResolve<IParty>()?.Leader?.GetPosition() is { } p ? new Vector2(p.X, p.Z) : null;
+
+    bool CanSee(Vector2 party) =>
+        IsInLineOfSight(_map.BlocksSight, Tile, ((int)MathF.Floor(party.X), (int)MathF.Floor(party.Y)));
+
+    /// <summary>
+    /// Is a straight line between two fields free, from the first field on (Check_line_of_sight)? The last one before
+    /// the party isn't looked at.
+    /// </summary>
+    public static bool IsInLineOfSight(Func<int, int, bool> blocksSight, (int X, int Y) from, (int X, int Y) to)
+    {
+        ArgumentNullException.ThrowIfNull(blocksSight);
+        foreach (var (x, y) in FieldLine.Between(from, to, includeStart: true))
+            if (blocksSight(x, y))
+                return false;
+
+        return true;
+    }
+
+    void React()
+    {
+        if (PartyPosition is not { } party || !IsPresent)
+            return;
+
+        var partyTile = ((int)MathF.Floor(party.X), (int)MathF.Floor(party.Y));
+        if (IsMonster)
+        {
+            if (_isFighting || _peace > 0 || (party - _position).Length() > ReactionRadius || !HasFreeWayTo(partyTile))
+                return;
+
+            _isFighting = true;
+            Raise(new PartyFace3DEvent(_position.X, _position.Y));
+            _ = Fight();
+            return;
+        }
+
+        var tile = Tile;
+        if (tile == _oldTile)
+            return;
+
+        _oldTile = tile;
+        if ((_mapData.Flags & MapNpcFlags.MoveA2) != 0)
+            Raise(new NpcEnteredTileEvent(_number, tile.X, tile.Y));
+
+        if (tile == partyTile)
+            RaiseNormalEvent();
+    }
+
+    async AlbionTask Fight()
+    {
+        // Some of them have the mark of people with a single sentence as well, so their number was taken for that of a text
+        var group = new MonsterGroupId(AssetType.MonsterGroup, _state.Id.Id);
+        bool isBeaten = await MonsterEncounter.Begin(Exchange, this, group, _state.Id);
+        _isFighting = false;
+        _peace = 4 * SecondsPerStep;
+        if (isBeaten)
+            Raise(new NpcOffEvent(_number));
+    }
+
+    /// <summary>What happens when this person and the party meet on a field</summary>
+    internal bool RaiseNormalEvent()
+    {
+        if (IsMonster || !IsPresent || (_state.Triggers & TriggerTypes.Normal) == 0 || !HasEvent)
+            return false;
+
+        Raise(new TriggerChainEvent(_state.EventSet, _state.EventIndex, new EventSource(_state.Id, TriggerType.Normal)));
+        return true;
+    }
+
+    bool HasFreeWayTo((int X, int Y) target)
+    {
+        if (TryResolve<ICollisionManager>() is not { } detector)
+            return true;
+
+        return !FieldLine.IsBlocked(detector, Tile, target, _state.NoClip ? 1 : 0);
+    }
+
+    // The original goes by the exact position when it loads a game, in cm from the south-west corner of the map
+    Vector2 LoadPosition()
+    {
+        if (!HasPath && (_state.PixelX != 0 || _state.PixelY != 0))
+        {
+            var exact = new Vector2(1 + _state.PixelX / _map.TileSize, _map.Height - _state.PixelY / _map.TileSize);
+            if ((int)exact.X == _state.X && (int)exact.Y == _state.Y)
+                return exact;
+        }
+
+        return _state is { X: 0, Y: 0 } ? Vector2.Zero : new Vector2(_state.X + 0.5f, _state.Y + 0.5f);
+    }
+
+    void SavePosition()
+    {
+        var (x, y) = _position == Vector2.Zero ? (0, 0) : Tile;
+        (_state.X, _state.Y) = ((ushort)x, (ushort)y);
+        _state.PixelX = x == 0 ? 0 : (int)((_position.X - 1) * _map.TileSize);
+        _state.PixelY = x == 0 ? 0 : (int)((_map.Height - _position.Y) * _map.TileSize);
+    }
+
+    internal void InitialisePosition()
+    {
+        SavePosition();
+        _state.Unk42 = 30; // Speed
+    }
+
+    void MoveParts()
     {
         var tileContribution = _position.X * _properties.HorizontalSpacing + _position.Y * _properties.VerticalSpacing;
         foreach (var (obj, offset) in _parts)
