@@ -96,7 +96,7 @@ public class FlatMap : GameComponent, IMap
                 MaxTrailDistance = ReadVar(V.Game.PartyMovement.MaxTrailDistanceSmall),
                 MinTrailDistance = ReadVar(V.Game.PartyMovement.MinTrailDistanceSmall),
                 TicksPerFrame = ReadVar(V.Game.PartyMovement.TicksPerFrame),
-                TicksPerTile = ReadVar(V.Game.PartyMovement.TicksPerTile)
+                TicksPerTile = 2 * ReadVar(V.Game.PartyMovement.TicksPerTile) // Half as many pixels per picture as with large figures (Init_2D_party_path)
             }
             : new MovementSettings(LargeSpriteAnimations.Frames)
             {
