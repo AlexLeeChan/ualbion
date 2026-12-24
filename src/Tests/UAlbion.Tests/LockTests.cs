@@ -103,6 +103,61 @@ public class LockTests
         Assert.True(_game.State.IsChainDisabled(Map.MapId, chain));
     }
 
+    /// <summary>The last thing is in the hand: it could still go back, and nobody knows yet where it goes</summary>
+    [GameDataFact]
+    public void JunkPileWaitsForTheHandTest()
+    {
+        GoTo(Base.Map.FlightToAlbion, 20, 20);
+        ChestId id = Base.Chest.TorontoBegin_LP;
+        var pile = (Inventory)_game.State.GetInventory(new InventoryId(id));
+        var last = pile.BackpackSlots.Single(x => !x.Item.IsNone);
+        var item = last.Item;
+        Assert.Equal((1, 0, 0), (last.Amount, pile.Gold.Amount, pile.Rations.Amount));
+        Tom.Slots[0].Clear();
+        int before = Tom.EnumerateAll().Where(x => x.Item == item).Sum(x => x.Amount);
+        var chain = Visit(x => x is ChestEvent c && c.ChestId == id);
+        Continue();
+
+        Raise(new InventoryPickupEvent(1, new InventoryId(id), last.Id.Slot));
+        _game.Run(1);
+        Assert.Equal(item, Trade.ItemInHand.Item);
+        Assert.True(pile.IsEmpty);
+        Assert.True(IsOpen);
+        Assert.False(_game.State.IsChainDisabled(Map.MapId, chain));
+
+        Raise(new InventorySwapEvent(new InventoryId((PartyMemberId)Base.PartyMember.Tom), (ItemSlotId)0));
+        _game.Run(1);
+        Assert.False(IsOpen);
+        Assert.True(_game.State.IsChainDisabled(Map.MapId, chain));
+        Assert.Equal(before + 1, Tom.EnumerateAll().Where(x => x.Item == item).Sum(x => x.Amount));
+    }
+
+    /// <summary>Whoever has opened the lock and then leaves has opened the chest. A chest in the caves of the Device Maker asks for it</summary>
+    [GameDataFact]
+    public void OpenedChestIsASuccessTest()
+    {
+        foreach (bool isOpened in new[] { true, false })
+        {
+            GoTo(Base.Map.DjiKasGuild, 60, 60);
+            var chest = new BranchNode(0, new ChestEvent(Base.Chest.DjiKas_TH_3GH, default, 30, 255, 255));
+            var success = new EventNode(2, new TextEvent(1, TextLocation.NoPortrait, SheetId.None));
+            var result = new BranchNode(1, new QueryPreviousActionResultEvent(QueryOperation.NonZero, 0, 0)) { Next = success };
+            chest.Next = result;
+            var set = new TestEventSet(Map.MapId.ToMapText(), chest, result, success);
+            _ = _game.Exchange.RaiseA(new TriggerChainEvent(set, 0, new EventSource(Map.MapId, TriggerType.Normal)), null);
+            _game.Run(0.5f);
+            Assert.True(Has<InventoryLockPane>());
+            if (isOpened)
+                Raise(new LockOpenedEvent());
+            _game.Run(0.5f);
+            Raise(new InventoryCloseEvent());
+            _game.Run(0.5f);
+            Assert.False(IsOpen);
+            Assert.Equal(isOpened, _game.Observer.Texts.Any(x => x.StartsWith("text 1", StringComparison.Ordinal)));
+            Continue();
+        }
+    }
+
     [GameDataFact]
     public void JunkPileStaysWhileSomethingIsLeftTest()
     {
