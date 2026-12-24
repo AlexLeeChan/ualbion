@@ -98,12 +98,10 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
     /// <param name="from">
     /// Where the mover is now. If that is in the same object, he may go on as long as he doesn't get deeper into it. NaN = he isn't anywhere yet
     /// </param>
-    /// <param name="middle">Of somebody who consists of these objects. They are one body then, otherwise the way out of one part would lead into the next</param>
     /// <param name="goal">The point in question</param>
     /// <param name="collisionClass">Of the mover</param>
-    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, Vector2 from, Vector2 goal, int collisionClass, Vector2? middle = null)
+    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, Vector2 from, Vector2 goal, int collisionClass)
     {
-        bool wasInside = false, isInside = false;
         uint bit = ClassBit(collisionClass);
         foreach (var sub in group.SubObjects)
         {
@@ -118,16 +116,12 @@ public class Collider3D(LogicalMap3D logicalMap) : Component, IMovementCollider
             var place = labyrinth.Place(sub);
             var centre = new Vector2(place.X, place.Z);
             bool contains(Vector2 p) => p.X >= centre.X - half && p.X < centre.X + half && p.Y >= centre.Y - half && p.Y < centre.Y + half;
-            var (was, @is) = (contains(from), contains(goal));
-            if (middle == null && @is && !(was && Distance(goal, centre) >= Distance(from, centre)))
+            if (contains(goal) && !(contains(from) && Distance(goal, centre) >= Distance(from, centre)))
                 return true;
-
-            wasInside |= was;
-            isInside |= @is;
         }
 
-        return middle is { } m && isInside && !(wasInside && Distance(goal, m) >= Distance(from, m));
+        return false;
     }
 
-    static float Distance(Vector2 a, Vector2 b) => MathF.Max(MathF.Abs(a.X - b.X), MathF.Abs(a.Y - b.Y));
+    internal static float Distance(Vector2 a, Vector2 b) => MathF.Max(MathF.Abs(a.X - b.X), MathF.Abs(a.Y - b.Y));
 }

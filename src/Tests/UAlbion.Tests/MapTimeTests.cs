@@ -120,10 +120,17 @@ public class MapTimeTests(ITestOutputHelper output)
     /// The party once arrived in the gate of Beloveno where a guard stands, and couldn't leave the field any more.
     /// All arrivals of the data (exits, the points on the automap) and all places of people, with everybody at home, at six hours of the day.
     /// </summary>
-    [GameDataFact]
-    public void NobodyHoldsTheParty()
+    /// <remarks>
+    /// With the faults of the original a second body hangs on the border of the field. In narrow corridors nobody gets past wide people
+    /// then, there as well, so only the arrivals count.
+    /// </remarks>
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NobodyHoldsTheParty(bool originalFaults)
     {
         var game = Play("Map.110 45 40");
+        game.Do($"set User.Gameplay.OriginalFaults {originalFaults}");
         var entrances = DungeonTests.FindEntrances(game.Assets);
         var problems = new List<string>();
         int places = 0, inBodies = 0;
@@ -157,7 +164,7 @@ public class MapTimeTests(ITestOutputHelper output)
 
                 var detector = game.Exchange.Resolve<ICollisionManager>();
                 var people = game.Exchange.Resolve<INpcBodies>().All.Where(x => x.IsPresent).Select(x => x.Position).ToList();
-                foreach (var start in arrivals.Select(p => new Vector2(p.Item1 + 0.5f, p.Item2 + 0.5f)).Concat(people).Distinct())
+                foreach (var start in arrivals.Select(p => new Vector2(p.Item1 + 0.5f, p.Item2 + 0.5f)).Concat(originalFaults ? [] : people).Distinct())
                 {
                     // Nobody ever arrives in walls, or in the niches where some monsters are waiting. See ThePartyGoesWhereTheOriginalLetsItGo
                     var (x, y) = ((int)start.X, (int)start.Y);
@@ -175,7 +182,7 @@ public class MapTimeTests(ITestOutputHelper output)
         }
 
         output.WriteLine($"{places} places, {inBodies} of them inside of somebody or something");
-        Assert.True(inBodies > 100);
+        Assert.True(inBodies > 0);
         Assert.Empty(problems);
     }
 
@@ -263,8 +270,15 @@ public class MapTimeTests(ITestOutputHelper output)
         game.Do($"camera_jump {(int)stroller.Position.X} {(int)stroller.Position.Y}");
         var (him, us) = (stroller.Position, At(game));
         Assert.True(Vector2.Distance(him, us) < 0.8f);
-        game.Run(6);
-        Assert.True(Vector2.Distance(stroller.Position, him) > 0.3f);
+        float way = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            game.Exchange.Raise(new DismissMessageEvent(), null); // He may have something to say
+            game.Run(0.1f);
+            way = Math.Max(way, Vector2.Distance(stroller.Position, him));
+        }
+
+        Assert.True(way > 0.3f, $"{way}");
         Assert.Equal(us, At(game));
     }
 

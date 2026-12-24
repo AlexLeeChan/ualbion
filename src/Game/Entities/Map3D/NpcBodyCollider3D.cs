@@ -83,6 +83,8 @@ public class NpcBodyCollider3D(
                 : new Vector2(dx + 0.5f, dy + 0.5f));
         }
 
-        return Collider3D.Hits(group, labyrinth, local(from), local(goal), collisionClass, local(position));
+        // All parts of somebody are one body, otherwise the way out of one would lead into the next
+        bool contains(Vector2 p) => Collider3D.Hits(group, labyrinth, new Vector2(float.NaN), local(p), collisionClass);
+        return contains(goal) && !(contains(from) && Collider3D.Distance(goal, position) >= Collider3D.Distance(from, position));
     }
 }
