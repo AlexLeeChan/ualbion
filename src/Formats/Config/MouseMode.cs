@@ -7,5 +7,6 @@ public enum MouseMode
     MouseLook,
     DebugPick,
     RightButtonHeld,
-    ContextMenu
+    ContextMenu,
+    Film
 }

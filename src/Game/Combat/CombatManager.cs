@@ -127,6 +127,15 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         {
             scene.Remove(battle);
             Raise(new PopSceneEvent());
+            if (_lastResult == CombatResult.PartyKilled)
+            {
+                // The film belongs to the scene behind the fight, otherwise its colours and its music vanish together with the fight
+                Raise(new GameOverEvent()); // Doesn't come back to us
+                onEnded();
+                _ = PartyWipedAsync();
+                return;
+            }
+
             // Restore music + ambient like the original's SetMapMusic on combat exit.
             Raise(new Audio.FightMusicEvent(false));
             onEnded();
@@ -142,7 +151,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
     AlbionTask OnCombatEnded(EndCombatEvent e)
     {
         _lastResult = e.Result;
-        if (e.Result == CombatResult.PartyKilled)
+        if (e.Result == CombatResult.PartyKilled && _currentBattle == null) // Otherwise as soon as the fight has been cleared away
         {
             Raise(new GameOverEvent()); // Doesn't come back to us
             return PartyWipedAsync();
@@ -158,8 +167,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         // Game-over music (fcn.00035541 plays Song 43 with ambient + samples stopped).
         Raise(new StopClockEvent());
         Raise(new Audio.GameOverMusicEvent());
-        // Animation x/y/unk are unused for full-screen videos like GameOver — pass 0s.
-        await RaiseA(new PlayAnimationEvent(Base.Video.GameOver, 0, 0, 0, 0, 0, 0));
+        await RaiseA(new PlayAnimationEvent(Base.Video.GameOver, 0, 0, 1, 3, 0, 0));
         await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_DeathEndsTheJourneyEveryoneInThePartyIsFatallyWoundedTheyDieSoonAfterwards));
         Raise(new PushSceneEvent(SceneId.MainMenu));
     }

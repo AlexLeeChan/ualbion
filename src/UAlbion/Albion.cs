@@ -215,7 +215,8 @@ static class Albion
                 .RegisterMouseMode(MouseMode.Normal3D, new Normal3DMouseMode())
                 .RegisterMouseMode(MouseMode.MouseLook, new MouseLookMouseMode())
                 .RegisterMouseMode(MouseMode.RightButtonHeld, new RightButtonHeldMouseMode())
-                .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode()),
+                .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode())
+                .RegisterMouseMode(MouseMode.Film, new FilmMouseMode()),
             new SelectionManager(),
             new InputBinder(),
             new ItemTransitionManager())

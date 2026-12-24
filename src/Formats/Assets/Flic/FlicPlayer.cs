@@ -1,107 +1,87 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
-using UAlbion.Api;
 
 namespace UAlbion.Formats.Assets.Flic;
 
+/// <summary>
+/// Shows the pictures of an animation one after the other. After the last one it goes on with the first one again, so it never ends by
+/// itself. Colour 0 means that a point stays as it is (FLC.C).
+/// </summary>
 public class FlicPlayer
 {
-    readonly FlicFile _flic;
-    readonly FlicFile.GetPixelDataFunc _getPixelData;
-    readonly FlicFrame[] _frames;
+    /// <summary>The colours from here on belong to the interface, an animation doesn't change them (Start_animation)</summary>
+    public const int ChangeableColours = 192;
+    const int TicksPerSecond = 60;
 
-    public FlicPlayer(FlicFile flic, FlicFile.GetPixelDataFunc getPixelData)
+    readonly FlicFile _flic;
+    readonly FlicFrame[] _frames;
+    int _next;
+
+    public FlicPlayer(FlicFile flic)
     {
         ArgumentNullException.ThrowIfNull(flic);
-        _getPixelData = getPixelData ?? throw new ArgumentNullException(nameof(getPixelData));
-
-        var pixelData = _getPixelData();
-        if (pixelData.Length != flic.Width * flic.Height)
-        {
-            throw new ArgumentOutOfRangeException(
-                "FlicFile.Player: Expected a pixel buffer " +
-                $"of size {flic.Width * flic.Height} ({flic.Width}x{flic.Height})," +
-                $" but was given a buffer of size {pixelData.Length}");
-        }
-
         _flic = flic;
         _frames = flic.Chunks.OfType<FlicFrame>().ToArray();
-        ApplyFrame(_frames[0]);
+        FrameCount = Math.Min(flic.Frames, _frames.Length);
+        Pixels = new byte[flic.Width * flic.Height];
     }
 
-    public uint[] Palette { get; } = new uint[0x100];
-    public int Frame { get; private set; }
-    public ushort Delay => _frames[Frame].Delay;
-    public int FrameCount => _frames.Length;
+    public int Width => _flic.Width;
+    public int Height => _flic.Height;
 
-    /// <summary>Incremented whenever a frame carries a palette chunk — multi-scene FLICs
-    /// (e.g. the endgame montage) swap palettes mid-stream, and the renderer must re-upload
-    /// the palette when this changes, not just at load.</summary>
-    public int PaletteVersion { get; private set; }
+    /// <summary>0 where nothing has been drawn yet</summary>
+    public byte[] Pixels { get; }
 
-    void ApplyFrame(FlicFrame frame)
+    /// <summary>The colours of the last picture that brought new ones, all of them. See <see cref="ChangeableColours"/></summary>
+    public uint[] Palette { get; } = new uint[256];
+    public bool PaletteChanged { get; private set; }
+
+    /// <summary>How many pictures have been shown</summary>
+    public int Count { get; private set; }
+    public int FrameCount { get; }
+
+    /// <summary>
+    /// The file has milliseconds, the original counts sixtieths of a second and leaves out fractions of them: 67 ms become 4/60 s,
+    /// 83 ms as well, 100 ms 6/60 s.
+    /// </summary>
+    public float FrameSeconds => GetTicks(_flic.Speed) / (float)TicksPerSecond;
+    public static uint GetTicks(uint milliseconds) => Math.Max(1, milliseconds * 6 / 100);
+
+    public void NextFrame()
     {
-        ApiUtil.Assert(frame.Width == 0, "Frame width overrides are not currently handled");
-        ApiUtil.Assert(frame.Height == 0, "Frame height overrides are not currently handled");
+        PaletteChanged = false;
+        if (FrameCount == 0)
+            return;
 
-        var pixelData = _getPixelData();
-        foreach (var subChunk in frame.SubChunks)
+        // The picture behind the last one leads from there to the first one
+        bool isFirstAgain = _next == 0 && Count > 0;
+        Apply(_frames[isFirstAgain && _frames.Length > FrameCount ? FrameCount : _next]);
+        _next = (_next + 1) % FrameCount;
+        Count++;
+    }
+
+    void Apply(FlicFrame frame)
+    {
+        foreach (var chunk in frame.SubChunks)
         {
-            switch (subChunk)
+            switch (chunk)
             {
-                case Palette8Chunk paletteChunk:
-                    paletteChunk.GetEffectivePalette(Palette).CopyTo(Palette, 0);
-                    PaletteVersion++;
+                case Palette8Chunk palette:
+                    palette.GetEffectivePalette(Palette).CopyTo(Palette, 0);
+                    PaletteChanged = true;
                     break;
-                case CopyChunk copy:
-                    copy.PixelData.AsSpan().CopyTo(pixelData);
-                    break;
-                case DeltaFlcChunk delta:
-                    delta.Apply(pixelData, _flic.Width);
-                    break;
-                case FullByteOrientedRleChunk rle:
-                    rle.PixelData.AsSpan().CopyTo(pixelData);
-                    break;
+                case CopyChunk copy: Draw(copy.PixelData); break;
+                case FullByteOrientedRleChunk rle: Draw(rle.PixelData); break;
+                case DeltaFlcChunk delta: delta.Apply(Pixels, _flic.Width); break;
             }
         }
     }
 
-    /// <summary>Number of completed playback cycles (wraps). Watch for changes to detect
-    /// loop completion — ring-frame FLICs never revisit Frame 0 after the first pass, so
-    /// testing Frame == 0 misses every wrap.</summary>
-    public int Cycle { get; private set; }
-
-    public void NextFrame()
+    void Draw(ReadOnlySpan<byte> picture)
     {
-        Frame++;
-        if (Frame >= _flic.Frames)
-        {
-            Cycle++;
-            Frame %= _flic.Frames;
-            // if we have a ring frame, use it.
-            if (Frame == 0 && _frames.Length > _flic.Frames)
-                Frame = _flic.Frames;
-        }
-
-        var frame = _frames[Frame];
-        ApplyFrame(frame);
-    }
-
-    public IEnumerable<(uint[], ushort)> AllFrames32() // pixels, delay
-    {
-        uint[] buffer32 = new uint[_flic.Width * _flic.Height];
-        while (Frame < _flic.Frames)
-        {
-            var pixelData = _getPixelData();
-            // Inefficient, could be optimised by rendering with an 8-bit shader or
-            // applying the deltas directly to the 32-bit buffer.
-            for (int y = 0; y < _flic.Height; y++)
-            for (int x = 0; x < _flic.Width; x++)
-                buffer32[(_flic.Height - y - 1) * _flic.Width + x] = Palette[pixelData[y * _flic.Width + x]];
-
-            yield return (buffer32, Delay);
-            NextFrame();
-        }
+        int count = Math.Min(picture.Length, Pixels.Length);
+        for (int i = 0; i < count; i++)
+            if (picture[i] != 0)
+                Pixels[i] = picture[i];
     }
 }

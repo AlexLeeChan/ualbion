@@ -71,7 +71,7 @@ public class ScriptManager : GameComponent
             return;
 
         // A script leaves nothing behind that it held on to
-        Raise(new StopAnimEvent());
+        Raise(new ScriptEndedEvent());
         Raise(new CameraUnlockEvent());
         Raise(new ReleaseNpcsEvent());
     }

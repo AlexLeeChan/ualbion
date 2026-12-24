@@ -44,8 +44,7 @@ public class ScreenFadeManager : ServiceComponent<IScreenFade>, IScreenFade
         OnAsync<FadeFromBlackEvent>(_ => StartFade(CommonColor.Black1, 0.0f));
         OnAsync<FadeToWhiteEvent>(_ => StartFade(CommonColor.White, 1.0f));
         OnAsync<FadeFromWhiteEvent>(_ => StartFade(CommonColor.White, 0.0f));
-        On<FillScreenEvent>(e => Fill(MapColor(e.Color)));
-        On<FillScreen0Event>(_ => Fill(CommonColor.Black1));
+
         // wipe (map opcode 0x17, RE docs/re/RE_MISC7.md §C): value 0 = instant redraw (no-op here),
         // 1 = blank the viewport (hold black), 2-5 = a ~10-step palette fade. We approximate
         // 2-5 with a fade-to-then-from-black, and 1 with a held black fill.
@@ -72,11 +71,6 @@ public class ScreenFadeManager : ServiceComponent<IScreenFade>, IScreenFade
         }
     }
 
-    static CommonColor MapColor(int paletteIndex)
-        // CommonColor's underlying type is byte, so Enum.IsDefined needs a byte-typed value.
-        => paletteIndex is >= 0 and <= 255 && Enum.IsDefined(typeof(CommonColor), (byte)paletteIndex)
-            ? (CommonColor)paletteIndex
-            : CommonColor.Black1;
 
     AlbionTask StartFade(CommonColor color, float target)
     {

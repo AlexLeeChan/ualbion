@@ -40,6 +40,7 @@ public class EventCoverageTests
         [typeof(OffsetEvent)] = "Points to the event of another tile, followed by LogicalMap.GetOffsetZone. See the test below",
         [typeof(CommentEvent)] = "Comments and empty lines in scripts",
         [typeof(QueryScriptDebugModeEvent)] = "The released game isn't in debug mode",
+        [typeof(FillScreen0Event)] = "A slip of the pen in a script. The original doesn't know this command either",
         [typeof(QueryDemoVersionEvent)] = "This isn't the demo",
     };
 
@@ -97,8 +98,8 @@ public class EventCoverageTests
     // doors and services. For them only the first test applies.
     const string NotRun = """
         Ambient ChangeIcon ChangeNpcMovement Chest Door EndDialogue FadeFromBlack FadeFromWhite FadeToBlack
-        FadeToWhite FillScreen FillScreen0 GameUpdate NpcJump NpcLock NpcMove NpcTurn NpcUnlock PartyJump PartyMove
-        PartyOff PartyOn PartyTurn PlaceAction ShowMap Song SoundEffect SoundFxOff Spinner Teleport Wipe
+        FadeToWhite GameUpdate NpcJump NpcLock NpcMove NpcTurn NpcUnlock PartyJump PartyMove
+        PartyOff PartyOn PartyTurn PlaceAction Song SoundEffect SoundFxOff Spinner Teleport Wipe
         """;
 
     /// <summary>Runs examples of every event in the data. An event that fails is only logged and skipped in the game.</summary>

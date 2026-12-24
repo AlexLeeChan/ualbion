@@ -198,6 +198,11 @@
     "Ctrl+Shift+N": "new_game TorontoBegin 31 76",
     "Escape": "close_window"
   },
+  "Film": {
+    "Escape": "skip_film",
+    "Space": "skip_film true", // These only end the one at the end of the game
+    "Enter": "skip_film true"
+  },
   "Editor": {
     "Ctrl+E": "pop_scene Editor"
   },

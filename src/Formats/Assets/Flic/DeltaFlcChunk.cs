@@ -27,6 +27,9 @@ public class DeltaFlcChunk : FlicChunk
         foreach (var line in _lines)
         {
             y += line.Skip;
+            if (line.LastPixel is > 0) // Only in pictures with an odd width, everything else comes in pairs
+                buffer8[y * width + width - 1] = line.LastPixel.Value;
+
             foreach (var token in line.Tokens)
             {
                 x += token.ColumnSkipCount;
@@ -34,26 +37,28 @@ public class DeltaFlcChunk : FlicChunk
                 {
                     for (int i = 0; i < token.SignedCount; i++)
                     {
-                        buffer8[y * width + x] = (byte)(token.PixelData[i] & 0xff);
-                        x++;
-                        buffer8[y * width + x] = (byte)((token.PixelData[i] & 0xff00) >> 8);
-                        x++;
+                        Set(buffer8, y * width + x++, token.PixelData[i] & 0xff);
+                        Set(buffer8, y * width + x++, token.PixelData[i] >> 8);
                     }
                 }
                 else // RLE
                 {
                     for (int i = 0; i < -token.SignedCount; i++)
                     {
-                        buffer8[y * width + x] = (byte)(token.PixelData[0] & 0xff);
-                        x++;
-                        buffer8[y * width + x] = (byte)((token.PixelData[0] & 0xff00) >> 8);
-                        x++;
+                        Set(buffer8, y * width + x++, token.PixelData[0] & 0xff);
+                        Set(buffer8, y * width + x++, token.PixelData[0] >> 8);
                     }
                 }
             }
 
             x = 0;
             y++;
+        }
+
+        static void Set(Span<byte> buffer, int index, int colour)
+        {
+            if (colour != 0) // Stays as it is
+                buffer[index] = (byte)colour;
         }
     }
 }

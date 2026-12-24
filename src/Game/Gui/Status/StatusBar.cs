@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Numerics;
+using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Game.Events;
@@ -45,7 +46,13 @@ public class StatusBar : Dialog
     int DoLayout<T>(Rectangle extents, int order, T context, LayoutFunc<T> func, bool trimOverlap)
     {
         int maxOrder = order;
+        if (!_sprite.IsActive)
+            return maxOrder;
+
         maxOrder = Math.Max(maxOrder, func(_sprite, extents, order + 1, context));
+        if (!_hoverTextContainer.IsActive)
+            return maxOrder;
+
         maxOrder = Math.Max(maxOrder, func(_hoverTextContainer, extents, order + 2, context));
         maxOrder = Math.Max(maxOrder, func(_descriptionTextContainer, extents, order + 2, context));
 
@@ -90,6 +97,24 @@ public class StatusBar : Dialog
         return maxOrder;
     }
 
-    public override int Render(Rectangle extents, int order, LayoutNode parent) =>
-        DoLayout(extents, order, parent, RenderChildDelegate, false);
+    public override int Render(Rectangle extents, int order, LayoutNode parent)
+    {
+        // Pictures of scripts hide the party, some lie over the whole bar
+        var video = TryResolve<IVideoManager>();
+        bool isBarShown = video is not { HidesStatusBar: true };
+        bool isPartyShown = isBarShown && video is not { HidesPortraits: true };
+        Show(_sprite, isBarShown);
+        Show(_hoverTextContainer, isPartyShown);
+        Show(_descriptionTextContainer, isPartyShown);
+        foreach (var portrait in _portraits)
+            Show(portrait, isPartyShown);
+
+        return DoLayout(extents, order, parent, RenderChildDelegate, false);
+
+        static void Show(IComponent component, bool isShown)
+        {
+            if (component.IsActive != isShown)
+                component.IsActive = isShown;
+        }
+    }
 }

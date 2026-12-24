@@ -17,11 +17,6 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
 
     public MapManager()
     {
-        On<ShowMapEvent>(e =>
-        {
-            foreach (var child in Children)
-                child.IsActive = e.Show ?? true;
-        });
 
         On<DumpMapZonesEvent>(_ => OnDumpMapZones());
         OnAsync<TeleportEvent>(Teleport);
