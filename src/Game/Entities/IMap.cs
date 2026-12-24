@@ -15,4 +15,7 @@ public interface IMap : IComponent
     float BaseCameraHeight { get; }
     IMapData MapData { get; }
     Direction PartyDirection { get; } // Where the leader is looking
+
+    /// <summary>The square of the party. During a step it is already the one that is being entered, also while the leader is still drawn on the way.</summary>
+    (int X, int Y) PartyPosition { get; }
 }

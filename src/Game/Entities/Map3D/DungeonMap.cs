@@ -186,6 +186,7 @@ public class DungeonMap : GameComponent, IMap
     public MapType MapType => MapType.ThreeD;
     public IMapData MapData => _mapData;
     public Direction PartyDirection => Facing.FromLookDirection(_camera.LookDirection);
+    public (int X, int Y) PartyPosition => ((int)MathF.Floor(_camera.Position.X / TileSize.X), (int)MathF.Floor(_camera.Position.Z / TileSize.Z));
     public Vector3 TileSize => _labyrinthData?.TileSize ?? Vector3.One * 512;
     public float BaseCameraHeight => Math.Clamp(DungeonCamera.EyeHeight, TileSize.Y / 32, TileSize.Y - TileSize.Y / 32);
 

@@ -31,6 +31,7 @@ public class FlatMap : GameComponent, IMap
     public MapType MapType => _logicalMap.UseSmallSprites ? MapType.TwoDOutdoors : MapType.TwoD;
     public Vector3 TileSize => new(16, 16, 1);
     public Direction PartyDirection => _partyMovement?.FacingDirection ?? Direction.North;
+    public (int X, int Y) PartyPosition => _partyMovement?.Position ?? (0, 0);
     public IMapData MapData => _mapData;
     public float BaseCameraHeight => 0.0f;
     public override string ToString() => $"FlatMap: {MapId} ({MapId.Id})";

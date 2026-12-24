@@ -118,10 +118,8 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
             return;
         }
 
-        var (oldX, oldY) = GetPosition();
-        var (x, y) = GetGoal(e, oldX, oldY);
-        var mapId = e.MapId.IsNone ? Current?.MapId ?? MapId.None : e.MapId;
-        bool isMoving = mapId != Current?.MapId || (x, y) != (oldX, oldY);
+        var (mapId, x, y, direction) = GetGoal(e, Current);
+        bool isMoving = mapId != Current?.MapId || (x, y) != Current.PartyPosition;
 
         // Raise event rather than calling directly so that GameState.Map will get updated.
         // Need to explicitly pass null sender as this class handles the event.
@@ -134,8 +132,8 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
 
         Raise(new PartyJumpEvent(x, y));
 
-        if (e.Direction != Direction.Unchanged)
-            Raise(new PartyTurnEvent(e.Direction));
+        if (direction != Direction.Unchanged)
+            Raise(new PartyTurnEvent(direction));
 
         Raise(new CameraJumpEvent(x, y));
 
@@ -144,14 +142,18 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
             await RaiseA(new PlayerEnteredTileEvent(x, y));
     }
 
-    (int X, int Y) GetPosition()
+    /// <summary>
+    /// Where a teleport leads. What it leaves open comes from the party: the square it has entered (not the one where the
+    /// event is, a door is opened from outside) and the direction in which it looks.
+    /// </summary>
+    public static (MapId MapId, int X, int Y, Direction Direction) GetGoal(TeleportEvent e, IMap current)
     {
-        var position = TryResolve<IParty>()?.Leader?.GetPosition() ?? default;
-        return ((int)position.X, (int)(Current?.MapType == MapType.ThreeD ? position.Z : position.Y));
+        var (x, y) = current?.PartyPosition ?? (0, 0);
+        var mapId = e.MapId.IsNone ? current?.MapId ?? MapId.None : e.MapId;
+        return (
+            mapId,
+            e.ExitType is MapExitType.RelativeX or MapExitType.RelativeXY ? x + (sbyte)e.X : e.X == 0 ? x : e.X,
+            e.ExitType is MapExitType.RelativeY or MapExitType.RelativeXY ? y + (sbyte)e.Y : e.Y == 0 ? y : e.Y,
+            e.Direction == Direction.Unchanged && current != null ? current.PartyDirection : e.Direction);
     }
-
-    /// <summary>The square where a teleport leads. It can depend on the place where the party is now.</summary>
-    static (int X, int Y) GetGoal(TeleportEvent e, int x, int y) => (
-        e.ExitType is MapExitType.RelativeX or MapExitType.RelativeXY ? x + (sbyte)e.X : e.X == 0 ? x : e.X,
-        e.ExitType is MapExitType.RelativeY or MapExitType.RelativeXY ? y + (sbyte)e.Y : e.Y == 0 ? y : e.Y);
 }
