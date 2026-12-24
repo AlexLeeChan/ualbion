@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using UAlbion.Config;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
+using UAlbion.Game.Text;
+using UAlbion.Tools.Translation;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>The tool for translators, with invented texts</summary>
+[Collection(GameDataCollection.Name)]
+public class TranslationToolTests
+{
+    static TranslationBlock Block(string key, string original, string translation, params string[] notes) => new() { Keys = [key], Original = original, Translation = translation, Notes = [.. notes] };
+    static GameText Text(string key, string original, params string[] context) => new(key, "01_test", original, context, true);
+
+    static readonly Checker Checker = new(new CheckerSettings(
+        x => x < 128 || "áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ„“‚‘–…".Contains(x, StringComparison.Ordinal),
+        x => x.Length * 5,
+        new Dictionary<string, string> { ["guild"] = "cech|gild" }));
+
+    static string Rules(string original, string translation, string key = "map.300.1") =>
+        string.Join(' ', Checker.Check(Block(key, original, translation)).Select(x => (x.Severity == Severity.Error ? "!" : "") + x.Rule).Distinct());
+
+    [Fact]
+    public void FileRoundTripTest()
+    {
+        TranslationBlock[] blocks =
+        [
+            new() { Keys = ["map.1.2", "map.1.3"], Context = ["a [b]", "EN c"], Original = " x{INK 001} \"y\" \\n\nz ", Translation = "[„ž“]", Notes = ["d"] },
+            Block("system.7", "CZ", "")
+        ];
+
+        var w = new StringWriter();
+        TranslationFile.Write(w, ["header"], blocks);
+        var lines = w.ToString().Split(Environment.NewLine);
+        Assert.Equal("# header", lines[0]);
+        var read = TranslationFile.Parse(lines, "test");
+        var again = new StringWriter();
+        TranslationFile.Write(again, ["header"], read);
+        Assert.Equal(w.ToString(), again.ToString());
+        Assert.Equal(blocks[0].Original, read[0].Original);
+        Assert.Equal(blocks[0].Keys, read[0].Keys);
+        Assert.Equal("[„ž“]", read[0].Translation);
+        Assert.Equal("", TranslationFile.Parse(["[a.1]", "EN x", "CZ"], "test")[0].Translation); // An editor took the space away
+    }
+
+    [Theory]
+    [InlineData("EN x")]
+    [InlineData("[a.1]", "EN x", "CZ a", "b")] // A line break in the text
+    [InlineData("[a.1]", "[b.1 a.1]")]
+    [InlineData("[]")]
+    [InlineData("[a.1")]
+    public void BrokenFileTest(params string[] lines) => Assert.Throws<FormatException>(() => TranslationFile.Parse(lines, "test"));
+
+    [Fact]
+    public void MergeKeepsTheWorkTest()
+    {
+        TranslationBlock[] old =
+        [
+            new() { Keys = ["map.1.1", "map.1.2", "map.1.9"], Original = "door", Translation = "dveře", Notes = ["n"] },
+            Block("map.1.4", "old", "starý"),
+            Block("map.1.5", "old", "")
+        ];
+
+        var blocks = TranslationFile.Merge([Text("map.1.1", "door", "a"), Text("map.1.2", "door", "b"), Text("map.1.3", "door"), Text("map.1.4", "new"), Text("map.1.5", "new")], old);
+        Assert.Equal(["map.1.1 map.1.2", "map.1.3", "map.1.4", "map.1.5"], blocks.Select(x => string.Join(' ', x.Keys)));
+        Assert.Equal(["dveře", "", "starý", ""], blocks.Select(x => x.Translation));
+        Assert.Equal(["a", "b"], blocks[0].Context);
+        Assert.Equal(["n"], blocks[0].Notes);
+        Assert.Contains("old", Assert.Single(blocks[2].Notes), StringComparison.Ordinal);
+        Assert.Empty(blocks[3].Notes);
+
+        // Once more changes nothing
+        var again = TranslationFile.Merge([Text("map.1.1", "door"), Text("map.1.4", "new")], blocks);
+        Assert.Single(again[1].Notes);
+    }
+
+    [Theory]
+    [InlineData("A door.", "Dveře.", "")]
+    [InlineData("A door.", " ", "missing")]
+    [InlineData("{INK 001}A {NAME} door", "{INK 001}Dveře {NAME}", "")]
+    [InlineData("{INK 001}A door", "Dveře", "!codes")]
+    [InlineData("A door", "{INK 001}Dveře", "!codes")]
+    [InlineData("{INK 001}A door", "{INK 002}Dveře", "!codes")]
+    [InlineData("{INK 001}A door", "{INK 001Dveře", "!codes")]
+    [InlineData("{INK 001}A door", "}Dveře{", "!codes")]
+    [InlineData("{SUBJ}{NAME} and {HIS } door", "{SUBJ}{NAME} a {GEND jeho|její} dveře", "")] // The pronoun can go
+    [InlineData("%s has %d doors", "%s má %d dveří", "")]
+    [InlineData("%s has %d doors", "%d dveří má %s", "!codes")]
+    [InlineData("%s has %d doors", "%s má dveře", "!codes")]
+    [InlineData("a{BLOK010}b{BLOK011}c", "x{BLOK010}y{BLOK011}z", "")]
+    [InlineData("a{BLOK010}b{BLOK011}c", "x{BLOK011}y{BLOK010}z", "!codes")]
+    [InlineData("a{WORDdoor}{WORDkey} b", "{WORDkey}x{WORDdoor} y", "")]
+    [InlineData("a{WORDdoor}{WORDkey} b", "x{WORDdoor} y", "!codes")]
+    [InlineData("a{WORDdoor} b", "x{WORDdveře} y", "!codes")]
+    [InlineData("a{WORDdoor}{BLOK010}b", "x{BLOK010}y{WORDdoor}", "!keywords")]
+    [InlineData("a{WRNR--} b", "x{WRNR--} y", "")]
+    [InlineData("a b", "x{WRNR--} y", "!codes")]
+    [InlineData("A door", "Дверь", "!letters")]
+    [InlineData("\"A door!\"", "„Dveře!“", "")]
+    [InlineData("\"A door!\"", "\"Dveře!\"", "quotes")]
+    [InlineData("\"A door!\"", "“Dveře!”", "!letters quotes")]
+    [InlineData("\"A door!\"", "“Dveře!„", "quotes")]
+    [InlineData("\"A door!\"", "„Dveře!", "quotes")]
+    [InlineData("A door", "Dveře ", "spaces")]
+    [InlineData("A door", "Dveře  a", "spaces")]
+    [InlineData("A door.", "Dveře .", "spaces")]
+    [InlineData("A door", "A door", "untranslated")]
+    [InlineData("A door is there", "Tam is dveře", "untranslated")]
+    [InlineData("The guild", "Spolek", "glossary")]
+    [InlineData("The guild", "V cechu", "")]
+    [InlineData("The guilder", "Zlatka", "")]
+    public void CheckerTest(string original, string translation, string rules) => Assert.Equal(rules, Rules(original, translation));
+
+    [Fact]
+    public void RoomTest()
+    {
+        Assert.Equal("", Rules("STR", "SÍL", "system.649"));
+        Assert.Equal("too long", Rules("STR", "SÍLA!", "system.649"));
+        Assert.Equal("", Rules("STRONG", "SÍLA!!", "system.649")); // The original doesn't fit either
+        Assert.Equal("", Rules("STR", new string('a', 500))); // Broken into lines
+        Assert.Equal("", Rules("Tom", "Tom", "name.PartySheet.1"));
+        Assert.Empty(Checker.Check(Block("map.300.1", "Albion", "Albion", "same: a name")));
+    }
+
+    [Fact]
+    public void WordsTest()
+    {
+        TranslationBlock[] blocks =
+        [
+            new() { Keys = ["word.500", "word.700"], Original = "cave", Translation = "Jeskyně|jeskyni" },
+            Block("word.501", "caves", "jeskyně"),
+            Block("word.502", "door", "dveře"),
+            Block("word.503", "key", "klíč||klíče"),
+            Block("map.1.1", "cave", "jeskyně")
+        ];
+
+        var problems = Checker.CheckWords(blocks, new HashSet<int> { 700, 501 }).ToList();
+        Assert.Equal(["word.500", "word.503"], problems.Select(x => x.Key));
+        Assert.Contains("2 of them", problems[0].Message, StringComparison.Ordinal);
+        Assert.Equal(Severity.Error, problems[1].Severity);
+
+        var files = ModWriter.Build([.. blocks.Take(3), Block("item.1", "a", "b"), Block("item.2", "a", " "), Block("map.7.12", "a", "c"), Block("name.NpcSheet.4", "a", "d")]);
+        Assert.Equal(["MapText/001.json", "MapText/007.json", "items.json", "names.json", "word_forms.json", "words2.json"], files.Keys.Union(["MapText/001.json"]).Order(StringComparer.Ordinal));
+        Assert.Equal("Jeskyně", files["words2.json"]["700"]);
+        Assert.Equal("jeskyni", files["word_forms.json"]["700"]);
+        Assert.Equal("b", Assert.Single(files["items.json"]).Value);
+        Assert.Equal("0", Assert.Single(files["items.json"]).Key);
+        Assert.Equal("c", files["MapText/007.json"]["12"]);
+        Assert.Equal("d", files["names.json"]["NpcSheet.4"]);
+    }
+
+    /// <summary>
+    /// All texts of the game go through the files and the mod and come back: every one of them is another one in the translation,
+    /// and at its place.
+    /// </summary>
+    [GameDataFact]
+    public void WholeGameRoundTripTest()
+    {
+        var folder = Path.Combine(GameDataFactAttribute.BasePath, "mods", "_TranslationTest");
+        try
+        {
+            var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+            var texts = new GameTexts(assets);
+            Assert.Equal(texts.Texts.Count, texts.Texts.Select(x => x.Key).Distinct().Count());
+            Assert.True(texts.Texts.Count(x => x.IsUsed) > 15000);
+
+            var blocks = texts.Texts.GroupBy(x => x.Part).SelectMany(x => TranslationFile.Merge(x, [])).ToList();
+            for (int i = 0; i < blocks.Count; i++)
+                blocks[i].Translation = blocks[i].Original.TrimEnd() + $"ž{i}" + (char.IsWhiteSpace(blocks[i].Original[^1]) ? " " : ""); // Codes and all
+
+            var checker = new Checker(new CheckerSettings(_ => true, x => x.Length, new Dictionary<string, string>()));
+            Assert.Empty(blocks.SelectMany(checker.Check).Where(x => x.Severity == Severity.Error));
+
+            Directory.CreateDirectory(folder);
+            foreach (var file in Directory.GetFiles(Path.Combine(folder, "..", "Czech"), "*.json"))
+                File.Copy(file, Path.Combine(folder, Path.GetFileName(file)), true);
+            ModWriter.Write(Path.Combine(folder, "Texts"), ModWriter.Build(blocks));
+
+            HeadlessGame.Mods = ["Albion", "_TranslationTest"];
+            var exchange = HeadlessGame.LoadAssets();
+            exchange.Raise(new SetLanguageEvent("CZECH"), null);
+            assets = exchange.Resolve<IAssetManager>();
+            var wrong = new List<string>();
+            foreach (var (key, expected) in blocks.SelectMany(x => x.Keys, (block, key) => (key, block.Translation)))
+            {
+                var parts = key.Split('.');
+                int Number(int i) => int.Parse(parts[i], CultureInfo.InvariantCulture);
+                var text = parts[0] switch
+                {
+                    "system" => assets.LoadStringSafe((TextId)new AssetId(AssetType.Text, Number(1))),
+                    "ui" => assets.LoadStringSafe((TextId)AssetId.From((Base.UAlbionString)Number(1))),
+                    "item" => assets.LoadStringSafe((TextId)new AssetId(AssetType.ItemName, Number(1))),
+                    "word" => assets.LoadStringSafe((TextId)new AssetId(AssetType.Word, Number(1))),
+                    "name" => assets.LoadCharacterName(assets.LoadSheet(SheetId.Parse($"{parts[1]}.{parts[2]}"))),
+                    "map" => assets.LoadStringSafe(new StringId(new StringSetId(AssetType.MapText, Number(1)), (ushort)Number(2))),
+                    _ => assets.LoadStringSafe(new StringId(new StringSetId(AssetType.EventText, Number(1)), (ushort)Number(2)))
+                };
+
+                if (text != expected)
+                    wrong.Add($"{key}: {text}");
+            }
+
+            Assert.True(wrong.Count == 0, $"{wrong.Count}: {string.Join(Environment.NewLine, wrong.Take(20))}");
+        }
+        finally
+        {
+            HeadlessGame.Mods = ["Albion"];
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void PlainTextTest() => Assert.Equal("a b c", GameTexts.Plain("{INK 001}a^b {WORDx}{GEND c|d}"));
+}

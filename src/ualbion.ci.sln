@@ -79,6 +79,8 @@ Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "Unpacked", "..\mods\Unpacke
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "UAlbion.Tests", "Tests\UAlbion.Tests\UAlbion.Tests.csproj", "{705C1EEB-9B87-4F75-A96C-299644B05388}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Translation", "Tools\Translation\Translation.csproj", "{5B0C1D7A-3C52-4B0E-9C1F-7A0E6B5C2D41}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -201,11 +203,16 @@ Global
 		{705C1EEB-9B87-4F75-A96C-299644B05388}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{705C1EEB-9B87-4F75-A96C-299644B05388}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{705C1EEB-9B87-4F75-A96C-299644B05388}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5B0C1D7A-3C52-4B0E-9C1F-7A0E6B5C2D41}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5B0C1D7A-3C52-4B0E-9C1F-7A0E6B5C2D41}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5B0C1D7A-3C52-4B0E-9C1F-7A0E6B5C2D41}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5B0C1D7A-3C52-4B0E-9C1F-7A0E6B5C2D41}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{5B0C1D7A-3C52-4B0E-9C1F-7A0E6B5C2D41} = {149A8BC2-91D1-4249-9E1D-7B0054347832}
 		{480BEB1D-4045-411D-9AA1-3C20D29C5347} = {EC61DB68-353D-4825-B221-FADABA7ADFF3}
 		{04CF6C1C-F6CD-441E-B70E-DACA79D95AC6} = {EC61DB68-353D-4825-B221-FADABA7ADFF3}
 		{2C41FA26-ABB3-41CA-B4E9-4BF41D0742BC} = {EC61DB68-353D-4825-B221-FADABA7ADFF3}

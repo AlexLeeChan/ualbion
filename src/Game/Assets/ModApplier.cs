@@ -319,7 +319,7 @@ public class ModApplier : GameComponent, IModApplier
         }
 
 #if DEBUG
-        if (asset == null && loaderWarnings.Length > 0 && GetFallback(language) == null)
+        if (asset == null && patches == null && loaderWarnings.Length > 0 && GetFallback(language) == null)
             Warn(loaderWarnings.ToString());
 #endif
 
