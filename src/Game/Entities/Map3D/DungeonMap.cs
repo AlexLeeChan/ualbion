@@ -10,6 +10,7 @@ using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
@@ -36,7 +37,6 @@ public class DungeonMap : GameComponent, IMap
     float _backgroundGreen;
     float _backgroundBlue;
     ISkybox _skybox;
-    int _step = -1;
 
     public DungeonMap(MapId mapId, MapData3D mapData, ICamera camera)
     {
@@ -52,7 +52,7 @@ public class DungeonMap : GameComponent, IMap
             if (!e.IsSavedGame)
                 FireEventChains(TriggerType.MapInit, true);
         });
-        On<FastClockEvent>(_ => CheckForNextStep());
+        On<StepElapsedEvent>(_ => OnStep());
         On<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         On<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
         On<PartyJumpEvent>(e => _jumpGoal = (e.X, e.Y));
@@ -122,19 +122,9 @@ public class DungeonMap : GameComponent, IMap
 
     // The original goes on in steps of 75 seconds. With each of them everything happens again that happens to somebody who enters
     // the field of the party, e.g. in a fire (Next_step)
-    void CheckForNextStep()
+    void OnStep()
     {
-        var game = TryResolve<IGameState>();
-        if (game == null || _logicalMap == null)
-            return;
-
-        int step = game.MTicksToday;
-        if (step == _step)
-            return;
-
-        bool isFirst = _step == -1;
-        _step = step;
-        if (isFirst || Resolve<IEventManager>().Contexts.Count > 0)
+        if (_logicalMap == null || Resolve<IEventManager>().Contexts.Count > 0)
             return;
 
         FireEventChains(TriggerType.EveryStep, false);
@@ -187,6 +177,25 @@ public class DungeonMap : GameComponent, IMap
     public IMapData MapData => _mapData;
     public Direction PartyDirection => Facing.FromLookDirection(_camera.LookDirection);
     public (int X, int Y) PartyPosition => ((int)MathF.Floor(_camera.Position.X / TileSize.X), (int)MathF.Floor(_camera.Position.Z / TileSize.Z));
+
+    // The original keeps the exact place, the angle and the horizon in its saved games, and doesn't look at the field when it loads one
+    public View3DState SaveView() => _camera is DungeonCamera eyes
+        ? View3DState.Build(new Vector2(eyes.Position.X / TileSize.X, eyes.Position.Z / TileSize.Z), eyes.Yaw, eyes.Horizon, _mapData.Height - 1, (int)TileSize.X)
+        : null;
+
+    /// <summary>Does nothing when it doesn't belong to the field where the party is</summary>
+    public void RestoreView(View3DState view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        var (position, yaw, horizon) = view.GetPlace(_mapData.Height - 1, (int)TileSize.X);
+        if (_camera is not DungeonCamera eyes || ((int)position.X, (int)position.Y) != PartyPosition)
+            return;
+
+        eyes.Position = new Vector3(position.X * TileSize.X, eyes.Position.Y, position.Y * TileSize.Z);
+        eyes.Yaw = yaw;
+        eyes.Horizon = horizon;
+    }
+
     public Vector3 TileSize => _labyrinthData?.TileSize ?? Vector3.One * 512;
     public float BaseCameraHeight => Math.Clamp(DungeonCamera.EyeHeight, TileSize.Y / 32, TileSize.Y - TileSize.Y / 32);
 

@@ -1018,7 +1018,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         _sounds.Save(_game, map);
         if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
         {
-            _game.View3D = View3DState.Build(
+            _game.View3D = (TryResolve<IMapManager>()?.Current as Entities.Map3D.DungeonMap)?.SaveView() ?? View3DState.Build(
                 _game.PartyX, _game.PartyY,
                 map3d.Height - 1, // The first row is made up, see BaseMapData.OffsetY
                 labyrinth.EffectiveWallWidth,
@@ -1144,6 +1144,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
         if (isSavedGame) // The party has been standing there all along
         {
+            if (TryResolve<IMapManager>()?.Current is Entities.Map3D.DungeonMap dungeon)
+                dungeon.RestoreView(_game.View3D);
+
             if (TryResolve<IMapManager>()?.Current?.MapData is { } map)
                 _sounds.Restore(_game, map);
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using SerdesNet;
 
 namespace UAlbion.Formats.Assets.Save;
@@ -34,6 +35,34 @@ public class View3DState
         CameraHeight = DefaultCameraHeight,
         HorizonY = horizonY
     };
+
+    /// <summary>The exact place of the party, not only the middle of a tile</summary>
+    /// <param name="position">In tiles, the first one goes from 1 to 2. To the east and south</param>
+    /// <param name="yaw">Counter-clockwise from the north, in radians</param>
+    /// <param name="horizon">In pixels of the original, how far up the party looks</param>
+    /// <param name="mapHeight">Number of tiles from north to south</param>
+    /// <param name="tileSize">In cm</param>
+    public static View3DState Build(Vector2 position, float yaw, float horizon, int mapHeight, int tileSize)
+    {
+        var place = new Vector2(position.X - 1, mapHeight + 1 - position.Y) * tileSize;
+        var whole = new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y));
+        return new View3DState
+        {
+            X = (uint)whole.X,
+            FractionX = (ushort)((place.X - whole.X) * 65536),
+            Z = (uint)whole.Y,
+            FractionZ = (ushort)((place.Y - whole.Y) * 65536),
+            CameraAngle = (uint)((int)MathF.Round(yaw / MathF.Tau * AngleSteps) & AngleSteps - 1) << 16,
+            CameraHeight = DefaultCameraHeight,
+            HorizonY = (ushort)(short)MathF.Round(horizon)
+        };
+    }
+
+    /// <summary>The opposite of <see cref="Build(Vector2, float, float, int, int)"/></summary>
+    public (Vector2 Position, float Yaw, float Horizon) GetPlace(int mapHeight, int tileSize) => (
+        new Vector2(1 + (X + FractionX / 65536.0f) / tileSize, mapHeight + 1 - (Z + FractionZ / 65536.0f) / tileSize),
+        (CameraAngle >> 16) * MathF.Tau / AngleSteps,
+        (short)HorizonY);
 
     public static View3DState Serdes(SerdesName _, View3DState v, ISerdes s)
     {
