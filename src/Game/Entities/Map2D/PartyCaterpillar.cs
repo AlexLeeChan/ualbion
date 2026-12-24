@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Core;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Maps;
@@ -82,9 +84,11 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
         On<FastClockEvent>(_ => Update());
         On<PartyMoveEvent>(e =>
         {
-            if (Context is EventContext { EventSet: ScriptEventSet })
+            // The context alone doesn't say who gives the order: it stays that of the scene while the scene waits, and a key that is
+            // held down raises the same event in every picture
+            if (Context is EventContext { EventSet: ScriptEventSet, Node: { } step } && ReferenceEquals(step.Event, e))
                 _scriptedSteps.Enqueue((e.X, e.Y));
-            else
+            else if (IsFree)
                 _direction += new Vector2(e.X, e.Y);
         });
         On<PartyJumpEvent>(e =>
@@ -123,6 +127,11 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             Info($"Clipping {(_state.NoClip ? "off" : "on")}");
         });
     }
+
+    /// <summary>The player can't steer while the time stands still, e.g. behind a text, or while a scene leads the party</summary>
+    bool IsFree =>
+        TryResolve<IClock>() is not { IsRunning: false }
+        && TryResolve<IEventManager>()?.Contexts.Any(x => x.EventSet is ScriptEventSet) != true;
 
     int OffsetAge(int offset) => offset > _trailOffset ? _trailOffset - (offset - _trail.Length) : _trailOffset - offset;
 
