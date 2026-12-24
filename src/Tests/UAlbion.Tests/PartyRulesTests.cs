@@ -28,11 +28,10 @@ namespace UAlbion.Tests;
 [Collection(GameDataCollection.Name)]
 public class PartyRulesTests
 {
-    static HeadlessGame NewGame(params string[] members) => NewGame(Base.Map.TorontoBegin, 31, 76, members);
-    static HeadlessGame NewGame(Base.Map map, int x, int y, params string[] members)
+    static HeadlessGame NewGame(params string[] members)
     {
         var game = new HeadlessGame();
-        game.Do(new NewGameEvent(map, (ushort)x, (ushort)y));
+        game.Do(new NewGameEvent(Base.Map.TorontoBegin, 31, 76));
         foreach (var member in members)
             game.Do("add_party_member PartyMember." + member);
         return game;
@@ -137,7 +136,7 @@ public class PartyRulesTests
     [GameDataFact]
     public void InnkeepersDontAskForRationsTest()
     {
-        var game = NewGame(Base.Map.Jirinaar, 56, 16, "Sira"); // In the spaceship the shuttle would be called for the launch meanwhile
+        var game = NewGame("Sira");
         foreach (var (command, life, food) in new[] { ("sleep_at_inn 90", 13, 0), ("rest 8", 9, 2) }) // 1 + 10 + 2, 1 + 6 + 2
         {
             game.Do("change PartyMember.Tom Health SetAmount 1");

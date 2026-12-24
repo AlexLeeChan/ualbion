@@ -23,6 +23,8 @@ public interface IGameState
     // Phase 4.1 RE'd to confirm: tick rate is 48/day = "M-tick" = 30 game-minutes.
     int MTicksToday => (int)(48.0 * Time.TimeOfDay.TotalHours);
     int HoursSinceResting { get; }
+    /// <summary>The party sleeps or waits, so whole hours pass at once</summary>
+    bool IsWaiting { get; }
     DateTime Time { get; }
     IParty Party { get; }
     MapId MapId { get; }

@@ -11,7 +11,6 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Game;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
-using UAlbion.Game.State;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -31,24 +30,24 @@ public class NightTests
     static MapId MapOf(HeadlessGame game) => game.Exchange.Resolve<IMapManager>().Current.MapId;
     static void Raise(HeadlessGame game, IEvent e) => game.Exchange.Raise(e, null);
 
-    static HeadlessGame InTheHouseOfTheHunters(int hoursSinceInvitation)
+    static HeadlessGame InTheHouseOfTheHunters()
     {
         var game = new HeadlessGame(true);
         game.Do("new_game Map.HunterClan 64 62");
-        game.Do("change_language PartyMember.Tom Iskai SetToMaximum");
-        if (hoursSinceInvitation > 0)
-        {
-            game.Do("switch Set Switch.FestivalTimerActive");
-            game.Do($"ticker Ticker.FestivalTimer SetAmount {hoursSinceInvitation}");
-        }
-
         game.Run(0.5f);
         return game;
     }
 
-    static bool IsTalking(HeadlessGame game) => ConversationPlayer
-        .Descendants((IComponent)game.Exchange.Resolve<ISceneManager>().ActiveScene)
-        .Any(x => x.GetType().Name == "ConversationOptionsWindow");
+    /// <summary>None of the chains of the original disturbs the sleep, but those of others could: something happens in a certain hour</summary>
+    static void InHour(HeadlessGame game, int hour, Action deed)
+    {
+        int passed = 0;
+        game.Exchange.Attach(new Listener(e =>
+        {
+            if (e.Source.Trigger == TriggerType.EveryHour && ++passed == hour)
+                deed();
+        }));
+    }
 
     // Reads on until something is the case
     static void Until(HeadlessGame game, Func<bool> isDone, Action look = null)
@@ -79,49 +78,73 @@ public class NightTests
         }
     }
 
-    /// <summary>The murder must not be hidden behind the camp fire. Only the words before the way to the town hall stand in front of it</summary>
-    [GameDataFact]
-    public void TheMurderIsSeenByThoseWhoSleptAsWell()
+    sealed class SlowHour : Component
     {
-        var game = InTheHouseOfTheHunters(37);
-        var before = game.State.Time;
-        game.Exchange.RaiseA(new RestEvent(8), null);
-        game.Run(0.1f);
-        Assert.True(IsCampFireShown(game));
-        Until(game, () => IsTalking(game), () => Assert.False(IsCampFireShown(game) && MapOf(game) != Base.Map.HunterClan));
-        Assert.Equal((MapId)Base.Map.JirinaarTownHall, MapOf(game));
+        public List<string> Log { get; } = [];
+        public SlowHour() => OnAsync<HourElapsedEvent>(async _ =>
+        {
+            Log.Add("begins");
+            await RaiseA(new WallClockTimerEvent(0.2f));
+            Log.Add("ends");
+        });
+    }
 
-        // Frill hears a farewell, and the night is over although only three of eight hours have passed
-        var player = new ConversationPlayer(BlockId.MainText, null);
-        game.Exchange.Attach(player);
-        player.Play(game, () => !IsTalking(game));
-        Until(game, () => game.Exchange.Resolve<IEventManager>().Contexts.Count == 0);
-        Assert.InRange((game.State.Time - before).TotalHours, 4.3, 4.9); // The scene takes 83 minutes
+    /// <summary>What an hour brings is over before the next one begins, or its texts would all come at once</summary>
+    [GameDataFact]
+    public void TheHoursComeOneAfterTheOther()
+    {
+        var game = InTheHouseOfTheHunters();
+        var hours = new SlowHour();
+        game.Exchange.Attach(hours);
+        game.Exchange.RaiseA(new ModifyHoursEvent(NumericOperation.AddAmount, 3), null);
+        Assert.True(game.State.IsWaiting);
+        game.Run(1);
+        Assert.False(game.State.IsWaiting);
+        Assert.Equal(["begins", "ends", "begins", "ends", "begins", "ends"], hours.Log);
+    }
+
+    /// <summary>Whoever is led to another map sees it, not the camp fire, and the rest of the night is dropped</summary>
+    [GameDataFact]
+    public void TheNightEndsWithAChangeOfTheMap()
+    {
+        var game = InTheHouseOfTheHunters();
+        var before = game.State.Time;
+        InHour(game, 3, () =>
+        {
+            Assert.True(IsCampFireShown(game));
+            Raise(game, new LoadMapEvent(Base.Map.JirinaarTownHall));
+            Assert.False(IsCampFireShown(game));
+        });
+
+        game.Do(new RestEvent(8));
+        Assert.Equal((MapId)Base.Map.JirinaarTownHall, MapOf(game));
+        Assert.InRange((game.State.Time - before).TotalHours, 3, 3.5);
         Assert.False(IsCampFireShown(game));
+        Assert.False(game.State.IsWaiting);
     }
 
     /// <summary>Another scene of the map may begin in the night as well</summary>
     [GameDataFact]
     public void AnySceneTakesTheScreenFromTheCampFire()
     {
-        var game = InTheHouseOfTheHunters(0);
+        var game = InTheHouseOfTheHunters();
         game.Exchange.RaiseA(new SleepAtInnEvent(50), null);
         Assert.True(IsCampFireShown(game));
         Raise(game, new DoScriptEvent(Base.Script.GiriaSeesTomIsUp_111));
         Assert.False(IsCampFireShown(game));
     }
 
-    /// <summary>A game that is loaded in the middle of the night, or that ends there, leaves nothing of the night behind</summary>
+    /// <summary>A game that is loaded at the first message of the night, or that ends there, leaves nothing of the night behind</summary>
     [GameDataTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void NothingIsLeftOfTheNight(bool isOver)
     {
-        var game = InTheHouseOfTheHunters(37);
+        var game = InTheHouseOfTheHunters();
         WithSave(game, () =>
         {
-            game.Exchange.RaiseA(new RestEvent(8), null);
-            game.Run(0.5f); // Tom says that it's time
+            game.Exchange.RaiseA(new SleepAtInnEvent(50), null); // "The party rests..."
+            game.Run(0.5f);
             Assert.True(IsCampFireShown(game));
             Raise(game, isOver ? new GameOverEvent() : new LoadGameEvent(Slot));
             game.Run(0.5f);
@@ -129,17 +152,19 @@ public class NightTests
         });
     }
 
-    /// <summary>Somebody loads while hours pass. In the loaded game people get tired like everybody else</summary>
+    /// <summary>Another game begins while hours pass. There people get tired like everybody else</summary>
     [GameDataFact]
     public void PeopleGetTiredAfterAnInterruptedWait()
     {
-        var game = InTheHouseOfTheHunters(37);
+        var game = InTheHouseOfTheHunters();
         WithSave(game, () =>
         {
+            var saved = game.State.Time;
+            InHour(game, 2, () => Raise(game, new LoadGameEvent(Slot)));
             game.Exchange.RaiseA(new ModifyHoursEvent(NumericOperation.AddAmount, 8), null);
-            game.Run(0.5f); // Tom says that it's time
-            Raise(game, new LoadGameEvent(Slot));
             game.Run(0.5f);
+            Assert.False(game.State.IsWaiting);
+            Assert.InRange((game.State.Time - saved).TotalHours, 0, 0.1); // The other hours don't pass there
             int before = game.State.HoursSinceResting;
             for (int i = 0; i < 5; i++)
                 game.State.Receive(HourElapsedEvent.Instance, null);

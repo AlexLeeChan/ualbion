@@ -61,7 +61,10 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         // SCRIPT-02: "active" = NOT disabled (was un-negated), and key on the NPC index q.NpcNum
         // (was q.Immediate, the comparison byte, so it always tested NPC 0). Mirrors line ~109.
         OnQuery<      QueryNpcActiveEvent, bool>(q => !Resolve<IGameState>().IsNpcDisabled(MapId.None, (byte)q.NpcNum));
-        OnQuery<QueryScriptDebugModeEvent, bool>(_ => false);
+        // Not what it was named after: it asks whether the party is waiting or sleeping (Waiting_flag). With it the feast in Jirinaar, the call
+        // for the launch, the sun of the deserts and Khunag's offer leave the party in peace until it's awake. Seen in the original: the timer of
+        // the feast goes on in the night, but the call comes with the first hour after it
+        OnQuery<QueryScriptDebugModeEvent, bool>(_ => Resolve<IGameState>().IsWaiting);
         OnQuery<  QueryIsCurrentMap2DEvent, bool>(_ =>
         {
             var t = TryResolve<IMapManager>()?.Current?.MapData?.MapType;

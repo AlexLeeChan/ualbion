@@ -14,7 +14,10 @@ using Xunit;
 
 namespace UAlbion.Tests;
 
-/// <summary>The feast in the town hall of Jirinaar begins 40 hours after the invitation, wherever the party is and whatever it does. Works with the real maps.</summary>
+/// <summary>
+/// The feast in the town hall of Jirinaar begins 40 hours after the invitation, but nobody is woken up for it. Seen in the original with a night from
+/// the 33rd to the 44th hour: the call comes at the first full hour in which the party is awake. Works with the real maps.
+/// </summary>
 [Collection(GameDataCollection.Name)]
 public class FestivalTests
 {
@@ -58,7 +61,7 @@ public class FestivalTests
     public void TheMurderCanBeRead()
     {
         var game = Invited(39);
-        game.Exchange.RaiseA(new ModifyHoursEvent(NumericOperation.AddAmount, 1), null);
+        game.Exchange.Raise(HourElapsedEvent.Instance, null);
         var texts = Read(game, () => IsTalking(game)); // Frill
         Assert.Equal((MapId)Base.Map.JirinaarTownHall, game.Exchange.Resolve<IMapManager>().Current.MapId);
         Assert.True(texts.Count > 20, $"{texts.Count} texts");
@@ -67,18 +70,25 @@ public class FestivalTests
         Assert.Empty(game.Observer.Errors);
     }
 
-    /// <summary>Whoever waits is called when it's time, and doesn't wait any longer. The hours come one after the other</summary>
-    [GameDataFact]
-    public void TheFeastEndsTheWaiting()
+    /// <summary>The hours of the night count, but the call comes in the morning, and only once</summary>
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NobodyIsCalledWhileHeSleepsOrWaits(bool sleeps)
     {
-        var game = Invited(36);
+        var game = Invited(33);
         var before = game.State.Time;
-        game.Exchange.RaiseA(new ModifyHoursEvent(NumericOperation.AddAmount, 12), null);
-        game.Run(0.5f);
+        game.Do(sleeps ? new RestEvent(11) : new ModifyHoursEvent(NumericOperation.AddAmount, 11));
+        Assert.Equal((MapId)Base.Map.Jirinaar, game.Exchange.Resolve<IMapManager>().Current.MapId);
+        Assert.InRange((game.State.Time - before).TotalHours, 11, 11.5);
+        Assert.Equal(44, Hours(game));
+
+        before = game.State.Time;
+        game.Exchange.Raise(HourElapsedEvent.Instance, null);
         Assert.Single(game.Exchange.Resolve<IEventManager>().Contexts, x => x.EventSet?.Id == (AssetId)(EventSetId)Base.EventSet.FestivalTime);
         Read(game, () => IsTalking(game));
-        Assert.Equal(40, Hours(game));
+        Assert.Equal(45, Hours(game));
         Assert.Equal(1, game.Observer.Seen.OfType<TeleportEvent>().Count());
-        Assert.InRange((game.State.Time - before).TotalHours, 5.3, 5.5); // The scene takes 83 minutes in the original
+        Assert.InRange((game.State.Time - before).TotalMinutes, 78, 90); // Time goes on in scenes: 83 minutes in the original
     }
 }

@@ -14,12 +14,12 @@ public class RestingScreen : GameComponent
 
     public RestingScreen()
     {
-        // Whoever has put up the picture may never come back to take it away: the end of a game breaks off everything that is still waiting
-        On<SessionEndingEvent>(_ => Remove());
+        // Whoever has put up the picture may never come back to take it away: the end of a game breaks off everything that is still waiting.
+        // Loading comes with another map
         On<GameOverEvent>(_ => Remove());
 
-        // An hour of the night can bring a scene or lead away, e.g. to the feast in Jirinaar. That is seen on the map (Do_script, Do_map_exit).
-        // Only texts stand in front of the camp fire
+        // If an hour of the night brings a scene or leads away, then that is seen on the map (Do_script, Do_map_exit). Only texts stand in
+        // front of the camp fire. The chains of the original don't do it, as they ask whether the party is waiting
         On<DoScriptEvent>(_ => Remove());
         On<UnloadMapEvent>(_ => Remove());
     }

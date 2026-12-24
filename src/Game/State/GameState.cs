@@ -47,6 +47,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     public DateTime Time => SavedGame.Epoch + (_game?.ElapsedTime ?? TimeSpan.Zero);
     public int HoursSinceResting => _game?.HoursSinceResting ?? 0;
+    public bool IsWaiting => _isSkippingTime;
     public IParty Party => _party;
     // Null-safe pre-load: UI events (portrait menus etc.) can fire before any game is loaded.
     public ICharacterSheet GetSheet(SheetId id) => _game != null && _game.Sheets.TryGetValue(id, out var sheet) ? sheet : null;
