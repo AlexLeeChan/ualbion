@@ -36,7 +36,7 @@
 
   "Game.Visual.Camera2D.LerpRate": 3.0,
   "Game.Visual.Camera2D.TileOffsetX": 1.0,
-  "Game.Visual.Camera2D.TileOffsetY": -0.5,
+  "Game.Visual.Camera2D.TileOffsetY": 0.4375,
   "Core.Visual.Skybox.VisibleProportion": 0.8,
   "Core.Visual.SpriteManager.CacheCheckIntervalSeconds": 12.0,
   "Core.Visual.TextureSource.CacheCheckIntervalSeconds": 5.0,
