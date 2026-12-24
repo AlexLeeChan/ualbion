@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
@@ -62,12 +63,12 @@ public class SheetApplier : Component
         switch (generic.ChangeProperty)
         {
             case ChangeProperty.Health:
-                sheet.Combat.LifePoints.Apply(generic.Operation, amount);
+                sheet.Combat.LifePoints.Apply(generic.Operation, amount, GetBonus(sheet, x => x.LpMaxBonus));
                 LifeChecks(sheet);
                 break;
 
             case ChangeProperty.Mana:
-                sheet.Magic.SpellPoints.Apply(generic.Operation, amount);
+                sheet.Magic.SpellPoints.Apply(generic.Operation, amount, GetBonus(sheet, x => x.SpMaxBonus));
                 break;
 
             case ChangeProperty.MaxHealth:
@@ -326,7 +327,25 @@ public class SheetApplier : Component
         var amount = RollAmount(skillEvent.IsRandom, skillEvent.Amount);
 
         skill.Apply(skillEvent.Operation, amount);
+
+        // Somebody who is exhausted gets his old values back when he sleeps. In the original he forgets what he learned.
+        if (skill.Backup > 0 && skillEvent.Operation == NumericOperation.AddAmount && !ReadVar(V.User.Gameplay.OriginalFaults))
+            skill.Backup = (ushort)Math.Min(skill.Max, skill.Backup + amount);
+
         Raise(new SkillChangedEvent(sheet.Id, skillEvent.Skill));
+    }
+
+    // What the things on somebody's body add to his maximum
+    int GetBonus(CharacterSheet sheet, Func<ItemData, int> getBonus)
+    {
+        var assets = TryResolve<IAssetManager>();
+        if (assets == null || sheet.Inventory == null)
+            return 0;
+
+        return sheet.Inventory
+            .EnumerateBodyParts()
+            .Where(x => x.Item.Type == AssetType.Item)
+            .Sum(x => assets.LoadItem(x.Item) is { } item ? getBonus(item) : 0);
     }
 
     void LifeChecks(CharacterSheet sheet)
@@ -335,8 +354,9 @@ public class SheetApplier : Component
         // Clamp Current down when Max has been reduced (level-down, curse, etc).
         // The previous condition was inverted (Max > Current → set Current = Max)
         // which silently undid every Health-loss event by restoring full HP.
-        if (lp.Current > lp.Max)
-            lp.Current = lp.Max;
+        int max = lp.Max + GetBonus(sheet, x => x.LpMaxBonus);
+        if (lp.Current > max)
+            lp.Current = (ushort)max;
 
         if (lp.Current > 0)
         {

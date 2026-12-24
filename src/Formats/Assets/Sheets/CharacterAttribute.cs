@@ -28,9 +28,12 @@ public class CharacterAttribute : ICharacterAttribute
         return attr;
     }
 
-    public void Apply(NumericOperation operation, ushort amount)
+    /// <param name="operation">What to do</param>
+    /// <param name="amount">How much</param>
+    /// <param name="bonus">Equipment can lift the maximum</param>
+    public void Apply(NumericOperation operation, ushort amount, int bonus = 0)
     {
-        Current = operation.Apply16(Current, amount, 0, Max);
+        Current = operation.Apply16(Current, amount, 0, (ushort)Math.Min(ushort.MaxValue, Max + bonus));
     }
 
     public void ApplyToMax(NumericOperation operation, ushort amount)

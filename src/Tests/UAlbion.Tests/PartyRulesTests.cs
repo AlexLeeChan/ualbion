@@ -102,6 +102,35 @@ public class PartyRulesTests
         Assert.Contains(game.Observer.Seen, x => x is ShowMessageEvent e && e.TextId == Base.SystemText.Misc_XWasLuckyAndEscapedTheTrap);
     }
 
+    // ------------------------------------------------------------------ points and skills
+
+    [GameDataFact]
+    public void EquipmentLiftsTheMaximumTest()
+    {
+        var game = NewGame();
+        var sheet = (CharacterSheet)Sheet(game, "Tom");
+        sheet.Inventory.RightHand.Item = Base.Item.DanusLight; // + 10
+        game.Do("change PartyMember.Tom Health AddAmount 100");
+        Assert.Equal(22, sheet.Combat.LifePoints.Current); // Of 12
+        game.Do("change PartyMember.Tom Health SubtractAmount 1");
+        Assert.Equal(21, sheet.Combat.LifePoints.Current);
+    }
+
+    [GameDataFact]
+    public void NothingLearnedIsForgottenTest()
+    {
+        foreach (bool original in new[] { false, true })
+        {
+            var game = NewGame();
+            game.Do($"set User.Gameplay.OriginalFaults {original}");
+            game.Do("change_status PartyMember.Tom Exhausted SetToMaximum"); // 35 -> 17
+            game.Do("change_skill PartyMember.Tom Melee AddAmount 5");
+            Assert.Equal(22, Sheet(game, "Tom").Skills.CloseCombat.Current);
+            game.Do("change_status PartyMember.Tom Exhausted SetToMinimum");
+            Assert.Equal(original ? 35 : 40, Sheet(game, "Tom").Skills.CloseCombat.Current);
+        }
+    }
+
     // ------------------------------------------------------------------ leader and defeat
 
     [GameDataFact]
