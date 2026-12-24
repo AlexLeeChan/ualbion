@@ -116,6 +116,7 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         }
     }
 
+    public bool HasBackSides { get; set; }
     public ISet<int> AnimatedTiles { get; } = new HashSet<int>();
     public DungeonTilemapPipeline RendererId { get; set; } = DungeonTilemapPipeline.Normal;
     public DeviceBuffer TileBuffer => _tiles.DeviceBuffer;

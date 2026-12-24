@@ -72,6 +72,8 @@ void main()
 		color = vec4(mix(color.rgb, uShadeColor.rgb, ShadeAmount(uShade, iPlaneDepth, iShadeOffset)), color.a);
 	if (isLuminous)
 		color.a = 1.0f;
+	if (isTint && uShade.x > 0.0f && (iFlags & unshadedFlag) == 0 && ShadeAmount(uShade, iPlaneDepth, iShadeOffset) >= 1.0f)
+		color.a = 0.0f; // Where it is completely dark one doesn't see any glass either
 
 	// #33 (opt-in, default off): synthetic bump/relief. Treat the texture's luminance as a height
 	// field; its screen-space gradient (dFdx/dFdy) gives a fake surface normal which we light from a

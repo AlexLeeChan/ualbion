@@ -11,7 +11,7 @@ public class Overlay // 0xC bytes = 12
     public SpriteId SpriteId { get; set; } // 0, ushort
     [DefaultValue(1)]
     public byte AnimationFrames { get; set; } // 2
-    public byte WriteZero { get; set; } // 3. In spite of the name, 0 = pixels with entry 0 replace the wall as well, 1 = they don't
+    public byte WriteZero { get; set; } // 3. In spite of the name, 0 = pixels with entry 0 replace the wall as well (in walls with holes they make one), 1 = they don't
     [System.Text.Json.Serialization.JsonIgnore] public bool IsMasked => WriteZero != 0;
     public ushort YOffset { get; set; } // 4
     public ushort XOffset { get; set; } // 6

@@ -17,6 +17,7 @@ public class EtmWindow : Component, IRenderable
     int _version;
     Vector3 _lastSortCamera = new(float.NaN, float.NaN, float.NaN);
     float[] _sortDist;
+    int _tileCount;
     ushort[] _active;
 
     public string Name { get; }
@@ -24,16 +25,18 @@ public class EtmWindow : Component, IRenderable
     public MultiBuffer<DungeonTile> ActiveInstances { get; }
     public ExtrudedTilemap Tilemap { get; }
     public int ActiveCount { get; private set; }
+    int PassCount => _transparent ? 2 : 1;
+    internal bool IsTransparent => _transparent;
 
     public EtmWindow(string name, ExtrudedTilemap tilemap, int maxCount, bool transparent)
     {
+        _transparent = transparent;
         Name = name;
         RenderOrder = transparent ? DrawLayer.TranslucentTerrain : DrawLayer.OpaqueTerrain;
         Tilemap = tilemap ?? throw new ArgumentNullException(nameof(tilemap));
-        ActiveInstances = new MultiBuffer<DungeonTile>(maxCount, BufferUsage.VertexBuffer, $"B:EtmActive_{name}");
+        ActiveInstances = new MultiBuffer<DungeonTile>(PassCount * maxCount, BufferUsage.VertexBuffer, $"B:EtmActive_{name}");
         _active = new ushort[maxCount];
-        _transparent = transparent;
-        ActiveCount = maxCount;
+        _tileCount = maxCount;
         AttachChild(ActiveInstances);
         On<PrepareFrameEvent>(_ =>
         {
@@ -41,9 +44,9 @@ public class EtmWindow : Component, IRenderable
             {
                 _version = Tilemap.Version;
 
-                if (Tilemap.TileCount != ActiveInstances.Count)
+                if (Tilemap.TileCount * PassCount != ActiveInstances.Count)
                 {
-                    ActiveInstances.Resize(Tilemap.TileCount);
+                    ActiveInstances.Resize(Tilemap.TileCount * PassCount);
                     _active = new ushort[Tilemap.TileCount];
                 }
 
@@ -55,7 +58,7 @@ public class EtmWindow : Component, IRenderable
                         _active[j++] = (ushort)i;
                 }
 
-                ActiveCount = j;
+                _tileCount = j;
                 CopyTiles();
                 _lastSortCamera = new Vector3(float.NaN, float.NaN, float.NaN); // force a re-sort of the new set
             }
@@ -67,7 +70,7 @@ public class EtmWindow : Component, IRenderable
             // cost more than the early-z it could buy. Frustum/occlusion culling is intentionally not
             // done - in a small bounded dungeon grid it's pure overhead (the original author's TODO
             // asked "worth bothering?"; for this geometry size the answer is no).
-            if (_transparent && ActiveCount > 1)
+            if (_transparent && _tileCount > 1)
                 SortFarToNear();
         });
     }
@@ -76,12 +79,32 @@ public class EtmWindow : Component, IRenderable
     {
         var tiles = Tilemap.Tiles;
         var instances = ActiveInstances.Borrow();
-        for (int i = 0; i < ActiveCount; i++)
+        int count = 0;
+        for (int i = 0; i < _tileCount; i++)
         {
             int index = _active[i];
-            instances[i] = tiles[index];
-            instances[i].Flags |= (DungeonTileFlags)((uint)index << 16);
+            var tile = tiles[index];
+            tile.Flags |= (DungeonTileFlags)((uint)index << 16);
+            var backSides = _transparent && Tilemap.HasBackSides && tile.Wall != 0 ? FindOpenSides(index, tiles) : 0;
+            if (backSides != 0) // Behind what one sees through it
+                instances[count++] = tile with { Flags = tile.Flags | backSides };
+
+            instances[count++] = tile;
         }
+
+        ActiveCount = count;
+    }
+
+    DungeonTileFlags FindOpenSides(int index, ReadOnlySpan<DungeonTile> tiles)
+    {
+        int width = (int)Tilemap.Properties.Width;
+        int x = index % width;
+        DungeonTileFlags result = 0;
+        if (index >= width && tiles[index - width].Wall == 0) result |= DungeonTileFlags.BackNorth;
+        if (index + width < tiles.Length && tiles[index + width].Wall == 0) result |= DungeonTileFlags.BackSouth;
+        if (x > 0 && tiles[index - 1].Wall == 0) result |= DungeonTileFlags.BackWest;
+        if (x < width - 1 && tiles[index + 1].Wall == 0) result |= DungeonTileFlags.BackEast;
+        return result;
     }
 
     void SortFarToNear()
@@ -103,7 +126,7 @@ public class EtmWindow : Component, IRenderable
         var hs = new Vector3(props.HorizontalSpacing.X, props.HorizontalSpacing.Y, props.HorizontalSpacing.Z);
         var vs = new Vector3(props.VerticalSpacing.X, props.VerticalSpacing.Y, props.VerticalSpacing.Z);
 
-        int n = ActiveCount;
+        int n = _tileCount;
         if (_sortDist == null || _sortDist.Length < n) 
             _sortDist = new float[n];
 

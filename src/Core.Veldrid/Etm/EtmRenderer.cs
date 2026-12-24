@@ -57,7 +57,7 @@ public sealed class EtmRenderer : Component, IRenderer, IDisposable
         var tilemap = window.Tilemap;
         cl.PushDebugGroup(tilemap.Name);
 
-        cl.SetPipeline(tilemap.RendererId == DungeonTilemapPipeline.NoCulling 
+        cl.SetPipeline(tilemap.RendererId == DungeonTilemapPipeline.NoCulling || tilemap.HasBackSides && window.IsTransparent // The shader picks the sides
             ? _nonCullingPipeline.Pipeline 
             : _normalPipeline.Pipeline);
 

@@ -154,10 +154,11 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 if (_layerLookup.TryGetValue(new LayerKey(lsi.Id, i), out var destinationLayer))
                 {
                     Span<uint> toBuffer = _texture.GetMutableLayerBuffer(destinationLayer).Buffer;
-                    toBuffer.Fill(lsi.IsAlphaTested ? 0 : 0xff000000);
+                    uint empty = lsi.IsAlphaTested ? 0 : 0xff000000;
                     if (lsi.Tint is { } tint) // Coloured glass
-                        toBuffer.Fill(Palette.Texture.GetRegionBuffer(i % Palette.Texture.Height).Buffer[tint] & 0xffffff | 0x80000000);
-                    RebuildLayer(lsi, i, toBuffer, Palette.Texture);
+                        empty = Palette.Texture.GetRegionBuffer(i % Palette.Texture.Height).Buffer[tint] & 0xffffff | 0x80000000;
+                    toBuffer.Fill(empty);
+                    RebuildLayer(lsi, i, toBuffer, Palette.Texture, empty);
                 }
             }
         }
@@ -246,7 +247,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         return texture is IReadOnlyTexture<byte> eightBit ? BlitUtil.DistinctColors(eightBit.PixelData) : null;
     }
 
-    void RebuildLayer(LogicalSubImage lsi, int frameNumber, Span<uint> toBuffer, IReadOnlyTexture<uint> palette)
+    void RebuildLayer(LogicalSubImage lsi, int frameNumber, Span<uint> toBuffer, IReadOnlyTexture<uint> palette, uint empty)
     {
         ArgumentNullException.ThrowIfNull(lsi);
         ArgumentNullException.ThrowIfNull(palette);
@@ -272,6 +273,12 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 paletteRow = marked;
             }
 
+            // In a wall with holes entry 0 is a hole, whichever picture it comes from. A picture without transparent parts replaces
+            // everything below it, so it makes holes where the wall had none.
+            byte? transparentColor = component.TransparentColor;
+            bool isReplacing = transparentColor == null && (lsi.IsAlphaTested || lsi.Tint != null);
+            if (isReplacing)
+                transparentColor = 0;
 
             switch (component.Texture)
             {
@@ -279,7 +286,11 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 {
                     var from = BlitUtil.Enlarge(eightBitTexture.GetRegionBuffer(frame), factor);
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
-                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, component.TransparentColor);
+                    {
+                        if (isReplacing) Clear(to, empty);
+                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, transparentColor);
+                    }
+
                     break;
                 }
 
@@ -287,7 +298,11 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 {
                     var from = BlitUtil.Enlarge(shadedTexture.GetRegionBuffer(frame), factor);
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
-                        BlitUtil.BlitTiled32(ApplyPalette(from, paletteRow, component.TransparentColor), to);
+                    {
+                        if (isReplacing) Clear(to, empty);
+                        BlitUtil.BlitTiled32(ApplyPalette(from, paletteRow, transparentColor), to);
+                    }
+
                     break;
                 }
 
@@ -295,11 +310,21 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 {
                     var from = BlitUtil.Enlarge(trueColorTexture.GetRegionBuffer(frame), factor);
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
+                    {
+                        if (isReplacing) Clear(to, empty);
                         BlitUtil.BlitTiled32(from, to);
+                    }
+
                     break;
                 }
             }
         }
+    }
+
+    static void Clear(ImageBuffer<uint> area, uint colour)
+    {
+        for (int y = 0; y < area.Height; y++)
+            area.Buffer.Slice(y * area.Stride, area.Width).Fill(colour);
     }
 
     static ReadOnlyImageBuffer<uint> ApplyPalette(ReadOnlyImageBuffer<uint> from, ReadOnlySpan<uint> palette, byte? transparentColor)

@@ -125,10 +125,39 @@ public class PaletteShadedTextureTests
         var palette = new TestPalette(0, [Day]);
         var wall = new CompositedTexture(null, "wall", palette);
         wall.AddTexture(1, Indexed(4, 1, 1, 0, 0, 1), 0, 0, 0, true, tint: 2);
-        wall.AddTexture(1, Indexed(1, 1, 0), 2, 0, null, true, tint: 2); // A picture on the wall that covers the glass
-
         var region = wall.GetRegionBuffer(wall.GetSubImageAtTime(1, 0, false));
-        Assert.Equal([Day[1], Day[2] & 0xffffff | 0x80000000, 0xff000000, Day[1]], region.Buffer.ToArray());
+        uint glass = Day[2] & 0xffffff | 0x80000000;
+        Assert.Equal([Day[1], glass, glass, Day[1]], region.Buffer.ToArray());
+    }
+
+    /// <summary>The windows of Jirinaar and the portcullises of Kenget are painted over a solid wall. They were black.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AFrameWithoutMaskMakesHolesInTheWall(bool isGlass, bool isHd)
+    {
+        var palette = new TestPalette(0, [Day]);
+        var wall = new CompositedTexture(null, "wall", palette);
+        byte? tint = isGlass ? 2 : null;
+        var (stone, frame) = (Indexed(6, 1, 1, 1, 1, 1, 1, 1), Indexed(4, 1, 3, 0, 0, 3));
+        ITexture picture(SimpleTexture<byte> original) => isHd ? PaletteShadedTexture.Build(Enlarged(original, Day), original, Day) : original;
+        wall.AddTexture(1, picture(stone), 0, 0, 0, true, tint: tint);
+        wall.AddTexture(1, picture(frame), 1, 0, null, true, tint: tint);
+
+        int scale = isHd ? Scale : 1;
+        var region = wall.GetRegionBuffer(wall.GetSubImageAtTime(1, 0, false));
+        uint hole = isGlass ? Day[2] & 0xffffff | 0x80000000 : 0;
+        uint[] expected = [Day[1], Day[3], hole, hole, Day[3], Day[1]];
+        for (int x = 0; x < expected.Length; x++)
+            Assert.Equal(expected[x], region.Buffer[x * scale]);
+
+        // With a mask the wall stays where the frame has nothing
+        var masked = new CompositedTexture(null, "masked", palette);
+        masked.AddTexture(1, picture(stone), 0, 0, 0, true, tint: tint);
+        masked.AddTexture(1, picture(frame), 1, 0, 0, true, tint: tint);
+        Assert.Equal(Day[1], masked.GetRegionBuffer(masked.GetSubImageAtTime(1, 0, false)).Buffer[2 * scale]);
     }
 
     [Fact]

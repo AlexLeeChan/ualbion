@@ -176,6 +176,7 @@ public class MapRenderable3D : GameComponent
         }
 
         _tilemap.FirstLuminousIndex = FirstLuminousIndex;
+        _tilemap.HasBackSides = true;
         _tilemap.AmbientLightLevel = 0; // The light depends on the distance, see UpdateLight
         _fullUpdate = true;
     }

@@ -77,6 +77,32 @@ public class DungeonViewTests
         Assert.All(alpha.ActiveInstances.Data[..alpha.ActiveCount].ToArray(), x => Assert.NotEqual((DungeonTileFlags)0, x.Flags & DungeonTileFlags.Transparent));
     }
 
+    /// <summary>Through the windows of Jirinaar and the portcullises of Kenget one sees the opposite side of the block, where nothing stands behind it</summary>
+    [Fact]
+    public void WallsWithHolesAreDrawnFromInsideAsWell()
+    {
+        var palette = new SimpleTexture<uint>(null, 256, 1);
+        palette.AddRegion(0, 0, 256, 1);
+        var pixel = new SimpleTexture<byte>(null, "wall", 1, 1, [1], [new Region(0, 0, 1, 1, 1, 1, 0)]);
+        using var tilemap = (ExtrudedTilemap)new EtmManager().CreateTilemap(new TilemapRequest
+        {
+            Id = new TestId(), TileCount = 9, Width = 3, DayPalette = new Palette(palette), Scale = Vector3.One,
+            HorizontalSpacing = Vector3.UnitX, VerticalSpacing = Vector3.UnitZ
+        });
+
+        tilemap.DefineWall(1, pixel, 0, 0, 0, true);
+        tilemap.HasBackSides = true;
+        for (int i = 0; i < 9; i++) // A window in the middle, solid walls to the north and south
+            tilemap.SetTile(i, 0, 0, (byte)(i is 1 or 4 or 7 ? 1 : 0), 0, i == 4 ? EtmTileFlags.Translucent : 0);
+
+        var exchange = new EventExchange(new LogExchange());
+        var window = new EtmWindow("alpha", tilemap, 9, true);
+        exchange.Attach(new CameraProvider(new PerspectiveCamera())).Attach(window);
+        exchange.Raise(new PrepareFrameEvent(), this);
+        var drawn = window.ActiveInstances.Data[..window.ActiveCount].ToArray().Select(x => x.Flags & DungeonTileFlags.BackMask);
+        Assert.Equal([DungeonTileFlags.BackWest | DungeonTileFlags.BackEast, 0], drawn); // The inside first
+    }
+
     sealed class TestId : Api.IAssetId
     {
         public int ToInt32() => 1;
