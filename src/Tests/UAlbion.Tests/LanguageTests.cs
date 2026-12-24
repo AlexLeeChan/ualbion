@@ -197,6 +197,36 @@ public sealed class LanguageTests : IDisposable
         }
     }
 
+    [GameDataFact]
+    public void ExtrasTest()
+    {
+        BuildMod();
+        Write("system.json", new Dictionary<int, string> { [741] = "Hudba" });
+        Write("ualbion.json", new Dictionary<int, string> { [6] = "Úpravy", [8] = "Hladké", [18] = "ano", [19] = "ne" });
+        var game = new HeadlessGame();
+        var menu = new ExtrasMenu();
+        game.Exchange.Attach(menu);
+        menu.GetSize();
+        Assert.Contains("Extras / Customisation", Texts(menu));
+        Assert.Contains(Texts(menu), x => x is "Smooth textures: On" or "Smooth textures: Off");
+        game.Exchange.Raise(new SetLanguageEvent(Czech), null);
+        menu.GetSize();
+        Assert.Contains("Úpravy", Texts(menu));
+        Assert.Contains(Texts(menu), x => x is "Hladké: ano" or "Hladké: ne");
+    }
+
+    [GameDataFact]
+    public void AgeTest()
+    {
+        var game = new HeadlessGame();
+        game.Do(new NewGameEvent(Base.Map.TorontoBegin, 20, 20));
+        var page = new Game.Gui.Inventory.InventorySummaryPage(Base.PartyMember.Tom);
+        game.Exchange.Attach(page);
+        foreach (var text in ConversationPlayer.Descendants(page).OfType<UiText>().ToList())
+            text.GetSize();
+        Assert.Contains($" {game.State.GetSheet(Base.PartySheet.Tom).Age.Current} years old", string.Join(' ', Texts(page)), StringComparison.Ordinal); // And not "[28/80]"
+    }
+
     // Shows its entries, which are only drawn as pictures otherwise
     class OpenOptions : ModernOptionsMenu
     {
