@@ -2,7 +2,7 @@ namespace UAlbion.Game.Audio;
 
 /// <summary>
 /// One ambient-sound sub-entry (RE 6, table @0x13db10, fcn.0004356a / fcn.00062f60).
-/// SampleId 0 = empty slot. Radius 0 → the engine default 11000. Volume 0 → 100.
+/// SampleId 0 = empty slot. Radius is really the sampling rate, 0 → the engine default 11000. Volume 0 → 100.
 /// Loop != 0 means the voice is tracked and looped; loop 0 plays once (fire-and-forget).
 /// </summary>
 public readonly record struct SfxEntry(int SampleId, int Unk1, int Volume, int Loop, int Radius)

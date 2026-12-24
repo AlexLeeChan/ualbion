@@ -15,6 +15,7 @@ using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game.Audio;
 using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Veldrid.Audio;
@@ -62,7 +63,7 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
 
         _standalone = standalone;
         _device = new AudioDevice();
-        _device.DistanceModel = DistanceModel.InverseDistance;
+        _device.DistanceModel = DistanceModel.LinearDistanceClamped;
     }
 
     void SetMusicGain(float gain)
@@ -182,12 +183,12 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
 
         var context = (EventContext)Context;
         var map = Resolve<IMapManager>()?.Current;
-        var tileSize = map?.TileSize ?? Vector3.One;
+        var position = SoundPlacement.Locate(map, context.Source.X, context.Source.Y);
 
         if (e.SoundId.IsNone)
         {
             if (e.Mode == SoundMode.LocalLoop) // Makes the place silent
-                StopSoundsAt(tileSize * new Vector3(context.Source.X, context.Source.Y, 0.0f));
+                StopSoundsAt(position);
             return;
         }
 
@@ -199,10 +200,11 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         float baseVolume = e.Volume == 0 ? 1.0f : e.Volume / 255.0f;
         source.Volume = baseVolume * _fxGain;
         source.Looping = e.Mode == SoundMode.LocalLoop && e.RestartProbability != 0;
-        source.Position = tileSize * new Vector3(context.Source.X, context.Source.Y, 0.0f);
         source.SourceRelative = context.Source.AssetId.Type != AssetType.Map; // If we couldn't localise the sound then play it at (0,0) relative to the player.
-        source.ReferenceDistance = 1.0f * tileSize.X;
-        source.RolloffFactor = 4.0f;
+        source.Position = source.SourceRelative ? Vector3.Zero : position;
+        source.ReferenceDistance = 0;
+        source.MaxDistance = SoundPlacement.RangeOf(map);
+        source.RolloffFactor = 1;
 
         if (e.FrequencyOverride != 0)
             source.Pitch = (float)e.FrequencyOverride / buffer.SamplingRate;
@@ -244,16 +246,17 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
         if (buffer == null)
             return;
 
-        var tileSize = Resolve<IMapManager>()?.Current?.TileSize ?? Vector3.One;
+        var map = Resolve<IMapManager>()?.Current;
         var source = _device.CreateSource(buffer);
         float baseVolume = Math.Clamp(e.Volume, 0f, 1f);
         source.Volume = baseVolume * _fxGain;
+        source.Pitch = e.Radius > 0 ? (float)e.Radius / buffer.SamplingRate : 1; // In the table of the original this is the sampling rate
         source.Looping = e.Looping;
         source.SourceRelative = false; // localised at the NPC
-        source.Position = tileSize * new Vector3(e.TileX, e.TileY, 0f);
-        source.ReferenceDistance = tileSize.X;
-        // Radius (world units) → rolloff: larger radius carries further (gentler rolloff).
-        source.RolloffFactor = e.Radius > 0 ? Math.Max(0.5f, 4000f / e.Radius) : 4.0f;
+        source.Position = SoundPlacement.Locate(map, e.TileX, e.TileY);
+        source.ReferenceDistance = 0;
+        source.MaxDistance = SoundPlacement.RangeOf(map);
+        source.RolloffFactor = 1;
         source.Play();
 
         if (e.Looping)
@@ -284,11 +287,11 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
 
     void MoveAmbientLoop(MoveAmbientLoopEvent e)
     {
-        var tileSize = Resolve<IMapManager>()?.Current?.TileSize ?? Vector3.One;
+        var position = SoundPlacement.Locate(Resolve<IMapManager>()?.Current, e.TileX, e.TileY);
         lock (_syncRoot)
         {
             if (_ambientLoops.TryGetValue(e.Key, out var source))
-                source.Position = tileSize * new Vector3(e.TileX, e.TileY, 0f);
+                source.Position = position;
         }
     }
 
@@ -418,7 +421,10 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
                 // In 3D the camera IS the player's head, so it's the correct listener.
                 var camera = TryResolve<ICameraProvider>()?.Camera;
                 if (camera != null)
+                {
                     _device.Listener.Position = camera.Position;
+                    _device.Listener.Orientation = (camera.LookDirection, Vector3.UnitY); // What is to the left can be heard on the left
+                }
             }
             else if (sceneId is UAlbion.Game.Scenes.SceneId.World2D)
             {
@@ -435,6 +441,7 @@ public sealed class AudioManager : GameServiceComponent<IAudioManager>, IAudioMa
                     var p = leader.GetPosition();
                     var ts = map.TileSize;
                     _device.Listener.Position = new Vector3(p.X * ts.X, p.Y * ts.Y, 0);
+                    _device.Listener.Orientation = (-Vector3.UnitZ, Vector3.UnitY);
                 }
             }
         }
