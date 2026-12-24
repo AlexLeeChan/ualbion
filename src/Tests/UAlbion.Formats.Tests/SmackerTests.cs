@@ -136,7 +136,7 @@ public class SmackerTests
 
         byte[] palette = [0, 63, 0, 32, 0x80 | 1, 1, 2, 3, 0, 0, 0, 0]; // Colour 0, two that stay, colour 3
         palette[0] = (byte)(palette.Length / 4);
-        byte[] palette2 = [2, 0x40, 3, 0x80 | 9, 0, 0, 0, 0]; // The first one is what the fourth one was
+        byte[] palette2 = [3, 0x40, 3, 0x80 | 1, 63, 63, 63, 0x40, 3, 0x80 | 9, 0, 0]; // The first and the fifth one are what the fourth one was, which changes itself
 
         var film = new SmackerFile(Film(8, 8, -10000, 0, t.ToArray(4),
             (1, Join(palette, a.ToArray(4))), (1, Join(palette2, b.ToArray(4))), (0, c.ToArray(4))));
@@ -161,7 +161,7 @@ public class SmackerTests
         ], player.Pixels);
 
         Assert.True(player.NextFrame());
-        Assert.Equal(0xff0c0804, player.Palette[0]);
+        Assert.Equal([0xff0c0804u, 0xff000000, 0xff000000, 0xffffffff, 0xff0c0804], player.Palette[..5]);
         Assert.Equal([7, 5, 5, 5], player.Pixels[4..8]);
         Assert.Equal(new byte[4], player.Pixels[60..64]);
 
@@ -227,6 +227,14 @@ public class SmackerTests
 
         var badPalette = Film(4, 4, 100, 0, new byte[4], (1, [200, 0, 0, 0]));
         Assert.Throws<InvalidDataException>(() => new SmackerFile(badPalette).Play().NextFrame());
+
+        // Files that claim to be much longer than they are
+        var endless = (byte[])good.Clone();
+        BitConverter.GetBytes(int.MaxValue).CopyTo(endless, 12);
+        BitConverter.GetBytes(1).CopyTo(endless, 20);
+        Assert.Throws<InvalidDataException>(() => new SmackerFile(endless));
+        var loud = Film(4, 4, 100, 0xc0000000 | 22050, new byte[4], (2, [12, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0]));
+        Assert.Throws<InvalidDataException>(() => new SmackerFile(loud).DecodeAudio());
 
         var random = new Random(1);
         for (int i = 0; i < 500; i++) // Anything may be shown, but it has to end

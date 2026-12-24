@@ -12,6 +12,7 @@ public class SmackerFile
 {
     const int HeaderSize = 104;
     const int Tracks = 7;
+    const int LongestSound = 1 << 28; // Bytes. The one of the intro has less than 4 millions
     readonly byte[] _data;
     readonly (int Offset, int Size, byte Type)[] _frames;
     readonly int _treesOffset;
@@ -48,10 +49,11 @@ public class SmackerFile
             throw new InvalidDataException("Smacker: sound of later versions is not supported");
 
         // A picture that leads back to the beginning may follow the last one. It isn't needed.
-        int entries = FrameCount + ((flags & 1) != 0 ? 1 : 0);
-        if (FrameCount <= 0 || HeaderSize + 5L * entries + _treesSize > data.Length || _treesSize < 0)
+        long wanted = FrameCount + ((flags & 1) != 0 ? 1L : 0);
+        if (FrameCount <= 0 || HeaderSize + 5 * wanted + _treesSize > data.Length || _treesSize < 0)
             throw new InvalidDataException("Smacker: the film is damaged");
 
+        int entries = (int)wanted;
         _treesOffset = HeaderSize + 5 * entries;
         _frames = new (int, int, byte)[FrameCount];
         long offset = _treesOffset + _treesSize;
@@ -129,6 +131,9 @@ public class SmackerFile
 
             if (AudioCompressed) SmackerAudio.Decode(chunk.ToArray(), result);
             else result.Write(chunk.Span);
+
+            if (result.Length > LongestSound)
+                throw new InvalidDataException("Smacker: the sound is damaged");
         }
 
         return result.ToArray();

@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using UAlbion.Api.Eventing;
+using UAlbion.Formats.Assets.Smacker;
+using UAlbion.Formats.Config;
 using UAlbion.Game;
 using UAlbion.Game.Events;
 using Xunit;
@@ -34,6 +37,68 @@ public class FilmPlayerTests
         Assert.False(sound.IsPaused);
 
         Assert.Equal(96.6f, SoundTestGame.Measure(game, "play_film Video.Credits", 120), 0.3f); // Runs to its end
+        Assert.False(sound.IsPaused);
+    }
+
+    /// <summary>Whoever gives the keys and the mouse to a film has to give them back</summary>
+    sealed class ModeListener : Component
+    {
+        public int Keys { get; private set; }
+        public int Mouse { get; private set; }
+        public ModeListener()
+        {
+            On<PushInputModeEvent>(_ => Keys++);
+            On<PopInputModeEvent>(_ => Keys--);
+            On<PushMouseModeEvent>(_ => Mouse++);
+            On<PopMouseModeEvent>(_ => Mouse--);
+        }
+    }
+
+    /// <summary>A film of 20 pictures with 8 x 8 points, 0.1 s each, and nothing on them. The parts of the game that aren't needed for it stay empty</summary>
+    static SmackerFile BuildFilm(Action<byte[]> damage = null)
+    {
+        const int count = 20, header = 104, trees = 400;
+        var data = new byte[header + 5 * count + trees];
+        "SMK2"u8.CopyTo(data);
+        foreach (var (place, value) in new[] { (4, 8), (8, 8), (12, count), (16, 100), (52, trees) })
+            BitConverter.GetBytes(value).CopyTo(data, place);
+        damage?.Invoke(data);
+        return new SmackerFile(data);
+    }
+
+    /// <summary>The intro runs at every start of the program. Whatever is wrong with it, it only ends</summary>
+    [GameDataTheory]
+    [InlineData("nothing", 2.0f)]
+    [InlineData("a picture in the middle", 1.2f)]
+    [InlineData("the trees", 0)]
+    [InlineData("the sound", 0)]
+    public void DamagedFilmEndsTest(string damage, float seconds)
+    {
+        const int firstType = 104 + 4 * 20;
+        var (game, sound) = SoundTestGame.Start("Map.TorontoBegin 31 76");
+        var modes = new ModeListener();
+        game.Exchange.Attach(modes);
+        bool isOver = false;
+        var film = new Film(Base.Video.Intro, () => isOver = true, BuildFilm(data =>
+        {
+            switch (damage)
+            {
+                case "a picture in the middle": data[firstType + 12] = 1; break; // Says it has colours, but there are none
+                case "the trees": data.AsSpan(data.Length - 400).Fill(0xff); break; // They never end
+                case "the sound": BitConverter.GetBytes(0xc0000000 | 22050).CopyTo(data, 72); data[firstType + 3] = 2; break;
+            }
+        }));
+        game.Exchange.Attach(film);
+        if (damage == "nothing")
+            Assert.Equal((1, 1), (modes.Keys, modes.Mouse));
+
+        float time = 0;
+        for (; !isOver && time < 5; time += 1 / 30.0f)
+            game.Run(1 / 31.0f);
+
+        Assert.True(isOver);
+        Assert.Equal(seconds, time, 0.15f);
+        Assert.Equal((0, 0), (modes.Keys, modes.Mouse));
         Assert.False(sound.IsPaused);
     }
 

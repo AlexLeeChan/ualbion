@@ -6,7 +6,7 @@ namespace UAlbion.Formats.Assets.Smacker;
 /// <summary>Sound is stored as the differences between neighbouring samples, packed with a Huffman tree for each byte of a sample</summary>
 static class SmackerAudio
 {
-    const int MaxChunk = 1 << 24;
+    const int MaxChunk = 1 << 22; // Belongs to one picture, and these are already 23 s of the best sound that the format knows
 
     public static void Decode(byte[] chunk, Stream output)
     {

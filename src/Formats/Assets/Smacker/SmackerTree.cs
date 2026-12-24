@@ -9,7 +9,7 @@ namespace UAlbion.Formats.Assets.Smacker;
 sealed class SmackerTree
 {
     const int MaxNodes = 1 << 20; // No sound file gets near to this
-    const int MaxDepth = 500;
+    const int MaxDepth = 1000; // So that a damaged film can't fill the stack
 
     // Forks hold the index of the branch for 1, the one for 0 comes right behind the fork. Leaves are stored as ~value.
     readonly List<int> _nodes = [];

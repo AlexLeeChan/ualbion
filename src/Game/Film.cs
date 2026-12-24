@@ -16,7 +16,8 @@ namespace UAlbion.Game;
 
 /// <summary>
 /// One of the films on the CD, the intro or the credits. It takes the whole window and has its own sound, everything else is silent
-/// meanwhile. Escape ends it, as in the original.
+/// meanwhile. Escape ends it, as in the original. A damaged film ends in the same way: the intro runs at every start of the program, which must
+/// never fail because of it.
 /// </summary>
 public class Film : GameComponent
 {
@@ -38,10 +39,12 @@ public class Film : GameComponent
     bool _isStarted;
     double _elapsed;
 
-    public Film(VideoId id, Action continuation)
+    /// <param name="film">Only for tests, otherwise the one with the id</param>
+    public Film(VideoId id, Action continuation, SmackerFile film = null)
     {
         _id = id;
         _continuation = continuation;
+        _film = film;
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
         On<SkipFilmEvent>(e =>
         {
@@ -56,14 +59,19 @@ public class Film : GameComponent
 
     protected override void Subscribed()
     {
-        _film = Assets.LoadFilm(_id);
+        _film ??= Assets.LoadFilm(_id);
         if (_film == null)
         {
             Warn($"The film {_id} is missing, it should be in the folder CD/VIDEO");
             return;
         }
 
-        _player = _film.Play();
+        if (!Try(() => _player = _film.Play()))
+        {
+            _film = null; // Ends with the next picture
+            return;
+        }
+
         _texture = Build(_film.Width, _film.Height);
         _dirtyEvent = new TextureDirtyEvent(_texture);
         var background = Build(1, 1);
@@ -109,14 +117,31 @@ public class Film : GameComponent
         return ((window - size) / 2, size);
     }
 
+    /// <summary>False if there is something in the film that can't be shown</summary>
+    bool Try(Action action)
+    {
+        try
+        {
+            action();
+            return true;
+        }
+#pragma warning disable CA1031 // Whatever is wrong with the file, the game goes on without the film
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            Error($"The film {_id} is damaged and ends here (picture {Frame}): {e.Message}");
+            return false;
+        }
+    }
+
     void Update(float seconds)
     {
-        if (_film == null)
-        {
+        if (_film == null || !Try(() => ShowNext(seconds)) || _elapsed >= _film.DurationSeconds)
             Finish();
-            return;
-        }
+    }
 
+    void ShowNext(float seconds)
+    {
         if (_isStarted) _elapsed += seconds;
         else // The time before belongs to the loading
         {
@@ -126,10 +151,7 @@ public class Film : GameComponent
         }
 
         if (_elapsed >= _film.DurationSeconds)
-        {
-            Finish();
             return;
-        }
 
         bool isNew = false;
         while (_player.Frame < _elapsed / _film.FrameSeconds - 1 && _player.NextFrame())
