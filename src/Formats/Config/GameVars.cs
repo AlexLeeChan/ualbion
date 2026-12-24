@@ -54,7 +54,7 @@ public class GameVars
         public IntVar FastTicksPerMapTileFrame    { get; } = new(Library, "Game.Time.FastTicksPerMapTileFrame", 10);
         public FloatVar FastTicksPerSecond        { get; } = new(Library, "Game.Time.FastTicksPerSecond", 60.0f);
         public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used for palette cycling & 'every-step' events
-        public FloatVar GameSecondsPerSecond      { get; } = new(Library, "Game.Time.GameSecondsPerSecond", 180.0f);
+        public FloatVar GameSecondsPerSecond      { get; } = new(Library, "Game.Time.GameSecondsPerSecond", 28.125f); // A step of 75 seconds takes 160 ticks of 1/60 s, a day 51 minutes
         public FloatVar IdleTicksPerSecond        { get; } = new(Library, "Game.Time.IdleTicksPerSecond", 8.0f);
     }
 

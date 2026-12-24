@@ -19,7 +19,7 @@
   "Game.Time.FastTicksPerMapTileFrame": 10,
   "Game.Time.FastTicksPerSecond": 60.0,
   "Game.Time.FastTicksPerSlowTick": 6, // Used for palette cycling & 'every-step' events
-  "Game.Time.GameSecondsPerSecond": 180.0,
+  "Game.Time.GameSecondsPerSecond": 28.125,
   "Game.Time.IdleTicksPerSecond": 8,
 
   "Game.UI.ButtonDoubleClickIntervalSeconds": 0.35,
