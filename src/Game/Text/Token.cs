@@ -10,6 +10,7 @@ public enum Token
     Damage, // Property
     Fat, // Formatting
     FatHigh, // Formatting
+    Gender, // Property. Only in translations
     He, // Pronoun
     High, // Formatting
     Him, // Pronoun

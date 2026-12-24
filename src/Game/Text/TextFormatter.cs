@@ -81,6 +81,10 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                         yield return valueTuple1;
                     break;
 
+                case Token.Gender:
+                    yield return SubstituteGender(active, (string)p);
+                    break;
+
                 case Token.Name:
                     yield return SubstituteName(active);
                     break;
@@ -251,6 +255,15 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         yield return (Token.Text, assets.LoadStringSafe(word));
     }
 
+    static (Token, object) SubstituteGender(object active, string forms)
+    {
+        var parts = forms.Split('|');
+        int index = active is ICharacterSheet character
+            ? character.Gender switch { Gender.Female => 1, Gender.Neuter => 2, _ => 0 }
+            : 0;
+        return (Token.Text, parts[index < parts.Length ? index : 0]);
+    }
+
     static IEnumerable<(Token, object)> SubstituteClass(IAssetManager assets, object active)
     {
         if (active is not ICharacterSheet character)
@@ -289,7 +302,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 yield return (Token.Text, assets.LoadStringSafe(Base.SystemText.Class_Warrior2));
                 break;
             case PlayerClass.Monster:
-                yield return (Token.Text, "Monster");
+                yield return (Token.Text, assets.LoadStringSafe(Base.SystemText.Race_Monster));
                 break;
             default:
                 throw new InvalidEnumArgumentException(nameof(character.PlayerClass), (int)character.PlayerClass,

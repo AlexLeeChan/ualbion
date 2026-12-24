@@ -171,6 +171,10 @@ public static class Tokeniser
             return (Token.Ink, new InkId(number));
         }
 
+        // Endings of verbs and adjectives, e.g. {GEND byl|byla|bylo}. The original has nothing like it
+        if (inner.StartsWith("GEND ", StringComparison.Ordinal))
+            return (Token.Gender, inner[5..]);
+
         if (inner.StartsWith("WORD", StringComparison.Ordinal))
         {
             var word = inner[4..];
