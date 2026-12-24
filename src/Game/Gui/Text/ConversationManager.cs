@@ -1,4 +1,5 @@
-﻿using UAlbion.Api;
+﻿using System.Linq;
+using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats.Assets.Sheets;
@@ -28,6 +29,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         On<SessionEndingEvent>(_ => CheckSession());
     }
 
+    public bool HasText => Children.OfType<TextDialog>().Any();
     int _session; // See DialogManager
     void CheckSession()
     {

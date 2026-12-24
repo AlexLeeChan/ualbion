@@ -127,6 +127,23 @@ public class HandTests
         Assert.True(wasAsked);
     }
 
+    /// <summary>If the text stayed behind in the closed screen, its script would never end, and nobody could save again</summary>
+    [GameDataFact]
+    public void TextsOfScriptsAreClosedFirstTest()
+    {
+        var player = OpenInventory();
+        var ring = Slot(player, "Tom", 5).Set(Base.Item.WhiteRing, 1);
+        PickUp(player, ring);
+        player.Play(new InventorySwapEvent(ring.Id.Id, player.Data(Base.Item.WhiteRing).SlotType)); // Tom says something about it
+        Assert.False(player.Game.State.CanSave);
+
+        player.Game.Exchange.Raise(new InventoryCloseEvent(), null);
+        Assert.True(player.IsScreenOpen);
+        Assert.True(player.Game.State.CanSave);
+        player.Game.Exchange.Raise(new InventoryCloseEvent(), null);
+        Assert.False(player.IsScreenOpen);
+    }
+
     /// <summary>These close by themselves, whatever the player has in his hand</summary>
     [GameDataFact]
     public void OpenedLocksDontKeepItTest()

@@ -8,6 +8,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
+using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.State;
 using UAlbion.Game.State.Player;
@@ -81,7 +82,7 @@ public class InventoryScreenManager : Component
     // What the party leaves behind stays with whoever left. Nothing important may get lost that way.
     async AlbionTask Close()
     {
-        if (TryResolve<IDialogManager>()?.HasDialogs == true) // First things first
+        if (TryResolve<IDialogManager>()?.HasDialogs == true || TryResolve<IConversationManager>()?.HasText == true) // First things first
         {
             Raise(new DismissMessageEvent());
             return;
