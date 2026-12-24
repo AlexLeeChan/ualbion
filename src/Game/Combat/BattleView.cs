@@ -21,8 +21,8 @@ namespace UAlbion.Game.Combat;
 /// monster's Width/HeightPercentage, bottom-centre anchored. Physical gfx frames are
 /// animation-list frame ×2 (odd frames are shadow masks, drawn as the ground shadow).
 /// Idle is the static Move[0] frame; damaged ones play Hit, killed ones play Die
-/// and freeze on the last frame as a corpse — all at the original's 6.67 fps animation
-/// rate (effects at 2 engine frames per gfx frame). Party members are never drawn (the
+/// and freeze on the last frame as a corpse — all at the pace of the original, see
+/// TicksPerFrame. Party members are never drawn (the
 /// original has no party battle sprites). Render classes 2/3/4 (MONCHAR +0x0D) get the
 /// RE'd sine hover bob (±4-6 world units, 3.0-4.95 s, random phase; 2/4 add an X sway);
 /// class 2 (ghostly) draws translucent; multi-tile moves lerp along their
@@ -41,6 +41,7 @@ public partial class BattleView : GameComponent
         public ICombatParticipant Participant;
         public int[] Frames; // Of the animation that is playing, null while it stands still
         public int AnimationStep;
+        public bool IsFlinching; // The only animation that nobody waits for
         public bool Dying; // Die anim pending/playing; on tile clear the mob becomes a corpse
         public int Tile;
 
@@ -102,8 +103,13 @@ public partial class BattleView : GameComponent
     }
 
     const float UiW = 360f, UiH = 240f;
-    const int FramesPerAnimStep = 9;  // 6.67 fps at 60 Hz — the original's anim rate (CONFIRMED)
-    const int FramesPerEffectStep = 2; // hit-splash etc run at 2 engine frames per gfx frame (CONFIRMED)
+    // The clock of the original has 60 ticks per second, and one more for every picture it draws (so it runs faster on
+    // a faster PC). With 60 pictures per second these are 2 ticks per frame. Things fly and hover in steps of 3 ticks,
+    // the monsters show their next picture with every third step. Everything else goes by frames.
+    const int TicksPerFrame = 2;
+    const int TicksPerStep = 3;
+    const int StepsPerAnimStep = 3;
+    const int FramesPerEffectStep = 2;
     const int FleeSteps = 20;
     const float FleeDistancePerStep = 50;
 
@@ -137,7 +143,8 @@ public partial class BattleView : GameComponent
     readonly List<Mob> _soulRisers = []; // banished demons mid-dissolve (detached from their cleared tile)
     readonly List<Mob> _fleeing = [];
     readonly List<Wisp> _wisps = [];
-    int _frameCounter;
+    int _ticks;
+    int _steps;
     bool _hasStarted;
 
     public BattleView(IReadOnlyBattle battle)
@@ -158,7 +165,7 @@ public partial class BattleView : GameComponent
     public bool IsBusy =>
         _effects.Count > 0
         || _fleeing.Count > 0
-        || _mobs.Values.Any(x => x.Frames != null || x.Walking || x.Dying)
+        || _mobs.Values.Any(x => x.Frames != null && !x.IsFlinching || x.Walking || x.Dying)
         || _corpses.Any(x => x.AnimationStep < x.Frames.Length - 1);
 
     // ------------------------------------------------------------------ the battlefield as the camera sees it
@@ -311,6 +318,7 @@ public partial class BattleView : GameComponent
             return;
 
         mob.Frames = FramesOf(mob, animation);
+        mob.IsFlinching = animation == CombatAnimationId.Hit;
         mob.AnimationStep = 0;
     }
 
@@ -331,9 +339,12 @@ public partial class BattleView : GameComponent
 
     void Update()
     {
-        bool stepAnims = ++_frameCounter % FramesPerAnimStep == 0;
-        if (_frameCounter % (60 / CombatProjectile.StepsPerSecond) == 0)
+        _ticks += TicksPerFrame;
+        bool isStep = _ticks >= TicksPerStep;
+        bool stepAnims = isStep && ++_steps % StepsPerAnimStep == 0;
+        if (isStep)
         {
+            _ticks -= TicksPerStep;
             foreach (var m in _mobs.Values)
             {
                 if (m.RenderClass < 2) continue;
@@ -512,10 +523,7 @@ public partial class BattleView : GameComponent
         for (int i = _fleeing.Count - 1; i >= 0; i--)
         {
             var mob = _fleeing[i];
-            if (_frameCounter % FramesPerEffectStep == 0)
-                mob.FleeStep++;
-
-            if (mob.FleeStep >= FleeSteps)
+            if (++mob.FleeStep >= FleeSteps)
             {
                 mob.Sprite.Remove();
                 mob.Shadow?.Remove();

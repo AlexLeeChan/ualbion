@@ -10,11 +10,10 @@ namespace UAlbion.Game.Combat;
 /// the weapon if it is thrown itself). There are different pictures for flying away from the party and towards it,
 /// and for both sides.
 /// </summary>
-/// <param name="Speed">Distance per step, there are 20 steps per second</param>
+/// <param name="Speed">Distance per step</param>
 public sealed record CombatProjectile(CombatGfx AwayRight, CombatGfx AwayLeft, CombatGfx BackRight, CombatGfx BackLeft, int Speed)
 {
     public const float Scale = 1.5f;
-    public const int StepsPerSecond = 20;
 
     static readonly CombatProjectile[] Kinds =
     [

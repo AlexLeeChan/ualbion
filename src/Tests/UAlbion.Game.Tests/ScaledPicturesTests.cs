@@ -168,10 +168,7 @@ public class ScaledPicturesTests
 
     static IEnumerable<string> Fight(Scene scene, params object[] events)
     {
-        var field = new Field();
-        field.Fighters.Add(Monster(MonsterTile, Base.MonsterGfx.Skrinn1, 1));
-        field.Fighters.Add(Monster(SecondTile, Base.MonsterGfx.Krondir1, 1));
-        field.Fighters.Add(Monster(FlyingTile, Base.MonsterGfx.Rinrii1, 2));
+        var field = BuildField();
         scene.Exchange.Attach(new BattleView(field));
 
         foreach (var e in events.Prepend(null))
@@ -209,6 +206,49 @@ public class ScaledPicturesTests
             new CombatShotEvent(PartyTile, FlyingTile, 0),
             new CombatShotEvent(MonsterTile, PartyTile, 8)),
         nameof(Base.CombatGfx) + ".DamageSwipe", nameof(Base.CombatGfx) + ".Arrow2Away", nameof(Base.CombatGfx) + ".BoltGreen");
+
+    [Fact]
+    public void TheBattleWaitsForTheViewTest()
+    {
+        // For an attack until it is over, for a victim only as long as the splash is to be seen
+        int attack = StepsUntilIdle(new CombatAnimationEvent(MonsterTile, CombatAnimationId.Melee));
+        int blow = StepsUntilIdle(new CombatBlowEvent(MonsterTile));
+        int hit = StepsUntilIdle(new CombatHitEvent(MonsterTile, 5, false, false));
+        Assert.InRange(attack, 5, 9); // Two pictures of 9 ticks, 2 ticks per frame, and the first one has begun before
+        Assert.Equal(3, blow); // Three pictures of one frame
+        Assert.Equal(6, hit); // Three pictures of two frames
+        Assert.Equal(3, StepsUntilIdle(new CombatHitEvent(PartyTile, 5, false, false))); // Of one frame for the party
+        Assert.Equal(0, StepsUntilIdle(new CombatAnimationEvent(MonsterTile, CombatAnimationId.Hit)));
+        Assert.Equal(3, StepsUntilIdle(new CombatWalkEvent(SecondTile, [SecondTile + 6]))); // One frame for each picture
+        Assert.Equal(20, StepsUntilIdle(new CombatFleeEvent(FlyingTile)));
+    }
+
+    static int StepsUntilIdle(IEvent e)
+    {
+        var scene = new Scene(1);
+        var field = BuildField();
+        var view = new BattleView(field);
+        scene.Exchange.Attach(view);
+        for (int i = 0; i < 45; i++) // Until everybody has arrived
+            scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+
+        if (e is CombatWalkEvent walk)
+            ((Fighter)field.GetTile(walk.FromTile)).CombatPosition = walk.Waypoints[^1];
+        scene.Exchange.Raise(e, null);
+        int steps = 0;
+        for (; view.IsBusy && steps < 1000; steps++)
+            scene.Exchange.Raise(new PostEngineUpdateEvent(), null);
+        return steps;
+    }
+
+    static Field BuildField()
+    {
+        var field = new Field();
+        field.Fighters.Add(Monster(MonsterTile, Base.MonsterGfx.Skrinn1, 1));
+        field.Fighters.Add(Monster(SecondTile, Base.MonsterGfx.Krondir1, 1));
+        field.Fighters.Add(Monster(FlyingTile, Base.MonsterGfx.Rinrii1, 2));
+        return field;
+    }
 
     [Fact]
     public void HitsAndCorpses() => Compare(

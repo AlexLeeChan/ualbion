@@ -57,7 +57,11 @@ public partial class BattleView
     }
 
     /// <summary>The cut of a weapon of the party, always the same size</summary>
-    void OnBlow(CombatBlowEvent e) => Spawn(Base.CombatGfx.DamageSwipe, Centre(e.TileIndex), 1.5f);
+    void OnBlow(CombatBlowEvent e)
+    {
+        if (Spawn(Base.CombatGfx.DamageSwipe, Centre(e.TileIndex), 1.5f) is { } effect)
+            effect.FramesPerStep = 1;
+    }
 
     /// <summary>
     /// Hit feedback effect — RE'd from vtable_2 sub 8: monsters get the impact splash
@@ -72,7 +76,8 @@ public partial class BattleView
 
         // The one it is about may have left the field already
         var position = isMonster ? Centre(e.TileIndex) : PartyPosition(e.TileIndex);
-        Spawn(isMonster ? Base.CombatGfx.DamageSplat : Base.CombatGfx.DamageScratch, position, (200f + 4f * e.Amount) / 100f);
+        if (Spawn(isMonster ? Base.CombatGfx.DamageSplat : Base.CombatGfx.DamageScratch, position, (200f + 4f * e.Amount) / 100f) is { } effect && !isMonster)
+            effect.FramesPerStep = 1;
     }
 
     void SpawnExplosion(Mob mob)
@@ -87,8 +92,8 @@ public partial class BattleView
             return;
 
         effect.Target = to;
-        effect.FlightFrames = kind.StepsFor(to - from) * 60 / CombatProjectile.StepsPerSecond;
-        effect.FramesPerStep = FramesPerAnimStep;
+        effect.FlightFrames = kind.StepsFor(to - from) * TicksPerStep / TicksPerFrame;
+        effect.FramesPerStep = StepsPerAnimStep * TicksPerStep / TicksPerFrame;
     }
 
     // Cast VISUAL (RE'd in docs/re/RE_SPELLANIM.md, table in CombatSpellFx): the Dji-Kas school
