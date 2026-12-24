@@ -9,6 +9,7 @@ using UAlbion.Config.Properties;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
+using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -111,6 +112,7 @@ public class AssetManager : Component, IAssetManager
     public ISample LoadSample(SampleId id) => (AlbionSample)_modApplier.LoadAssetCached(id);
     public WaveLib LoadWaveLib(WaveLibraryId waveLibraryId) => (WaveLib)_modApplier.LoadAssetCached(waveLibraryId);
     public FlicFile LoadVideo(VideoId id) => (FlicFile)_modApplier.LoadAssetCached(id);
+    public SmackerFile LoadFilm(VideoId id) => _modApplier.LoadAsset(id) as SmackerFile; // Large, and rarely needed twice
     public PartyMemberInfo LoadPartyMember(PartyMemberId id) => (PartyMemberInfo)_modApplier.LoadAssetCached(id);
     public CharacterSheet LoadSheet(SheetId id) => (CharacterSheet)_modApplier.LoadAssetCached(id);
     public Inventory LoadInventory(AssetId id) => (Inventory)_modApplier.LoadAssetCached(id);

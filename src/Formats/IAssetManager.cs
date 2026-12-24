@@ -7,6 +7,7 @@ using UAlbion.Config;
 using UAlbion.Config.Properties;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
+using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -43,6 +44,7 @@ public interface IAssetManager : ITextureLoader
     ISample LoadSample(SampleId id);
     WaveLib LoadWaveLib(WaveLibraryId waveLibraryId);
     FlicFile LoadVideo(VideoId id);
+    SmackerFile LoadFilm(VideoId id); // Null if the file isn't there
     AlbionPalette LoadPalette(PaletteId id);
     IMapData LoadMap(MapId id);
     ItemData LoadItem(ItemId id);

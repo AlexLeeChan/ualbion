@@ -100,6 +100,7 @@
     "script":            "UAlbion.Formats.Parsers.ScriptLoader, UAlbion.Formats",
     "sheet":             "UAlbion.Formats.Parsers.CharacterSheetLoader, UAlbion.Formats",
     "slab":              "UAlbion.Formats.Parsers.SlabLoader, UAlbion.Formats",
+    "smacker":           "UAlbion.Formats.Parsers.SmackerLoader, UAlbion.Formats",
     "song":              "UAlbion.Formats.Parsers.SongLoader, UAlbion.Formats",
     "spell":             "UAlbion.Formats.Parsers.SpellLoader, UAlbion.Formats",
     "stext":             "UAlbion.Formats.Parsers.SystemTextLoader, UAlbion.Formats",

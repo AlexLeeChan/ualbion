@@ -226,6 +226,9 @@
     }
   },
 
+  "vid.101": { "Files": { "Albion/CD/VIDEO/INTRO.SMK":   { "Loader": "smacker", "Container": "raw", "IsReadOnly": true } } },
+  "vid.102": { "Files": { "Albion/CD/VIDEO/CREDITS.SMK": { "Loader": "smacker", "Container": "raw", "IsReadOnly": true } } },
+
   // Event Text
   "etext.1-32": {
     "Loader": "stringtable",

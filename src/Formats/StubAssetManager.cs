@@ -9,6 +9,7 @@ using UAlbion.Config;
 using UAlbion.Config.Properties;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
+using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -30,6 +31,7 @@ public class StubAssetManager : IAssetManager
     public CharacterSheet LoadSheet(SheetId id) => throw new NotImplementedException();
     public EventSet LoadEventSet(EventSetId id) => throw new NotImplementedException();
     public FlicFile LoadVideo(VideoId id) => throw new NotImplementedException();
+    public SmackerFile LoadFilm(VideoId id) => throw new NotImplementedException();
     public IList<Block> LoadBlockList(BlockListId id) => throw new NotImplementedException();
     public IList<IEvent> LoadScript(ScriptId id) => throw new NotImplementedException();
     public IMapData LoadMap(MapId id) => throw new NotImplementedException();
