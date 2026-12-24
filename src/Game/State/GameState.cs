@@ -6,6 +6,7 @@ using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
@@ -178,6 +179,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<RestEvent>(OnRest);
         OnAsync<SleepAtInnEvent>(e => MakeCamp(0, e.Percent));
         On<HourElapsedEvent>(_ => ProcessHourElapsed());
+        On<HealEvent>(Heal);
         On<ResetFatigueEvent>(_ => { if (_game != null) _game.HoursSinceResting = 0; }); // Recuperation = magical full rest
         On<AddActiveSpellEvent>(e =>
         {
@@ -551,8 +553,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     {
         if (e.Target == Base.Target.Everyone)
         {
-            foreach (var member in _party.StatusBarOrder.Select(x => _game.Sheets[x.Id.ToSheet()]))
-                _sheetApplier.Apply(e, member);
+            foreach (var member in _party.StatusBarOrder.Select(x => _game.Sheets[x.Id.ToSheet()]).ToList())
+                Apply(e, member);
             return;
         }
 
@@ -565,7 +567,39 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return;
         }
 
-        _sheetApplier.Apply(e, target);
+        Apply(e, target);
+    }
+
+    // Everything that happens to somebody of the party can be seen: the points in a number on his portrait, a new condition
+    // as a text
+    void Apply(IDataChangeEvent e, CharacterSheet sheet, int? number = null)
+    {
+        int life = sheet.Combat.LifePoints.Current;
+        var conditions = sheet.Combat.Conditions;
+        _sheetApplier.Apply(e, sheet);
+
+        var member = _party?.StatusBarOrder.FirstOrDefault(x => x.Id.ToSheet() == sheet.Id);
+        if (member == null)
+            return;
+
+        bool wasOrIsDown = ((conditions | sheet.Combat.Conditions) & PlayerConditions.Unconscious) != 0;
+        int change = number ?? sheet.Combat.LifePoints.Current - life;
+        if (change != 0 && !wasOrIsDown)
+            Raise(new LifePointsChangedEvent(member.Id, change));
+
+        var news = sheet.Combat.Conditions & ~conditions;
+        if (news == 0 || TryResolve<ICombatManager>()?.IsFighting == true) // A fight tells everything itself
+            return;
+
+        OnSetContext(new SetContextEvent(ContextType.Subject, member.Id));
+        foreach (var condition in Enum.GetValues<PlayerCondition>().Where(x => (news & x.ToFlag()) != 0))
+            Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((Base.SystemText)((int)Base.SystemText.Condition_XIsUnconscious + (int)condition))));
+    }
+
+    void Heal(HealEvent e)
+    {
+        if (e.Amount > 0 && _game.Sheets.TryGetValue(e.MemberId.ToSheet(), out var sheet))
+            Apply(new DataChangeEvent(e.MemberId, ChangeProperty.Health, NumericOperation.AddAmount, e.Amount), sheet, e.Amount);
     }
 
 

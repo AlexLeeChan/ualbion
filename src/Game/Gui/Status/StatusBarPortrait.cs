@@ -47,12 +47,12 @@ public class StatusBarPortrait : UiElement
 
         On<PartyChangedEvent>(_ => { LoadSprite(); UpdateConditionEffect(); }); // refresh the overlay on swap/load too
         On<PostEngineUpdateEvent>(_ => UpdateConditionEffect()); // The clock of the game stands still in a fight
-        On<Game.Combat.CombatHitEvent>(e =>
+        On<LifePointsChangedEvent>(e =>
         {
-            if (e.Amount <= 0 || PartyMember is not { } member || e.Victim != member.Id.ToSheet())
+            if (PartyMember?.Id != e.MemberId)
                 return;
 
-            _damage.Show(e.Amount, e.Heal);
+            _damage.Show(Math.Abs(e.Amount), e.Amount > 0);
             _damageSeconds = 1;
         });
         On<EngineUpdateEvent>(e =>
