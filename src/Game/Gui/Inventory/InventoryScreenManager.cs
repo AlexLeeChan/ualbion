@@ -201,6 +201,9 @@ public class InventoryScreenManager : Component
     // A trap goes off only once: whoever has jumped aside can go on without danger.
     AlbionTask OnLockPickFailed()
     {
+        if (!_isLocked)
+            return AlbionTask.CompletedTask;
+
         if (!_lockIsTrapped)
         {
             Describe(Base.SystemText.Lock_LeaderCannotPickThisLock);
