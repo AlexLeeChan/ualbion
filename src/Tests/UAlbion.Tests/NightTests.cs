@@ -146,4 +146,40 @@ public class NightTests
             Assert.Equal(before + 5, game.State.HoursSinceResting);
         });
     }
+
+    /// <summary>
+    /// Every hour has three chains in the desert, and the arrival in the old building of the Formers has six. If the first one leads away,
+    /// then the others are no longer about the party
+    /// </summary>
+    [GameDataTheory]
+    [InlineData("Map.Umajo 100 100", TriggerType.EveryHour, 3)]
+    [InlineData("Map.OldFormerBuilding 11 9", TriggerType.MapInit, 6)]
+    public void TheOtherChainsOfTheOldMapDontRun(string place, TriggerType trigger, int count)
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game " + place);
+        game.Run(0.5f);
+        int started = 0;
+        bool leaves = false;
+        MapId old = MapOf(game);
+        game.Exchange.Attach(new Listener(e =>
+        {
+            if (e.Source.Trigger != trigger || e.Source.AssetId != (AssetId)old)
+                return;
+            started++;
+            if (leaves)
+                Raise(game, new LoadMapEvent(Base.Map.Jirinaar));
+        }));
+
+        IEvent reason = trigger == TriggerType.MapInit ? new MapInitEvent() : HourElapsedEvent.Instance;
+        Raise(game, reason);
+        Until(game, () => game.Exchange.Resolve<IEventManager>().Contexts.Count == 0);
+        Assert.Equal(count, started);
+
+        started = 0;
+        leaves = true;
+        Raise(game, reason);
+        Until(game, () => game.Exchange.Resolve<IEventManager>().Contexts.Count == 0);
+        Assert.Equal(1, started);
+    }
 }
