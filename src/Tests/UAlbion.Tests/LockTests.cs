@@ -170,6 +170,19 @@ public class LockTests
         Assert.False(_game.State.IsChainDisabled(Map.MapId, chain));
     }
 
+    /// <summary>The text is opened together with the screen, and may not disappear behind it</summary>
+    [GameDataFact]
+    public void TextLiesAboveTheChestTest()
+    {
+        GoTo(Base.Map.HunterClan, 24, 64);
+        Visit(x => x is ChestEvent { PickDifficulty: 0, OpenedText: 210 });
+        var collect = new CollectDialogsEvent();
+        Raise(collect);
+        var screen = collect.Dialogs.OfType<InventoryScreen>().Single();
+        var text = collect.Dialogs.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>().Single();
+        Assert.True(text.Depth > screen.Depth);
+    }
+
     [GameDataFact]
     public void TextOfAnOpenChestTest()
     {

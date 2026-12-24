@@ -16,7 +16,7 @@ public class InventoryScreen : Dialog
         PartyMemberId activeCharacter,
         Func<InventoryPage> getPage,
         bool isLocked,
-        IInventory leftBehind = null) : base(DialogPositioning.TopLeft)
+        IInventory leftBehind = null) : base(DialogPositioning.TopLeft, -1) // Below every text, also below one that is opened together with it
     {
         ArgumentNullException.ThrowIfNull(modeEvent);
         ArgumentNullException.ThrowIfNull(getPage);
