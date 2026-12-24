@@ -35,10 +35,10 @@ public static class Cube
         new (-0.5f, -0.5f, -0.5f, 0.0f, 1.0f), // 19 Back Front Left
 
         // Right (facing outward)
-        new ( 0.5f,  0.5f, -0.5f, 0.0f, 0.0f), // 20 Front Top Right
-        new ( 0.5f,  0.5f,  0.5f, 1.0f, 0.0f), // 21 Back Top Right
-        new ( 0.5f, -0.5f, -0.5f, 0.0f, 1.0f), // 22 Front Bottom Right
-        new ( 0.5f, -0.5f,  0.5f, 1.0f, 1.0f) // 23 Back Bottom Right
+        new ( 0.5f,  0.5f, -0.5f, 1.0f, 0.0f), // 20 Front Top Right
+        new ( 0.5f,  0.5f,  0.5f, 0.0f, 0.0f), // 21 Back Top Right
+        new ( 0.5f, -0.5f, -0.5f, 1.0f, 1.0f), // 22 Front Bottom Right
+        new ( 0.5f, -0.5f,  0.5f, 0.0f, 1.0f) // 23 Back Bottom Right
     ];
 
     public static readonly ushort[] Indices =
