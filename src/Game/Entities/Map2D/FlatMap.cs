@@ -68,8 +68,9 @@ public class FlatMap : GameComponent, IMap
         AttachChild(new Collider2D(
             // MAP-02: off-map tiles must read as Solid. Index(x,y)=y*Width+x is unclamped, so a
             // negative/overflowing X wrapped to a valid index on an adjacent row (the party could
-            // walk off the west/east edge). Reject out-of-bounds before indexing.
-            (x, y) => (x < 0 || y < 0 || x >= _logicalMap.Width || y >= _logicalMap.Height)
+            // walk off the west/east edge). Reject out-of-bounds before indexing. The squares count from 1:
+            // row and column 0 are empty, and whoever walks there gets around the exits on the border.
+            (x, y) => (x < 1 || y < 1 || x >= _logicalMap.Width || y >= _logicalMap.Height)
                 ? UAlbion.Formats.Assets.Maps.Passability.Solid
                 : _logicalMap.GetPassability(_logicalMap.Index(x, y)),
             !_logicalMap.UseSmallSprites));

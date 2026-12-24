@@ -27,8 +27,10 @@ public class ArrivalTests
         public List<string> Chains { get; } = [];
         public List<string> Films { get; } = [];
         public List<SceneId> Scenes { get; } = [];
+        public List<ScriptId> Scripts { get; } = [];
         public Watcher()
         {
+            On<DoScriptEvent>(e => Scripts.Add(e.ScriptId));
             On<TriggerChainEvent>(e =>
             {
                 if (e.Source.Trigger == TriggerType.Normal)
@@ -110,6 +112,19 @@ public class ArrivalTests
         Assert.Equal(SceneId.Combat, _game.Scene);
     }
 
+    [GameDataFact]
+    public void NobodyWalksAroundTheExitsTest()
+    {
+        // There are gaps in the row of exits at the border, but the world ends there all the same
+        Go(Base.Map.GratogelSouth, 203, 1);
+        Walk(0, -1);
+        Assert.Equal(((MapId)Base.Map.GratogelSouth, (203, 1)), (Map, Position));
+
+        Go(Base.Map.Maini4, 1, 46);
+        Walk(-1, 0);
+        Assert.Equal(((MapId)Base.Map.Maini4, (1, 46)), (Map, Position));
+    }
+
     void Walk(int x, int y)
     {
         for (int i = 0; i < 30 && _game.Scene != SceneId.Combat; i++)
@@ -138,6 +153,24 @@ public class ArrivalTests
         Do("teleport Map.TorontoBegin 212 8 Unchanged 255 0");
         _game.Run(1);
         Assert.Equal(["Map.TorontoBegin 212,8"], _watcher.Chains);
+    }
+
+    [GameDataFact]
+    public void ALotOfTheStoryBeginsWithAnArrivalTest()
+    {
+        foreach (var (goal, script) in new (string, Base.Script)[]
+        {
+            ("Map.HunterClan 72 34", Base.Script.AwakenOnAlbion_111),
+            ("Map.ArjanoHut 17 20", Base.Script.ArjanoEntry_140),
+            ("Map.BerosRoom 12 18", Base.Script.BerosSanctuary_149),
+            ("Map.CantosHouse 76 20", Base.Script.MeetingAtCantos_322)
+        })
+        {
+            Go(Base.Map.TorontoBegin, 31, 76);
+            _watcher.Scripts.Clear();
+            Do($"teleport {goal} Unchanged 255 0");
+            Assert.True(PlayUntil(() => _watcher.Scripts.Contains(script), 20), $"{goal}: {string.Join(", ", _watcher.Scripts)}");
+        }
     }
 
     [GameDataFact]
