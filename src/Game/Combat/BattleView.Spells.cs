@@ -261,6 +261,15 @@ public partial class BattleView : ISpellStage
         return (DrawLayer)((int)RowLayer(row) + 1 + 2 * slice + (look == ParticleLook.Glow ? 0 : 1));
     }
 
+    /// <summary>Those who walk or are teleported to another row are drawn between those who stand there now</summary>
+    static DrawLayer LayerOf(Mob mob)
+    {
+        for (int row = 0; row <= SavedGame.CombatRowsForMobs; row++)
+            if (Math.Abs(Ground(row * SavedGame.CombatColumns).Z - mob.Position.Z) < 0.001f)
+                return RowLayer(row);
+        return LayerAt(mob.Position.Z, ParticleLook.Solid);
+    }
+
     void LayoutParticles()
     {
         foreach (var x in _particles)
@@ -275,13 +284,12 @@ public partial class BattleView : ISpellStage
             }
 
             var layer = LayerAt(x.Position.Z, x.Look);
-            if (x.Sprite == null || x.Layer != layer)
+            if (x.Sprite == null)
             {
-                x.Sprite?.Remove();
-                x.Layer = layer;
                 x.Sprite = AttachChild(new Sprite(x.Picture, layer, x.Look == ParticleLook.Glow ? FlatSprite | SpriteKeyFlags.Additive : FlatSprite, FlagsFor(x.Look, x.Opacity)));
             }
 
+            x.Sprite.Layer = layer;
             x.Sprite.Flags = FlagsFor(x.Look, x.Opacity);
             x.Sprite.Frame = x.Frame;
             x.Sprite.Position = new Vector3(-1 + 2 * (px - size.X * x.Anchor.X) / UiW, 1 - 2 * (py - size.Y * x.Anchor.Y) / UiH, 0);

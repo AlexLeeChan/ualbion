@@ -11,7 +11,7 @@ public class Sprite : Component, IPositioned
 {
     readonly Action<PrepareFrameEvent> _onPrepareFrameDelegate;
     readonly PositionedComponentMovedEvent _moveEvent;
-    readonly DrawLayer _layer;
+    DrawLayer _layer;
     readonly SpriteKeyFlags _keyFlags;
     readonly Func<IAssetId, ITexture> _textureLoaderFunc;
     readonly IBatchManager<SpriteKey, SpriteInfo> _batchManager;
@@ -63,6 +63,21 @@ public class Sprite : Component, IPositioned
         set
         {
             _id = value;
+            _spriteLease?.Dispose();
+            _spriteLease = null;
+            Dirty = true;
+        }
+    }
+
+    public DrawLayer Layer
+    {
+        get => _layer;
+        set
+        {
+            if (_layer == value)
+                return;
+
+            _layer = value;
             _spriteLease?.Dispose();
             _spriteLease = null;
             Dirty = true;

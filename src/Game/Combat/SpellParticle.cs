@@ -36,7 +36,6 @@ public sealed class SpellParticle
     public int Life { get; set; } // In steps, 0 = until somebody removes it
     public bool IsGone { get; set; }
     internal Sprite Sprite { get; set; }
-    internal DrawLayer Layer { get; set; }
 
     Action<SpellParticle> _onStep;
 

@@ -507,6 +507,7 @@ public partial class BattleView : GameComponent
         if (animTex?.Regions is { Count: > 0 } && physicalFrame >= animTex.Regions.Count)
             physicalFrame = 0;
         mob.Sprite.Frame = physicalFrame;
+        mob.Sprite.Layer = LayerOf(mob);
 
         // Position: UI pixels → NDC, bottom-centre anchored (the original's anchor).
         var (x, y, scale) = Project(mob.Position);

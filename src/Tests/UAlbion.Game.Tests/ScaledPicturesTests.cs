@@ -178,6 +178,8 @@ public class ScaledPicturesTests
         {
             if (e is CombatWalkEvent walk)
                 ((Fighter)field.GetTile(walk.FromTile)).CombatPosition = walk.Waypoints[^1];
+            if (e is CombatBlinkEvent blink)
+                ((Fighter)field.GetTile(blink.FromTile)).CombatPosition = blink.ToTile;
             if (e is CombatFleeEvent flight)
                 field.Fighters.Remove(field.GetTile(flight.TileIndex));
             if (e != null)
@@ -201,6 +203,38 @@ public class ScaledPicturesTests
             new CombatWalkEvent(SecondTile, [SecondTile + 6, SecondTile + 7]),
             new CombatFleeEvent(FlyingTile)),
         nameof(Base.MonsterGfx) + ".Skrinn1", nameof(Base.MonsterGfx) + ".Rinrii1");
+
+    static List<int> LayersOf(IEnumerable<string> lines, string picture) => lines
+        .Where(x => x.StartsWith(picture + " ", StringComparison.Ordinal))
+        .Select(x => int.Parse(x.Split(' ')[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture))
+        .Where(x => x > 0x205) // The shadows are behind everybody
+        .ToList();
+
+    /// <summary>What belongs to a spell is between the monsters: light from above behind its victim, ice crystals on it</summary>
+    [Fact]
+    public void SpellsAreDrawnBetweenTheMonsters()
+    {
+        List<int> layers(Base.Spell spell, string picture) => LayersOf(PlaySpell(new Scene(1), spell, PartyTile, [SecondTile]).ToList(), picture);
+        int behind = layers(Base.Spell.BlindingSpark, "MonsterGfx.Skrinn1").Distinct().Single(), victim = layers(Base.Spell.BlindingSpark, "MonsterGfx.Krondir1").Min();
+        Assert.True(behind < victim);
+        Assert.All(layers(Base.Spell.BlindingSpark, "CombatGfx.HGradientBlue"), x => Assert.InRange(x, behind + 1, victim - 1));
+        Assert.All(layers(Base.Spell.FrostSplinter, "CombatGfx.SplashBlue").Take(20), x => Assert.InRange(x, victim + 1, victim + 32)); // Later they fly away
+    }
+
+    /// <summary>Whoever is nearer is in front of the others, also after he has changed the row</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MonstersAreDrawnFromTheBackToTheFront(bool isMagic)
+    {
+        // The last picture of the body
+        static int layerOf(List<string> lines, Base.MonsterGfx who) => LayersOf(lines, $"{nameof(Base.MonsterGfx)}.{who}")[^1];
+        const int nearTile = 20;
+        var before = Fight(new Scene(1)).ToList();
+        var after = Fight(new Scene(1), isMagic ? new CombatBlinkEvent(MonsterTile, nearTile) : new CombatWalkEvent(MonsterTile, [MonsterTile + 7, nearTile])).ToList();
+        Assert.True(layerOf(before, Base.MonsterGfx.Skrinn1) < layerOf(before, Base.MonsterGfx.Krondir1));
+        Assert.True(layerOf(after, Base.MonsterGfx.Skrinn1) > layerOf(after, Base.MonsterGfx.Krondir1));
+    }
 
     [Fact]
     public void BlowsAndShots() => Compare(
