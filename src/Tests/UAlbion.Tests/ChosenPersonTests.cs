@@ -25,17 +25,18 @@ public class ChosenPersonTests
         MapId map = Base.Map.Nakiridaani;
         IText Harbour() => tf.Format(new StringId(map.ToMapText(), 84));
 
+        string his = $" {game.Assets.LoadStringSafe(Base.SystemText.Meta_His)} ", her = $" {game.Assets.LoadStringSafe(Base.SystemText.Meta_Her)} ";
         var first = Harbour();
-        Assert.Contains("Tom and his companions", Read(first)); // Nobody has been named yet, so it is the leader
+        Assert.Contains(his, Read(first)); // Nobody has been named yet, so it is the leader
 
         game.Do("set_party_leader PartyMember.Sira 0 0");
         Assert.Contains("Sira", Read(tf.Format("{LEAD}{NAME}")));
         game.Do("set_party_leader PartyMember.Tom 0 0");
-        Assert.Contains(" her companions", Read(Harbour()));
-        Assert.Contains(" his companions", Read(first)); // Still the same when it is drawn again
+        Assert.Contains(her, Read(Harbour()));
+        Assert.Contains(his, Read(first)); // Still the same when it is drawn again
 
         Assert.Contains("Tom", Read(tf.Format("{LEAD}{NAME}")));
-        Assert.Contains(" his companions", Read(Harbour()));
+        Assert.Contains(his, Read(Harbour()));
     }
 
     /// <summary>Light that intoxicates Tom, and Rainer is lucky a moment later: the message at the bottom changed to "Rainer is intoxicated!"</summary>
