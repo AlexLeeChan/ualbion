@@ -184,7 +184,8 @@ public class ServiceTests
         var before = Values("Tom");
         var healthy = Values("Drirr");
 
-        for (int i = 0; i < 5; i++)
+        // Some of his values are 0 already. Which one it is every night is up to chance, so five nights may cost him nothing
+        for (int i = 0; i < 5 || i < 100 && Values("Tom").Sum() == before.Sum(); i++)
         {
             int sum = Values("Tom").Sum();
             bool canLose = Values("Tom").All(x => x > 0);
