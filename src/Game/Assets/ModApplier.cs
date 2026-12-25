@@ -328,10 +328,11 @@ public class ModApplier : GameComponent, IModApplier
                     modAsset = _assetLocator.LoadAsset(context, annotationWriter, null);
 #endif
                 }
-                catch (Exception e) when (assetLang != null && GetFallback(language) != null && !CoreUtil.IsCriticalException(e))
+                catch (Exception e) when (assetLang != null && (GetFallback(language) != null || node.GetProperty(AssetProps.Optional)) && !CoreUtil.IsCriticalException(e))
                 {
-                    // Nobody should lose more than the translation if its file is damaged
-                    Error($"[Language] {node.Filename} of {mod.Name} can't be read, {GetFallback(language)} is shown instead: {e.Message}");
+                    // Nobody should lose more than the translation if its file is damaged. For English, which has nothing to fall back to, that is
+                    // a correction of the published texts: the game can do without it, and the other languages need what is below
+                    Error($"[Language] {id} (number {id.Id}) in {node.Filename} of {mod.Name} can't be read, {GetFallback(language) ?? "the published edition"} is shown instead: {e.Message}");
                     continue;
                 }
 

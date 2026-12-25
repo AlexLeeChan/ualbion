@@ -10,6 +10,7 @@ using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Text;
@@ -142,6 +143,145 @@ public sealed class CorrectionTests : IDisposable
         var assets = Load("LATIN").Resolve<IAssetManager>();
         Assert.Equal("aa", assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame));
         Assert.Equal("ee", assets.LoadCharacterName(assets.LoadSheet(new SheetId(AssetType.NpcSheet, 17))));
+    }
+
+    /// <summary>
+    /// A damaged file costs its corrections and nothing else: the game starts, and the published texts are there. All other languages load the
+    /// English ones too, at least for what they don't have.
+    /// </summary>
+    [GameDataTheory]
+    [InlineData("system.json")]
+    [InlineData("items.json")]
+    [InlineData("MapText/300.json")]
+    [InlineData("EventText/003.json")]
+    [InlineData("word_corrections.json")]
+    [InlineData("names.json")]
+    public void DamagedFileTest(string file)
+    {
+        void Build(bool isPublished)
+        {
+            BuildMods();
+            Copy("Czech", TranslationMod, x => x.Replace("CZECH", "LATIN", StringComparison.Ordinal));
+            Write("system.json", new Dictionary<int, string> { [704] = "bb" }, TranslationMod);
+            if (!isPublished)
+            {
+                Write("system.json", new Dictionary<int, string> { [702] = "aa" });
+                Write("items.json", new Dictionary<int, string> { [46] = "cc" });
+                Write("MapText/300.json", new Dictionary<int, string> { [5] = "dd" });
+                Write("EventText/003.json", new Dictionary<int, string> { [0] = "ee" });
+                Write("word_corrections.json", new Dictionary<int, string> { [718] = "ff" });
+                Write("names.json", new Dictionary<string, string> { ["NpcSheet.17"] = "gg" });
+            }
+
+            HeadlessGame.Mods = ["Albion", TestMod, TranslationMod];
+        }
+
+        Dictionary<string, string> All(string language)
+        {
+            HeadlessGame.Settings = new TestSettings { Text = $$"""{ "User.Gameplay.Language": "{{language}}", "ConfigVersion": 1 }""" }; // From the start on
+            var exchange = HeadlessGame.LoadAssets();
+            exchange.Attach(new LogWatcher(_log));
+            var assets = exchange.Resolve<IAssetManager>();
+            Assert.Equal(language, V.User.Gameplay.Language.Read(exchange.Resolve<ISettings>()));
+            var result = new Dictionary<string, string>
+            {
+                ["system.json"] = assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame),
+                ["items.json"] = assets.LoadStringSafe(Base.ItemName.Pistol),
+                ["EventText/003.json"] = assets.LoadStringSafe(Text(AssetType.EventText, 3, 0)),
+                ["word_corrections.json"] = exchange.Resolve<IWordLookup>().GetShownText(Word(718)),
+                ["names.json"] = assets.LoadCharacterName(assets.LoadSheet(new SheetId(AssetType.NpcSheet, 17))),
+                ["MapText/300.json"] = string.Join('\n', Enumerable.Range(0, 60).Select(x => assets.LoadStringSafe(Text(AssetType.MapText, 300, x))))
+            };
+            Assert.DoesNotContain(result.Values, x => x.Contains("MISSING STRING", StringComparison.Ordinal));
+            return result;
+        }
+
+        Build(true);
+        var languages = Load().Resolve<IModApplier>().AvailableLanguages.Select(x => x.Id).ToList();
+        Assert.Superset(new HashSet<string> { English, "LATIN" }, languages.ToHashSet());
+        var published = languages.ToDictionary(x => x, All);
+        Build(false);
+        var corrected = languages.ToDictionary(x => x, All);
+        Assert.NotEqual(published[English][file], corrected[English][file]);
+
+        var path = Path.Combine(Folder(TestMod), "Texts", file);
+        var good = File.ReadAllText(path);
+        foreach (var damaged in new[] { good[..^3], "null", "[ 1 ]", "" })
+        {
+            File.WriteAllText(path, damaged);
+            foreach (var language in languages)
+            {
+                _log.Clear();
+                var found = All(language);
+                Assert.Equal(published[language][file], found[file]);
+                foreach (var other in corrected[language].Keys.Where(x => x != file))
+                    Assert.Equal(corrected[language][other], found[other]);
+                if (language == English && damaged.Length > 0 && (damaged, file) != ("null", "word_corrections.json")) // That says there are none
+                    Assert.Contains(_log, x => x.Contains("can't be read", StringComparison.Ordinal) && x.Contains(Path.GetDirectoryName(file) is { Length: > 0 } ? $"{int.Parse(Path.GetFileNameWithoutExtension(file))}" : file, StringComparison.Ordinal));
+            }
+        }
+    }
+
+    /// <summary>The list belongs to the language that is shown now, whatever was shown before in the same game</summary>
+    [GameDataFact]
+    public void CorrectedWordsGoWithTheirLanguageTest()
+    {
+        BuildMods();
+        Copy("Czech", TranslationMod, x => x.Replace("CZECH", "LATIN", StringComparison.Ordinal));
+        Write("system.json", new Dictionary<int, string> { [702] = "aa" }, TranslationMod);
+        Write("words2.json", new Dictionary<int, string> { [718] = "Dux" }, TranslationMod);
+        Write("word_corrections.json", new Dictionary<int, string> { [718] = "Caput" });
+        HeadlessGame.Mods = ["Albion", TestMod, TranslationMod];
+        var exchange = Load();
+        var words = exchange.Resolve<IWordLookup>();
+        foreach (var (language, shown) in new[] { (English, "Caput"), ("LATIN", "Dux"), (English, "Caput") })
+        {
+            exchange.Raise(new SetLanguageEvent(language), null);
+            Assert.Equal(shown, words.GetShownText(Word(718)));
+            Assert.Equal(shown == "Caput" ? Word(718) : WordId.None, words.Parse("caput"));
+        }
+    }
+
+    /// <summary>A list that is scrolled is as wide as its longest word, as it is shown and not as it was published</summary>
+    [GameDataFact]
+    public void WidthOfTheListTest()
+    {
+        const string longest = "Caput mundi et omnium rerum quae sunt et erunt";
+        float Width()
+        {
+            var game = new HeadlessGame();
+            game.Exchange.Raise(new SetLanguageEvent(English), null);
+            var window = new ConversationTopicWindow(1);
+            game.Exchange.Attach(window);
+            _ = window.GetWord(Enumerable.Range(700, 30).ToDictionary(Word, x => x == 718 ? WordStatus.Discussed : WordStatus.Mentioned)); // Far down in the list
+            float result = window.GetSize().X;
+            Assert.True(!HeadlessGame.Mods.Contains(TestMod) || result >= game.Exchange.Resolve<ITextManager>().Measure(new TextBlock(longest)).X);
+            Assert.DoesNotContain(ConversationPlayer.Descendants(window).OfType<UiTextBlock>(), x => x.Block.Text == longest); // It can't be seen yet
+            window.Remove();
+            return result;
+        }
+
+        var published = Width();
+        BuildMods();
+        Write("word_corrections.json", new Dictionary<int, string> { [718] = longest });
+        Assert.True(Width() > published + 40);
+    }
+
+    /// <summary>What the editor loads, without the cache of the game</summary>
+    [EditionTheory]
+    [InlineData("GERMAN")]
+    [InlineData("FRENCH")]
+    public void NamesWithoutTheCacheTest(string language)
+    {
+        BuildMods();
+        Write("names.json", new Dictionary<string, string> { ["NpcSheet.17"] = "ee" });
+        var exchange = Load();
+        var raw = new Game.Assets.RawAssetManager();
+        exchange.Attach(raw);
+        var id = new SheetId(AssetType.NpcSheet, 17);
+        Assert.Equal("ee", raw.LoadCharacterName(raw.LoadSheet(id)));
+        exchange.Raise(new SetLanguageEvent(language), null);
+        Assert.Equal(raw.LoadSheet(id).GetName(language), raw.LoadCharacterName(raw.LoadSheet(id)));
     }
 
     /// <summary>What the player finds in the list of words</summary>
