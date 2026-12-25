@@ -7,15 +7,17 @@ public struct KeyBinding : IEquatable<KeyBinding>
 {
     public Key Key { get; }
     public ModifierKeys Modifiers { get; }
-    public KeyBinding(Key key, ModifierKeys modifiers) { Key = key; Modifiers = FilterModifiers(modifiers); }
+    public KeyBinding(Key key, ModifierKeys modifiers) { Key = key; Modifiers = Simplify(modifiers); }
 
-    static ModifierKeys FilterModifiers(ModifierKeys modifiers) =>
-        modifiers & (ModifierKeys.LeftShift
-            | ModifierKeys.RightShift
-            | ModifierKeys.LeftControl
-            | ModifierKeys.RightControl
-            | ModifierKeys.LeftAlt
-            | ModifierKeys.RightAlt);
+    // The right ones are as good as the left ones. The lock keys and the keys of Windows don't matter
+    static ModifierKeys Simplify(ModifierKeys modifiers)
+    {
+        var result = ModifierKeys.None;
+        if ((modifiers & (ModifierKeys.LeftShift | ModifierKeys.RightShift)) != 0) result |= ModifierKeys.LeftShift;
+        if ((modifiers & (ModifierKeys.LeftControl | ModifierKeys.RightControl)) != 0) result |= ModifierKeys.LeftControl;
+        if ((modifiers & (ModifierKeys.LeftAlt | ModifierKeys.RightAlt)) != 0) result |= ModifierKeys.LeftAlt;
+        return result;
+    }
 
     public bool Equals(KeyBinding other) { return Key == other.Key && Modifiers == other.Modifiers; }
     public override bool Equals(object obj) { return obj is KeyBinding other && Equals(other); }

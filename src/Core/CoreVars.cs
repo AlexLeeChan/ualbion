@@ -48,6 +48,8 @@ public class CoreVars
         public IntVar WindowPosY { get; } = new(Library, "Core.UI.Window.Y", 32);
         public IntVar WindowWidth { get; } = new(Library, "Core.UI.Window.W", 720);
         public IntVar WindowHeight { get; } = new(Library, "Core.UI.Window.H", 480);
+        public BoolVar WindowMaximized { get; } = new(Library, "Core.UI.Window.Maximized", false);
+        public BoolVar Fullscreen { get; } = new(Library, "Core.UI.Fullscreen", false); // The four numbers above are those of the window that one comes back to
         public StringVar ImGuiLayout { get; } = new(Library, "Core.UI.ImGuiLayout", "");
     }
 }

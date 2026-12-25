@@ -86,7 +86,8 @@ public abstract class NativeMenuDialog : Dialog
         On<CloseWindowEvent>(e => { e.Propagating = false; OnCancel(); });
     }
 
-    void Rebuild()
+    /// <summary>When a label is another one now</summary>
+    protected void Rebuild()
     {
         Widgets.Clear();
         BuildWidgets();

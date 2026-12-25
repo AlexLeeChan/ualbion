@@ -1,5 +1,6 @@
 using System.Linq;
 using UAlbion.Api.Settings;
+using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Game.Events;
 
@@ -11,8 +12,14 @@ public class ModernOptionsMenu : NativeMenuDialog
 {
     protected override string Title => Text(Base.SystemText.MainMenu_Options);
 
+    public ModernOptionsMenu() => On<FullscreenChangedEvent>(_ => Rebuild()); // Also by the keys
+
     protected override void BuildWidgets()
     {
+        bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
+        AddHeader(Heading(Base.UAlbionString.Display));
+        AddButton($"{Text(Base.UAlbionString.DisplayMode)}: {Text(isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed)}", () => Raise(new SetFullscreenEvent(!isFullscreen)));
+
         AddHeader(Heading(Base.UAlbionString.Audio));
         AddSlider(Text(Base.SystemText.Options_MusicVolume), () => ReadVar(V.User.Audio.MusicVolume), x => Raise(new SetMusicVolumeEvent(x)), 0, 127);
         AddSlider(Text(Base.SystemText.Options_FXVolume), () => ReadVar(V.User.Audio.FxVolume), x => Raise(new SetFxVolumeEvent(x)), 0, 127);

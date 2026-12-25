@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Collections.Generic;
 using UAlbion.Api.Settings;
+using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -17,7 +18,11 @@ public class OptionsMenu : ModalDialog
     int _combatDelay;
     int _combatDetail;
 
-    public OptionsMenu() : base(DialogPositioning.Center) => On<LanguageChangedEvent>(_ => Build());
+    public OptionsMenu() : base(DialogPositioning.Center)
+    {
+        On<LanguageChangedEvent>(_ => Build());
+        On<FullscreenChangedEvent>(_ => Build()); // Also by the keys
+    }
 
     protected override void Subscribed()
     {
@@ -45,7 +50,13 @@ public class OptionsMenu : ModalDialog
             elements.Add(new Spacing(0, 2));
         }
 
+        bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
         elements.AddRange([
+            new Label(Base.UAlbionString.DisplayMode),
+            new HorizontalStacker(
+                new Button(Base.UAlbionString.Windowed) { IsPressed = !isFullscreen }.OnClick(() => Raise(new SetFullscreenEvent(false))),
+                new Button(Base.UAlbionString.Fullscreen) { IsPressed = isFullscreen }.OnClick(() => Raise(new SetFullscreenEvent(true)))),
+            new Spacing(0, 2),
             new Label(Base.SystemText.Options_MusicVolume),
             new Slider(() => _musicVolume, x => _musicVolume = x, 0, 127),
             new Spacing(0,2),

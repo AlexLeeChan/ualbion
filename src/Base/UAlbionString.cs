@@ -28,4 +28,7 @@ public enum UAlbionString
     UnnamedSave = 24,
     Autosave = 25,
     CannotSaveNow = 26,
+    DisplayMode = 27,
+    Windowed = 28,
+    Fullscreen = 29,
 }

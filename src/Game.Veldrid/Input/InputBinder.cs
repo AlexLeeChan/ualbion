@@ -120,6 +120,17 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             _ => false
         };
 
+    string FindAction(InputMode mode, Key key, ModifierKeys modifiers)
+    {
+        var binding = new KeyBinding(key, modifiers);
+        if (_bindings[mode].TryGetValue(binding, out var action) || _bindings[InputMode.Global].TryGetValue(binding, out action))
+            return action.Trim();
+
+        // On many keyboards, e.g. Czech and German ones, the right Alt is AltGr, and Windows reports it as Ctrl + Alt
+        const ModifierKeys altGr = ModifierKeys.RightAlt | ModifierKeys.LeftControl;
+        return (modifiers & altGr) == altGr ? FindAction(mode, key, modifiers & ~ModifierKeys.LeftControl) : null;
+    }
+
     void OnKeyboard(KeyboardInputEvent e)
     {
         var inputManager = Resolve<IInputManager>();
@@ -140,17 +151,18 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             if (IsModifier(keyEvent.Physical))
                 continue;
 
-            var binding = new KeyBinding(keyEvent.Physical, keyEvent.Modifiers);
             var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
             if (mode == InputMode.TextEntry)
                 continue;
 
-            if (!_bindings[mode].TryGetValue(binding, out var action))
-                if (!_bindings[InputMode.Global].TryGetValue(binding, out action))
-                    continue;
+            if (FindAction(mode, keyEvent.Physical, keyEvent.Modifiers) is not { } action)
+                continue;
 
-            action = action.Trim();
             if (action.StartsWith('+')) // Continuous actions are handled later
+                continue;
+
+            // Whoever holds Alt+Enter a little longer wants the full screen once, and not back and forth many times per second
+            if (keyEvent.Repeat && new KeyBinding(keyEvent.Physical, keyEvent.Modifiers).Modifiers != ModifierKeys.None)
                 continue;
 
             if (action == "!loadprevmap")
@@ -174,14 +186,8 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
         // Handle continuous bindings
         foreach (var key in _pressedKeys)
         {
-            var binding = new KeyBinding(key, Modifiers);
             var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
-            if (!_bindings[mode].TryGetValue(binding, out var action))
-                if (!_bindings[InputMode.Global].TryGetValue(binding, out action))
-                    continue;
-
-            action = action.Trim();
-            if (!action.StartsWith('+'))
+            if (FindAction(mode, key, Modifiers) is not { } action || !action.StartsWith('+'))
                 continue;
 
             var actionEvent = Event.Parse(action[1..], out _);

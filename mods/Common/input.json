@@ -3,6 +3,7 @@
   "Global": {
     "Alt+F4": "quit",
     "Alt+Enter": "e:toggle_fullscreen",
+    "Alt+KeypadEnter": "e:toggle_fullscreen",
     "Ctrl+M": "mute",
 
     "Alt+1": "set_language English",
