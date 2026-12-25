@@ -320,7 +320,7 @@ public sealed class LanguageTests : IDisposable
         Assert.Contains("LANGUAGE", menu.Labels);
         menu.Render(new Rectangle(0, 0, 360, 240), 1, null);
         var window = game.Exchange.Resolve<IGameWindow>();
-        Assert.True(menu.Places.Count() > 6);
+        Assert.True(menu.Places.Count() >= 6); // Four sliders, the language, and the way out
         Assert.All(menu.Places, x => Assert.InRange(x.Bottom, 1, window.PixelHeight)); // Nothing falls off the screen
         Assert.Equal(menu.Places.Count(), menu.Places.Select(x => x.Y).Distinct().Count());
         PressUntil(Czech);

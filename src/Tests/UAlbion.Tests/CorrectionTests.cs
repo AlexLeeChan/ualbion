@@ -10,6 +10,8 @@ using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Dialogs;
+using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Text;
 using UAlbion.Tools.Translation;
 using Xunit;
@@ -124,6 +126,25 @@ public sealed class CorrectionTests : IDisposable
         Assert.Equal([[546, 1151, 1152]], Meanings(words, 1151)); // Still one word
         Assert.Equal([[718], [600]], Meanings(words, 718)); // One form for two: both answers, that of the chosen one first
         Assert.Equal([[600], [718]], Meanings(words, 600));
+    }
+
+    /// <summary>What the player finds in the list of words</summary>
+    [GameDataFact]
+    public void CorrectedWordIsInTheListTest()
+    {
+        BuildMods();
+        Write("word_corrections.json", new Dictionary<int, string> { [718] = "Caput|capita" });
+        var game = new HeadlessGame();
+        game.Exchange.Raise(new SetLanguageEvent(English), null);
+        var window = new ConversationTopicWindow(1);
+        game.Exchange.Attach(window);
+        _ = window.GetWord(new Dictionary<WordId, WordStatus> { [Word(718)] = WordStatus.Mentioned, [Word(719)] = WordStatus.Discussed });
+        window.GetSize();
+        var shown = ConversationPlayer.Descendants(window).OfType<UiTextBlock>().Select(x => x.Block.Text).ToList();
+        Assert.Contains(shown, x => x.Contains("Caput", StringComparison.Ordinal));
+        Assert.Contains(shown, x => x.Contains(game.Assets.LoadStringSafe(Word(719)), StringComparison.Ordinal));
+        Assert.DoesNotContain(shown, x => x.Contains(game.Assets.LoadStringSafe(Word(718)), StringComparison.Ordinal));
+        window.Remove();
     }
 
     /// <summary>A translation has the markers of the published edition. What it doesn't have comes from the corrected one</summary>
