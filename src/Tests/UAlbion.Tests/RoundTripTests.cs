@@ -65,6 +65,17 @@ public class RoundTripTests(ITestOutputHelper output)
         }
     }
 
+    // Until so many steps have begun. The clock can stand still for good when something goes wrong, e.g. in front of a chest
+    static void GoSteps(HeadlessGame game, Watcher watcher, int count, Action afterEveryPicture = null)
+    {
+        int goal = watcher.Steps + count;
+        for (int pictures = 0; watcher.Steps < goal; pictures++)
+        {
+            Assert.True(pictures < 1000, $"The clock stands still after {watcher.Steps} steps");
+            Go(game, 0.03f, afterEveryPicture);
+        }
+    }
+
     static BaseMapData Data(HeadlessGame game) => (BaseMapData)game.Exchange.Resolve<IMapManager>().Current.MapData;
     static bool IsOnTrip(MapNpc npc) => !npc.Id.IsNone && npc.Movement == NpcMovement.Waypoints2;
     static Npc3D Person(HeadlessGame game, int number) => game.Exchange.Resolve<INpcBodies>().All.First(x => x.Number == number);
@@ -245,8 +256,7 @@ public class RoundTripTests(ITestOutputHelper output)
         var person = Person(game, ball);
         foreach (bool sameTime in new[] { true, false })
         {
-            for (int step = watcher.Steps; watcher.Steps < step + 2;) // Not at the end yet, there he is sent back
-                Go(game, 0.03f);
+            GoSteps(game, watcher, 2); // Not at the end yet, there he is sent back
             Go(game, 0.5f);
             Assert.True(Vector2.Distance(middle, person.Position) > 1);
 
@@ -258,12 +268,11 @@ public class RoundTripTests(ITestOutputHelper output)
             }
             game.Do($"npc_on {ball}");
             int now = watcher.Steps;
-            while (watcher.Steps == now)
+            GoSteps(game, watcher, 1, () =>
             {
-                Go(game, 0.03f);
                 if (watcher.Steps == now)
                     Assert.Equal(middle, person.Position);
-            }
+            });
 
             Go(game, 1);
             Assert.InRange(Vector2.Distance(middle, person.Position), 0.8f, 1.3f); // Half of the way to the second entry
@@ -291,18 +300,15 @@ public class RoundTripTests(ITestOutputHelper output)
             {
                 if (again)
                 {
-                    for (int step = watcher.Steps; watcher.Steps < step + 2;)
-                        Go(game, 0.03f);
+                    GoSteps(game, watcher, 2);
                     Go(game, 0.1f);
                     Assert.True(state.WaypointIndex > 1);
                     game.Do($"npc_off {number}");
                     game.Do($"npc_on {number}");
                 }
 
-                int now = watcher.Steps;
                 Assert.Equal((start.X, start.Y, start.X, start.Y, 0), Way(state));
-                while (watcher.Steps == now)
-                    Go(game, 0.03f);
+                GoSteps(game, watcher, 1);
                 var next = Data(game).Npcs[number].Waypoints[1];
                 Assert.Equal((start.X, start.Y, next.X, next.Y, 1), Way(state));
             }
@@ -317,8 +323,7 @@ public class RoundTripTests(ITestOutputHelper output)
     {
         var (game, watcher) = Play($"Map.{map} 5 5");
         game.Do($"npc_on {number}");
-        for (int step = watcher.Steps; watcher.Steps < step + 3;)
-            Go(game, 0.03f);
+        GoSteps(game, watcher, 3);
         Go(game, 0.2f);
 
         var before = Way(game.State.Npcs[number]);
