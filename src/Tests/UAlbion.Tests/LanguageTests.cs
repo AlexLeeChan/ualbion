@@ -529,6 +529,52 @@ public sealed class LanguageTests : IDisposable
         Assert.True(Has(twice, "Druhá odpověď"));
     }
 
+    /// <summary>A page of a conversation ends between two lines, also after empty ones, and nothing is left out between two pages</summary>
+    [GameDataFact]
+    public void PagesOfLongTalksTest()
+    {
+        var game = new HeadlessGame();
+        var formatter = game.Exchange.Resolve<ITextFormatter>();
+        int longOnes = 0, withEmptyLines = 0;
+        foreach (var set in AssetMapping.Global.EnumerateAssetsOfType(AssetType.EventText))
+        {
+            int count = game.Assets.LoadStringSet(new StringSetId(set.Type, set.Id), null)?.Count ?? 0;
+            for (int i = 0; i < count; i++)
+            {
+                var id = new StringId(new StringSetId(set.Type, set.Id), (ushort)i);
+                if (game.Assets.LoadStringSafe(id).Length < 400)
+                    continue;
+
+                var window = new ConversationTextWindow(1);
+                game.Exchange.Attach(window);
+                window.Show(formatter.Format(id), null);
+                window.Render(new Rectangle(0, 0, 360, 192), 0, null);
+                var ui = ConversationPlayer.Descendants(window).OfType<UiText>().Single();
+                if (ui.MaxScrollOffset > 0)
+                {
+                    longOnes++;
+                    var heights = ConversationPlayer.Descendants(ui).OfType<UiTextLine>().Select(x => x.Height).ToList();
+                    if (ConversationPlayer.Descendants(ui).OfType<UiTextLine>().Any(x => x.Width == 0))
+                        withEmptyLines++;
+
+                    var edges = new HashSet<int> { 0 };
+                    foreach (var height in heights)
+                        edges.Add(edges.Max() + height);
+
+                    for (int page = 0; page <= ui.MaxScrollOffset; page = page == ui.MaxScrollOffset ? int.MaxValue : Math.Min(ui.MaxScrollOffset, page + ui.PageSize))
+                    {
+                        Assert.True(edges.Contains(page), $"{id}: the page at {page} begins in the middle of a line");
+                        Assert.True(edges.Contains(page + ui.PageSize), $"{id}: the page at {page} ends in the middle of a line");
+                    }
+                }
+
+                window.Remove();
+            }
+        }
+
+        Assert.True(longOnes > 5 && withEmptyLines > 1, $"{longOnes} texts with more than a page, {withEmptyLines} of them with empty lines");
+    }
+
     /// <summary>A change of the colour or of the style doesn't glue two words together. The original writes the space before the code, after it or both</summary>
     [GameDataTheory]
     [InlineData("It says: {INK 006} City Park Hotel.", "It says: City Park Hotel.")]
