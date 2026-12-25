@@ -26,6 +26,7 @@ static class Program
         Translation check FOLDER [REPORT]       looks for mistakes
         Translation loaded REPORT MOD           from the root of a copy of the game: what is the same in the language of the mod, although it can be read
         Translation import FOLDER MODFOLDER     checks, then writes the folder Texts of the mod. Texts with errors are left out
+        Translation corrections FILE MODFOLDER  the same with a list of corrections of the English edition, for mods/English
         """;
 
     static int Main(string[] args)
@@ -46,6 +47,12 @@ static class Program
         }
 
         AssetSystem.LoadEvents();
+        if (args[0] == "corrections" && args.Length > 2 && IsInRepository(Path.GetFullPath(args[2])))
+        {
+            Console.WriteLine($"{args[2]} belongs to a repository. The texts of the game must not get there.");
+            return 2;
+        }
+
         if (args[0] == "loaded" && args.Length > 2)
             return Loaded(folder, args[2]);
 
@@ -61,20 +68,31 @@ static class Program
             case "import" when args.Length > 2:
             {
                 var blocks = Load(folder);
-                var problems = Check(blocks, texts, folder, assets);
-                int result = Report(problems, Path.Combine(folder, "report.txt"));
-                var broken = problems.Where(x => x.Severity == Severity.Error).Select(x => x.Key).ToHashSet();
-                var target = Path.Combine(Path.GetFullPath(args[2]), "Texts");
-                if (!File.Exists(Path.Combine(args[2], "modinfo.json")))
-                    throw new InvalidOperationException($"{args[2]} is no mod");
-
-                var files = ModWriter.Build(blocks.Where(x => !broken.Contains(x.Keys[0])));
-                ModWriter.Write(target, files);
-                Console.WriteLine($"{files.Sum(x => x.Value.Count)} texts in {files.Count} files of {target}, {broken.Count} with errors left out");
-                return result;
+                return Import(blocks, Check(blocks, texts, folder, assets), Path.Combine(folder, "report.txt"), args[2], false);
+            }
+            case "corrections" when args.Length > 2:
+            {
+                var known = texts.Texts.ToDictionary(x => x.Key, x => x);
+                var blocks = Corrections.Parse(File.ReadLines(folder), known);
+                var checker = new Checker(GetSettings(Path.GetDirectoryName(folder), assets) with { IsCorrection = true });
+                return Import(blocks, blocks.SelectMany(checker.Check).Concat(Corrections.Check(blocks, known, texts.Answers)).ToList(), Path.ChangeExtension(folder, ".report.txt"), args[2], true);
             }
             default: Console.WriteLine(Usage); return 2;
         }
+    }
+
+    static int Import(List<TranslationBlock> blocks, List<Problem> problems, string report, string mod, bool areCorrections)
+    {
+        int result = Report(problems, report);
+        var broken = problems.Where(x => x.Severity == Severity.Error).Select(x => x.Key).ToHashSet();
+        var target = Path.Combine(Path.GetFullPath(mod), "Texts");
+        if (!File.Exists(Path.Combine(mod, "modinfo.json")))
+            throw new InvalidOperationException($"{mod} is no mod");
+
+        var files = ModWriter.Build(blocks.Where(x => !broken.Contains(x.Keys[0])), areCorrections);
+        ModWriter.Write(target, files);
+        Console.WriteLine($"{files.Sum(x => x.Value.Count)} texts in {files.Count} files of {target}, {broken.Count} with errors left out");
+        return result;
     }
 
     static int Loaded(string report, string mod)

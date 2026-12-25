@@ -25,7 +25,8 @@ public record Problem(string Key, Severity Severity, string Rule, string Message
 /// <param name="IsLetter">Whether the fonts have it</param>
 /// <param name="Width">Width in points of the screen, which has 360</param>
 /// <param name="Glossary">Terms of the original and what one of the translated words has to begin with. Several possibilities are separated by '|'</param>
-public record CheckerSettings(Func<char, bool> IsLetter, Func<string, int> Width, IReadOnlyDictionary<string, string> Glossary);
+/// <param name="IsCorrection">The language stays the same, so what is only right for Czech doesn't matter</param>
+public record CheckerSettings(Func<char, bool> IsLetter, Func<string, int> Width, IReadOnlyDictionary<string, string> Glossary, bool IsCorrection = false);
 
 /// <summary>What can be found in a translation without understanding it.</summary>
 public partial class Checker(CheckerSettings settings)
@@ -205,7 +206,9 @@ public partial class Checker(CheckerSettings settings)
             var (expected, found) = (Codes(original, false), Codes(translation, false));
             var lost = Except(expected, found);
             var added = Except(found, expected);
-            if (lost.Count > 0 || added.Count > 0)
+            if ((lost.Count > 0 || added.Count > 0) && settings.IsCorrection && HasNote("codes"))
+                yield return new Problem(key, Severity.Note, "codes", $"no longer: {string.Join(' ', lost)}, new: {string.Join(' ', added)}");
+            else if (lost.Count > 0 || added.Count > 0)
                 yield return Error("codes", $"missing: {string.Join(' ', lost)}, too many: {string.Join(' ', added)}");
             else if (!Codes(original, true).SequenceEqual(Codes(translation, true)))
                 yield return Error("codes", "blocks and values have to stay in their order");
@@ -221,7 +224,7 @@ public partial class Checker(CheckerSettings settings)
                 yield return Error("gender", "{GEND} without a person before it always takes the first form. A value like %s is no person");
             if (people.Endings.Find(x => x.Split('|').Length != 3) is { } wrong)
                 yield return Error("gender", $"{{GEND {wrong}}} needs three forms: man|woman|thing");
-            if (people.Named.Count > 0 && !HasNote("gender") && FindMasculine(translation) is { } verb)
+            if (!settings.IsCorrection && people.Named.Count > 0 && !HasNote("gender") && FindMasculine(translation) is { } verb)
                 yield return Warn("gender", $"\"{verb}\" looks like a form for men only, although anybody can be meant: {{GEND ...}}, or a note that begins with \"gender\"");
 
             if (CountUnknown(original) != CountUnknown(translation))
@@ -235,7 +238,7 @@ public partial class Checker(CheckerSettings settings)
             yield return Error("letters", $"the fonts don't have {string.Join(' ', strange.Select(x => $"'{x}' (U+{(int)x:X4})"))}");
 
         // Quotes: „...“ and inside of them ‚...‘
-        if (plain.Contains('"', StringComparison.Ordinal) || plain.Contains('”', StringComparison.Ordinal))
+        if (!settings.IsCorrection && (plain.Contains('"', StringComparison.Ordinal) || plain.Contains('”', StringComparison.Ordinal)))
             yield return Warn("quotes", "straight or English quotes instead of „...“");
         bool isOpen = false, isWrong = false;
         foreach (Match quote in QuotePattern().Matches(plain))
@@ -259,6 +262,9 @@ public partial class Checker(CheckerSettings settings)
             yield return Warn("spaces", "two in a row");
         if (SpaceBeforeMarkPattern().IsMatch(WithValues(translation)) && !SpaceBeforeMarkPattern().IsMatch(WithValues(original)))
             yield return Warn("spaces", "before a punctuation mark");
+
+        if (settings.IsCorrection)
+            yield break;
 
         // Forgotten words
         var words = WordPattern().Matches(plain).Select(x => x.Value).ToList();

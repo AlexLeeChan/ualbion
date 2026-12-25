@@ -13,8 +13,10 @@ public static class ModWriter
 {
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    /// <param name="blocks">The texts</param>
+    /// <param name="areCorrections">For mods/English: the words get a file of their own, they don't replace the published ones</param>
     /// <returns>Texts by file and number</returns>
-    public static SortedDictionary<string, SortedDictionary<string, string>> Build(IEnumerable<TranslationBlock> blocks)
+    public static SortedDictionary<string, SortedDictionary<string, string>> Build(IEnumerable<TranslationBlock> blocks, bool areCorrections = false)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         var files = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
@@ -36,6 +38,7 @@ public static class ModWriter
                     case "system": Put("system.json", parts[1], block.Translation); break;
                     case "ui": Put("ualbion.json", parts[1], block.Translation); break;
                     case "item": Put("items.json", (Number(1) - 1).ToString(CultureInfo.InvariantCulture), block.Translation); break; // The set begins with the first item
+                    case "word" when areCorrections: Put("word_corrections.json", parts[1], block.Translation); break;
                     case "word":
                         Put($"words{Number(1) / 500 + 1}.json", parts[1], Checker.MainForm(block.Translation));
                         if (block.Translation.Contains('|', StringComparison.Ordinal))

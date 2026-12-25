@@ -305,6 +305,52 @@ public class TranslationToolTests
         }
     }
 
+    /// <summary>Corrections of the English edition: the language stays, so there is less to look for, but codes and words count</summary>
+    [Fact]
+    public void CorrectionsTest()
+    {
+        var texts = new[]
+        {
+            Text("map.300.1", "The harbor is north.", "Harbor"), Text("map.300.2", "{LEAD}{NAME} sees \"it\"."), Text("map.300.3", "a {WORDtrophy}"),
+            Text("word.600", "trophy"), Text("word.601", "price"), Text("word.602", "Trophy"), Text("word.603", "ladder")
+        }.ToDictionary(x => x.Key, x => x);
+        string[] lines =
+        [
+            "key\tclass\tEnglish\tGerman\tcorrected\twhy",
+            "map.300.1\tdirection\tThe harbor is north.\tx\tThe harbor is south.\ta",
+            "map.300.2\tletter\t{LEAD}{NAME} sees \"it\".\tx\tsees \"it\".\ta",
+            "word.600\tkeyword\ttrophy\tx\tprize|price\ta",
+            "word.602\tkeyword\tTrophy\tx\tprize\ta",
+            "",
+            "# left",
+            "word.601\tleft"
+        ];
+        var blocks = Corrections.Parse(lines, texts);
+        Assert.Equal(["map.300.1", "map.300.2", "word.600", "word.602"], blocks.SelectMany(x => x.Keys));
+        Assert.Equal(["Harbor"], blocks[0].Context);
+        Assert.Throws<FormatException>(() => Corrections.Parse(["", "map.300.1\tdirection"], texts));
+
+        var checker = new Checker(new CheckerSettings(x => x < 128, x => x.Length * 5, new Dictionary<string, string> { ["harbor"] = "x" }, true));
+        string Found(TranslationBlock block) => string.Join(' ', checker.Check(block).Select(x => $"{x.Severity} {x.Rule}"));
+        Assert.Equal("", Found(blocks[0]));
+        Assert.Equal("Error codes", Found(blocks[1]));
+        blocks[1].Notes[0] = "codes: b";
+        Assert.Equal("Note codes", Found(blocks[1]));
+
+        // One person must not have two answers to one form. 600 and 602 are one word already
+        var answers = new Dictionary<int, HashSet<string>> { [600] = ["A", "B"], [601] = ["B"], [602] = ["A"] };
+        var problem = Assert.Single(Corrections.Check(blocks, texts, answers));
+        Assert.Equal(("word.600", Severity.Error, true), (problem.Key, problem.Severity, problem.Message.Contains("and B can", StringComparison.Ordinal)));
+        answers[601] = ["C"];
+        Assert.Empty(Corrections.Check(blocks, texts, answers));
+        texts["map.300.1"] = Text("map.300.1", "Another one");
+        Assert.Equal("map.300.1", Assert.Single(Corrections.Check(blocks, texts, answers)).Key);
+
+        var files = ModWriter.Build(blocks, true);
+        Assert.Equal(["MapText/300.json", "word_corrections.json"], files.Keys);
+        Assert.Equal("prize|price", files["word_corrections.json"]["600"]);
+    }
+
     [Fact]
     public void PlainTextTest() => Assert.Equal("a b c", GameTexts.Plain("{INK 001}a^b {WORDx}{GEND c|d}"));
 }
