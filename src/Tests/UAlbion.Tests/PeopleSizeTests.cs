@@ -10,6 +10,7 @@ using UAlbion.Core.Visual;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
+using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
 using UAlbion.Game.Entities;
 using UAlbion.Game.Entities.Map2D;
@@ -113,7 +114,11 @@ public class PeopleSizeTests
         var manager = Everything.OfType<NpcManager2D>().Single();
         var people = ConversationPlayer.Descendants(manager).OfType<Npc2D>().Where(x => x.IsActive && x.State.Type != NpcType.Prop).ToList();
         Assert.True(people.Count > 3);
-        int beside = 0;
+        var figures = people.Where(x => PeopleSizes.IsFigure((SpriteId)x.State.SpriteOrGroup)).ToList();
+        var (first, second) = (figures[0], figures[1]); // One of them in front of the other
+        Raise(new NpcJumpEvent(second.Number, first.State.X, first.State.Y + 1));
+        Raise(new PrepareFrameEvent());
+        int beside = 0, behind = 0;
         foreach (var person in people)
         {
             var sprite = Everything.OfType<MapSprite>().SingleOrDefault(x => ReferenceEquals(x.SelectionCallback?.Invoke(), person));
@@ -136,7 +141,10 @@ public class PeopleSizeTests
                     }
 
                     Assert.NotNull(found);
-                    Assert.True(found == person || found.State.PixelY >= person.State.PixelY, $"{person} at {x}, {y}: {found}");
+                    var there = people.Where(p => p.Covers(tileX, tileY) || p.Covers(point)).ToList();
+                    Assert.True(there.All(p => p.State.PixelY <= found.State.PixelY), $"{person} at {x}, {y}: {found}");
+                    if (there.Any(p => p.State.PixelY < found.State.PixelY))
+                        behind++;
                     if (manager.FindPerson(tileX, tileY) == null)
                         beside++; // Only seen because he is larger
                 }
@@ -162,6 +170,7 @@ public class PeopleSizeTests
         }
 
         Assert.Equal(size > 0, beside > 0);
+        Assert.True(size == 0 || behind > 0);
     }
 
     /// <summary>The whole way from the pointer to the menu: at the hair of somebody, which is only there because he is larger</summary>
@@ -193,5 +202,11 @@ public class PeopleSizeTests
         var ofPerson = Ask(hair);
         Assert.Equal(ofPerson, Ask(Feet(sprite) - new Vector2(0, 8)));
         Assert.NotEqual(ofPerson, Ask(hair - new Vector2(0, 40)));
+
+        // While the right button is held the mark stays in the reach of the party, and somebody farther away isn't meant any more although the pointer is on him
+        var leader = _game.Exchange.Resolve<IParty>().Leader.GetPosition();
+        Assert.True(MathF.Abs(hair.X / 16 - leader.X) > 4 || MathF.Abs(hair.Y / 16 - leader.Y) > 4);
+        Raise(new UiRightClickEvent());
+        Assert.NotEqual(ofPerson, Ask(hair));
     }
 }

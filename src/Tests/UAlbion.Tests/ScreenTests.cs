@@ -579,6 +579,27 @@ public sealed class ScreenTests : IDisposable
         Assert.Equal(float.Parse(drawn.Split(' ')[0], CultureInfo.InvariantCulture), camera.Magnification);
     }
 
+    /// <summary>Near the edge of a map it depends on the size how far the camera goes. It is there at once, and doesn't travel there while one watches</summary>
+    [GameDataFact]
+    public void AtTheEdgeOfTheMapTheCameraIsThereAtOnce()
+    {
+        ((GameWindow)Game.Exchange.Resolve<IGameWindow>()).ResizeWindow(1920, 1080);
+        Game.Do("new_game Map.Nakiridaani 8 8");
+        Game.Run(0.2f);
+        var camera = Game.Exchange.Resolve<ISceneManager>().ActiveScene.Camera;
+        Vector2? last = null;
+        foreach (int size in (int[])[2, 0, 1, 2])
+        {
+            V.User.Gameplay.MapSize.Write(Settings, size);
+            Raise(new EngineUpdateEvent(0.001f)); // The next picture
+            var atOnce = new Vector2(camera.Position.X, camera.Position.Y);
+            Game.Run(3);
+            Assert.InRange(Vector2.Distance(atOnce, new Vector2(camera.Position.X, camera.Position.Y)), 0, 0.02f);
+            Assert.True(last == null || Vector2.Distance(last.Value, atOnce) > 5); // It is another place
+            last = atOnce;
+        }
+    }
+
     /// <summary>The window becomes the full screen during a scene, or the other way round: the map stays as large as the interface, and is right again afterwards</summary>
     [GameDataFact]
     public void AnotherWindowDuringAScene()

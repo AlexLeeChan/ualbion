@@ -50,6 +50,11 @@ public class SaveThumbnailTests
             Draw(200); // 20 seconds on the map
             Assert.Equal(0, card.Readings);
 
+            game.Exchange.Raise(new SaveGameEvent(98, "test"), null); // The picture of now and not an older one
+            Assert.Equal(1, card.Readings);
+            card.Readings = 0;
+            Draw(1);
+
             game.Exchange.Raise(new PushSceneEvent(SceneId.MainMenu), null);
             Assert.Equal(1, card.Readings); // The map is still there
             Draw(50);
