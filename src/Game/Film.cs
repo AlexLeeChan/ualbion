@@ -77,7 +77,7 @@ public class Film : GameComponent
         background.MutablePixelData[0] = 0xff000000;
         AttachChild(new ScreenPicture(BuildSprite(background, DrawLayer.InterfaceOverlay + 0x10), null));
         _picture = AttachChild(BuildSprite(_texture, DrawLayer.InterfaceOverlay + 0x11));
-        _sides = AttachChild(new PictureSides(() => _texture, 0, DrawLayer.InterfaceOverlay + 0x11));
+        _sides = AttachChild(new PictureSides(DrawLayer.InterfaceOverlay + 0x12));
         Place();
 
         Raise(new PushInputModeEvent(InputMode.Film));

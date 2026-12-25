@@ -19,7 +19,7 @@ using Xunit;
 
 namespace UAlbion.Tests;
 
-/// <summary>What is beside the screen of the original (3:2) when the window is wider: the pictures go on up to its edges</summary>
+/// <summary>What is beside the screen of the original (3:2) when the window is wider: stone and fights go on up to its edges, pictures end softly</summary>
 [Collection(GameDataCollection.Name)]
 public class SidesTests
 {
@@ -92,40 +92,51 @@ public class SidesTests
         var menu = new ClassicMenuBackdrop();
         _game.Exchange.Attach(menu);
         AssertCovered(Row(-0.7f, x => x.RenderOrder == (DrawLayer)0x2F2), "status bar of the menu");
-        Assert.NotEmpty(Row(0, x => x.RenderOrder == (DrawLayer)0x2F1));
+        Assert.Single(Row(0, x => x.RenderOrder == (DrawLayer)0x2F1)); // The picture isn't there a second time
+        Assert.Equal(2 * width > 3 * height + 4, Row(0, x => x.RenderOrder == (DrawLayer)0x2F2).Count > 0);
         menu.Remove();
     }
 
-    /// <summary>A picture that shows something fades away beside itself, the farther the darker, and is as in a mirror</summary>
+    /// <summary>A picture that shows something ends where it always did, but softly: its own last pixels go to black, and nothing is invented beside it</summary>
     [GameDataTheory]
-    [InlineData(1920, 1080, 75)] // 33 pixels of the original on each side, in strips of 2 pixels of the window
-    [InlineData(2560, 1080, 235)]
-    [InlineData(1440, 960, 0)]
-    [InlineData(1280, 1024, 0)]
-    public void PicturesFadeAwayBesideThemselves(int width, int height, int strips)
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1080)]
+    [InlineData(1920, 1009)]
+    [InlineData(1440, 960, false)] // No room beside it
+    [InlineData(1280, 1024, false)]
+    public void PicturesEndSoftly(int width, int height, bool fades = true)
     {
         Open(width, height);
         var texture = new SimpleTexture<uint>(null, "picture", 360, 240, [new Region(0, 0, 360, 240, 360, 240, 0)]);
         var sprite = new Sprite(SpriteId.None, DrawLayer.InterfaceOverlay, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => texture);
         _game.Exchange.Attach(new ScreenPicture(sprite, new Rectangle(0, 0, 360, 240), true));
-        var parts = Row(0, x => x.Texture == texture);
-        AssertCovered(parts, "picture");
-        var faded = parts.Where(x => x.Opacity < 1).OrderBy(x => x.From).ToList();
-        Assert.Equal(2 * strips, faded.Count);
-        var left = faded.Take(strips).Select(x => x.Opacity).ToList();
-        Assert.Equal(left.Order(), left);
-        Assert.True(strips == 0 || left[^1] > 0.95f && left[0] < 0.12f);
-        Assert.Equal(left, faded.Skip(strips).Select(x => x.Opacity).Reverse().ToList());
-        Assert.All(left, x => Assert.InRange(x, 0.07f, 0.999f));
+        float left = sprite.Position.X, right = sprite.Position.X + sprite.Size.X;
+        var picture = Assert.Single(Row(0, x => x.Texture == texture)); // Once and whole
+        Assert.Equal((left, right, 1f), picture);
 
-        // The first pixel beside the edge is the last one before it
-        var batch = ConversationPlayer.Descendants((IComponent)_game.Exchange.Resolve<IBatchManager<SpriteKey, SpriteInfo>>()).OfType<MockSpriteBatch<SpriteInfo>>().Single(x => x.Key.Texture == texture);
-        foreach (var x in batch.Instances.ToArray().Where(x => x.Size.X < 0))
+        var shade = Row(0, x => x.RenderOrder == DrawLayer.InterfaceOverlay + 1).OrderBy(x => x.From).ToList();
+        if (!fades)
         {
-            float edge = x.Position.X <= 0 ? sprite.Position.X : sprite.Position.X + sprite.Size.X; // Turned over there
-            float seen = (edge - x.Position.X + edge - sprite.Position.X) / sprite.Size.X; // What is as far on the other side
-            Assert.Equal(seen, x.TexPosition.X, 0.002f);
+            Assert.Empty(shade);
+            return;
         }
+
+        var window = _game.Exchange.Resolve<IGameWindow>();
+        float pixel = 2f / window.PixelWidth;
+        float wide = PictureSides.FadeWidth * window.GuiScale * pixel;
+        int count = shade.Count / 2;
+        Assert.Equal(2 * count, shade.Count);
+        for (int i = 0; i < count; i++)
+        {
+            var (a, b) = (shade[i], shade[^(i + 1)]);
+            Assert.Equal(a.Opacity, b.Opacity); // Both sides are alike
+            Assert.Equal(a.From - left, right - b.To, pixel / 4);
+            Assert.Equal(i == 0 ? left : shade[i - 1].To, a.From, pixel / 4); // Without a gap, from the edge on
+            Assert.True(i == 0 || a.Opacity <= shade[i - 1].Opacity); // And lighter and lighter
+        }
+
+        Assert.InRange(shade[count - 1].To - left, wide - pixel, wide + 10 * pixel);
+        Assert.True(shade[0].Opacity > 0.98f && shade[count - 1].Opacity < 0.02f, $"{shade[0].Opacity} {shade[count - 1].Opacity}");
     }
 
     /// <summary>Beside a picture that is only a part of the screen one sees the map, as before</summary>

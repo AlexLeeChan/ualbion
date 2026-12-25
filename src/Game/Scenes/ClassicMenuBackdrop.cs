@@ -39,10 +39,10 @@ public class ClassicMenuBackdrop : GameComponent
         AttachChild(new VersionText());
     }
 
-    void Add(SpriteId id, int order, int frame, Rectangle place, bool goesOn) => AttachChild(new ScreenPicture(
+    void Add(SpriteId id, int order, int frame, Rectangle place, bool fades) => AttachChild(new ScreenPicture(
         new Sprite(id, Layer + (ushort)order, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft) { Frame = frame },
         place,
-        goesOn));
+        fades));
 
     sealed class VersionText : Dialog
     {

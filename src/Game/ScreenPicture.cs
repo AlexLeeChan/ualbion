@@ -18,13 +18,13 @@ public class ScreenPicture : Component
 
     /// <param name="sprite">Without transformation, positioned by its top left corner</param>
     /// <param name="place">Null = the whole window</param>
-    /// <param name="goesOn">Fading away beside it in a wide window, see <see cref="PictureSides"/></param>
-    public ScreenPicture(Sprite sprite, Rectangle? place, bool goesOn = false)
+    /// <param name="fades">It ends softly in a wide window, see <see cref="PictureSides"/></param>
+    public ScreenPicture(Sprite sprite, Rectangle? place, bool fades = false)
     {
         System.ArgumentNullException.ThrowIfNull(sprite);
         _sprite = AttachChild(sprite);
-        if (goesOn)
-            _sides = AttachChild(new PictureSides(() => _sprite.Texture, sprite.Frame, sprite.Layer));
+        if (fades)
+            _sides = AttachChild(new PictureSides(sprite.Layer + 1));
 
         _place = place;
         On<GameWindowResizedEvent>(_ => Update());

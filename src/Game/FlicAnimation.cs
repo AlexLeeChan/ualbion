@@ -37,7 +37,7 @@ public class FlicAnimation : GameComponent
     Action _continuation;
 
     /// <param name="area">Whatever is outside of it can't be seen</param>
-    /// <param name="isInFrontOfBlack">Then it goes on beside the area in a wide window</param>
+    /// <param name="isInFrontOfBlack">Then it ends softly in a wide window</param>
     public FlicAnimation(VideoId id, DrawLayer layer, int x, int y, Rectangle area, bool changesColours, bool isInFrontOfBlack = false)
     {
         _id = id;
