@@ -10,6 +10,11 @@
     "PaletteMapping": [ 0, 194, 219, 220, 221, 222 ],
     "HueOffset": 30
   },
+  "ink.Bronze": {
+    "PaletteLineColor": "Flesh7",
+    "PaletteMapping": [ 0, 194, 195, 232, 233, 234 ],
+    "HueOffset": 20
+  },
   "ink.YellowOrange": {
     "PaletteLineColor": "Yellow4",
     "PaletteMapping": [ 0, 219, 220, 221, 222, 223 ],

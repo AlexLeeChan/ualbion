@@ -529,6 +529,23 @@ public sealed class LanguageTests : IDisposable
         Assert.True(Has(twice, "Druhá odpověď"));
     }
 
+    /// <summary>Every colour that a text of the game asks for exists. Only 66 doesn't, one sign in Jirinaar has it by mistake</summary>
+    [GameDataFact]
+    public void InksOfTheTextsTest()
+    {
+        var assets = Load(null).Resolve<IAssetManager>();
+        var inks = UAlbion.Tools.Translation.LoadedTexts.Load(assets).Values
+            .SelectMany(x => System.Text.RegularExpressions.Regex.Matches(x ?? "", @"\{INK ?(\d+)\}"))
+            .Select(x => int.Parse(x.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            .Distinct()
+            .Order()
+            .ToList();
+
+        Assert.Equal([1, 2, 3, 6, 66], inks);
+        foreach (var ink in inks.Where(x => x != 66))
+            Assert.NotNull(assets.LoadFont(Base.Font.Regular, new InkId(AssetType.Ink, ink)));
+    }
+
     /// <summary>The list of words has one entry for each word of the translation, whatever the original does</summary>
     [GameDataFact]
     public void OneEntryForOneWordTest()
