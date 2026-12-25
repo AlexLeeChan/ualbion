@@ -9,6 +9,7 @@ using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
 using UAlbion.Game.Entities;
 using UAlbion.Game.State;
+using Direction = UAlbion.Formats.Direction;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -62,6 +63,17 @@ public class AbsentPeopleTests
 
         for (byte i = 0; i < 96; i++)
             game.Exchange.Raise(new NpcOffEvent(i), null);
+        game.Run(0.5f);
+        Assert.Empty(SeenPeople(game));
+
+        // Scenes put people on their places before they switch them on
+        for (byte i = 0; i < 96; i++)
+        {
+            game.Exchange.Raise(new NpcJumpEvent(i, 60, 62), null);
+            game.Exchange.Raise(new NpcTurnEvent(i, Direction.West), null);
+        }
+
+        Assert.Empty(SeenPeople(game));
         game.Run(0.5f);
         Assert.Empty(SeenPeople(game));
 
