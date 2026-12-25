@@ -261,11 +261,21 @@ public class ModApplier : GameComponent, IModApplier
                 var loadNode = new AssetNode(node);
                 var context = new AssetLoadContext(id, loadNode, mod.ModContext, language);
 
+                object modAsset;
+                try
+                {
 #if DEBUG
-                var modAsset = _assetLocator.LoadAsset(context, annotationWriter, filesSearched);
+                    modAsset = _assetLocator.LoadAsset(context, annotationWriter, filesSearched);
 #else
-                var modAsset = _assetLocator.LoadAsset(context, annotationWriter, null);
+                    modAsset = _assetLocator.LoadAsset(context, annotationWriter, null);
 #endif
+                }
+                catch (Exception e) when (assetLang != null && GetFallback(language) != null && !CoreUtil.IsCriticalException(e))
+                {
+                    // Nobody should lose more than the translation if its file is damaged
+                    Error($"[Language] {node.Filename} of {mod.Name} can't be read, {GetFallback(language)} is shown instead: {e.Message}");
+                    continue;
+                }
 
                 if (modAsset is IPatch patch)
                 {

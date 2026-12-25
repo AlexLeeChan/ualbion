@@ -19,6 +19,6 @@ public class TextPatchLoader : IAssetLoader
             return null;
 
         var bytes = s.Bytes(null, null, (int)s.BytesRemaining);
-        return new TextPatch(context.Json.Deserialize<IntStringDictionary>(bytes));
+        return new TextPatch(context.Json.Deserialize<IntStringDictionary>(bytes) ?? throw new FormatException("There are no texts in the file"));
     }
 }

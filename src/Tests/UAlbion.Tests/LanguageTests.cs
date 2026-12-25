@@ -494,6 +494,41 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal(2, entries.Count);
     }
 
+    /// <summary>A file that can't be read costs its texts, nothing else. Above all the options stay open</summary>
+    [GameDataTheory]
+    [InlineData("{ \"702\": \"aa")]
+    [InlineData("null")]
+    [InlineData("[ 1 ]")]
+    [InlineData("")]
+    public void DamagedFilesTest(string content)
+    {
+        var plain = Load(null).Resolve<IAssetManager>();
+        var english = (plain.LoadStringSafe(Base.SystemText.MainMenu_NewGame), plain.LoadStringSafe(Word(529)), plain.LoadCharacterName(plain.LoadSheet(Base.PartySheet.Tom)),
+            plain.LoadStringSafe(new StringId(new StringSetId(AssetType.MapText, 300), 2)));
+        BuildMod();
+        foreach (var file in new[] { "system.json", "ualbion.json", "items.json", "words2.json", "word_forms.json", "names.json", "MapText/300.json" })
+        {
+            Write(file, "");
+            File.WriteAllText(Path.Combine(_folder, "Texts", file), content);
+        }
+
+        Assert.DoesNotContain(Czech, Offered(Load(null)));
+        var assets = Load().Resolve<IAssetManager>();
+        Assert.Equal(english, (assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame), assets.LoadStringSafe(Word(529)), assets.LoadCharacterName(assets.LoadSheet(Base.PartySheet.Tom)),
+            assets.LoadStringSafe(new StringId(new StringSetId(AssetType.MapText, 300), 2))));
+
+        var game = new HeadlessGame();
+        foreach (var language in new[] { "ENGLISH", Czech })
+        {
+            game.Exchange.Raise(new SetLanguageEvent(language), null);
+            var menu = new OptionsMenu();
+            game.Exchange.Attach(menu);
+            menu.GetSize();
+            Assert.Contains("OK", Texts(menu));
+            menu.Remove();
+        }
+    }
+
     [GameDataFact]
     public void EveryStoryWordCanBeReachedTest()
     {
