@@ -420,7 +420,7 @@ public class MapMenuChainTests(ITestOutputHelper output)
                 int choice = tool == null ? -1 : game.Windows.OfType<ItemPromptDialog>().FirstOrDefault()?.Options.ToList().FindIndex(o => o.Slot.Item == tool.ItemId) ?? -1;
                 if (choice >= 0)
                     game.Exchange.Raise(new RespondEvent(choice + 1), null);
-                else if (listener != null && game.Windows.Any(w => w.GetType().Name == "NumericPromptDialog"))
+                else if (game.Windows.Any(w => w.GetType().Name == "NumericPromptDialog"))
                     game.Exchange.Raise(new CloseWindowEvent(), null); // Confirms the number
                 else if (talker != null && game.Exchange.Resolve<UAlbion.Game.Gui.Text.IConversationManager>().Conversation != null)
                     talker.Step(game);

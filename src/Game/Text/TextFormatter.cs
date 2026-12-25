@@ -412,7 +412,9 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
     DynamicText Build(Func<string> template, IList<(Token, object)> implicitTokens, object[] arguments)
     {
         var people = TryResolve<IGameState>() is { } state ? new People(state.Combatant, state.CurrentInventory, state.Leader, state.Subject, state.Victim, state.Weapon) : default;
-        ICharacterSheet before = null; // It is put together anew whenever it is drawn, and must say the same then
+        // It is put together anew whenever it is drawn, and must say the same then. If nobody has been named since the game was loaded, the
+        // original writes "its", as of a thing. We take the leader.
+        ICharacterSheet before = null;
         return new DynamicText(() =>
         {
             before ??= _chosen ?? TryResolve<IParty>()?.Leader?.Effective;
