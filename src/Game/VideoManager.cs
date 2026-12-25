@@ -205,15 +205,18 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
     void Cover(CommonColor colour)
     {
         HidesMap = true;
-        Add(new ScreenPicture(ScreenPicture.BuildArea(Resolve<ICommonColors>(), colour, NextLayer()), null));
+        Rectangle? place = IsInBackpack ? new(-Far, -Far, Screen.Width + 2 * Far, MapHeight + Far) : null; // Not the status bar
+        Add(new ScreenPicture(ScreenPicture.BuildArea(Resolve<ICommonColors>(), colour, NextLayer()), place));
     }
+
+    const int Far = 5000;
+    bool IsInBackpack => TryResolve<ISceneManager>()?.ActiveSceneId == SceneId.Inventory;
 
     /// <summary>Black around the screen of the original, for windows with another shape</summary>
     void AddFrame()
     {
-        const int far = 5000;
         _hasFrame = true;
-        Rectangle[] places = [new(-far, -far, far, 2 * far), new(Screen.Width, -far, far, 2 * far), new(0, -far, Screen.Width, far)];
+        Rectangle[] places = [new(-Far, -Far, Far, 2 * Far), new(Screen.Width, -Far, Far, 2 * Far), new(0, -Far, Screen.Width, Far)];
         foreach (var place in places)
             Add(new ScreenPicture(ScreenPicture.BuildArea(Resolve<ICommonColors>(), CommonColor.Black1, NextLayer()), place));
     }
@@ -224,8 +227,7 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
             Clear();
 
         // Maps are read in the backpack. It fills the screen, so their pictures have to be above it
-        bool isInBackpack = TryResolve<ISceneManager>()?.ActiveSceneId == SceneId.Inventory;
-        return (isInBackpack ? FirstLayerAboveBackpack : FirstLayer) + (ushort)_layers.Count;
+        return (IsInBackpack ? FirstLayerAboveBackpack : FirstLayer) + (ushort)_layers.Count;
     }
 
     void Add(IComponent layer)

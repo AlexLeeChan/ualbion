@@ -108,7 +108,9 @@ public class AnimationTests(ITestOutputHelper output)
         game.Exchange.Raise(new SetSceneEvent(scene), null);
         game.Exchange.Raise(new ShowPicEvent(Base.Picture.ColouredPlateMap, 0, 0), null);
 
-        var layers = ConversationPlayer.Descendants((VideoManager)game.Exchange.Resolve<IVideoManager>()).OfType<Sprite>().Select(x => x.Layer).ToList();
+        var pictures = ConversationPlayer.Descendants((VideoManager)game.Exchange.Resolve<IVideoManager>()).ToList();
+        Assert.Equal(isAbove ? 192 : null, pictures.OfType<ScreenPicture>().First().Place?.Bottom); // The windows leave the status bar free, and so do the pictures
+        var layers = pictures.OfType<Sprite>().Select(x => x.Layer).ToList();
         Assert.Equal(2, layers.Count); // Black, and the picture on it
         Assert.True(layers[0] < layers[1]);
         Assert.All(layers, x => Assert.Equal(isAbove, x > DrawLayer.Interface));
