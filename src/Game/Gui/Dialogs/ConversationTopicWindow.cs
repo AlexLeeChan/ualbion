@@ -5,7 +5,10 @@ using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
@@ -18,8 +21,13 @@ public class ConversationTopicWindow : ModalDialog
     /// <summary>The player typed something that isn't in the dictionary.</summary>
     public static readonly WordId UnknownWord = new(AssetType.Word, 0xfffe);
 
-    readonly List<WordId> _currentWords = [];
+    const int RowHeight = 13;
+    const int MaxRows = 11; // More don't fit on the screen together with the button, and a talk can bring thirty words
+    const int ScrollBarWidth = 6;
+    readonly List<(WordId Id, WordStatus Status)> _currentWords = [];
     AlbionTaskCore<WordId> _source;
+    int _first;
+    int _version;
 
     public ConversationTopicWindow(int depth) : base(DialogPositioning.Center, depth)
     {
@@ -39,7 +47,13 @@ public class ConversationTopicWindow : ModalDialog
             if (e.Option < 1 || e.Option > _currentWords.Count)
                 return;
 
-            OnWordSelected(_currentWords[e.Option - 1]);
+            OnWordSelected(_currentWords[e.Option - 1].Id);
+        });
+
+        On<UiScrollEvent>(e =>
+        {
+            e.Propagating = false;
+            Scroll(-Math.Sign(e.Delta));
         });
     }
 
@@ -65,35 +79,38 @@ public class ConversationTopicWindow : ModalDialog
         var lookup = Resolve<IWordLookup>();
         var language = ReadVar(V.User.Gameplay.Language);
 
+        _first = 0;
+        _version++;
         _currentWords.Clear();
-
-        var wordButtons = 
-            words
+        _currentWords.AddRange(words
             .GroupBy(x => lookup.GetText(x.Key, language)) // A translation can have one word for several, that is still one entry
             .Select(x => x.MinBy(y => y.Value))
             .OrderBy(x => x.Value)
             .ThenBy(x => lookup.GetText(x.Key, language), GetComparer(language))
-            .Select(x =>
-            {
-                _currentWords.Add(x.Key);
-                var color = x.Value switch
-                {
-                    WordStatus.Mentioned => Base.Ink.Yellow,
-                    WordStatus.Discussed => Base.Ink.White,
-                    _ => Base.Ink.Gray,
-                };
+            .Select(x => (x.Key, x.Value)));
 
-                var textElement = (IUiElement)new UiTextBuilder(x.Key).Ink(color);
-                return (IUiElement)new Button(textElement)
-                {
-                    Theme = ButtonTheme.Frameless
-                }.OnClick(() => OnWordSelected(x.Key));
-            }
-        ).ToArray();
-
-        if (wordButtons.Length > 0)
+        if (_currentWords.Count > 0)
         {
-            elements.Add(new GroupingFrame(new VerticalStacker(wordButtons)));
+            int count = Math.Min(MaxRows, _currentWords.Count);
+            IUiElement list = new VerticalStacker(Enumerable.Range(0, count).Select(BuildRow).ToArray());
+            if (_currentWords.Count > MaxRows)
+            {
+                // As wide as the longest one, whatever can be seen of them
+                var texts = Resolve<ITextManager>();
+                int width = _currentWords.Max(x => (int)texts.Measure(new TextBlock(Assets.LoadStringSafe(x.Id))).X) + 4;
+                list = new HorizontalStacker(
+                    new FixedSize(width, count * RowHeight, list),
+                    new Spacing(2, 0),
+                    new VerticalStacker(
+                        new Button("<") { Typematic = true }.OnClick(() => Scroll(-1)),
+                        new FixedSize(ScrollBarWidth, count * RowHeight - 26, new ScrollBar(
+                            CommonColor.BlueGrey4,
+                            ScrollBarWidth,
+                            () => (_first, _currentWords.Count, MaxRows))),
+                        new Button(">") { Typematic = true }.OnClick(() => Scroll(1))));
+            }
+
+            elements.Add(new GroupingFrame(list));
             elements.Add(new Spacing(0, 3));
         }
 
@@ -106,6 +123,38 @@ public class ConversationTopicWindow : ModalDialog
         AttachChild(new DialogFrame(new Padding(new VerticalStacker(elements), 3)) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
 
         return _source.Task;
+    }
+
+    void Scroll(int rows)
+    {
+        int first = Math.Clamp(_first + rows, 0, Math.Max(0, _currentWords.Count - MaxRows));
+        if (first == _first)
+            return;
+
+        _first = first;
+        _version++;
+    }
+
+    IUiElement BuildRow(int row)
+    {
+        var lookup = Resolve<IWordLookup>();
+        var language = ReadVar(V.User.Gameplay.Language);
+        var text = new DynamicText(() =>
+        {
+            var (id, status) = _currentWords[_first + row];
+            return [new TextBlock(Assets.LoadStringSafe(id))
+            {
+                ArrangementFlags = TextArrangementFlags.NoWrap,
+                InkId = status switch
+                {
+                    WordStatus.Mentioned => Base.Ink.Yellow,
+                    WordStatus.Discussed => Base.Ink.White,
+                    _ => Base.Ink.Gray
+                }
+            }];
+        }, _ => _version);
+
+        return new Button(new UiText(text)) { Theme = ButtonTheme.Frameless }.OnClick(() => OnWordSelected(_currentWords[_first + row].Id));
     }
 
     StringComparer GetComparer(string language)

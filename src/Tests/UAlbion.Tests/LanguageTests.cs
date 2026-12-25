@@ -554,6 +554,42 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal(2, entries.Count);
     }
 
+    /// <summary>A long talk brings more words than fit on the screen: the rest can be scrolled to, and the way to type one is always there</summary>
+    [GameDataFact]
+    public void ManyWordsTest()
+    {
+        var game = new HeadlessGame();
+        var known = Enumerable.Range(500, 40).ToDictionary(Word, x => x < 510 ? WordStatus.Mentioned : WordStatus.Discussed);
+        var window = new ConversationTopicWindow(1);
+        game.Exchange.Attach(window);
+        var chosen = window.GetWord(known);
+        void Render() => window.Render(new Rectangle(0, 0, 360, 192), 0, null);
+        Assert.InRange(window.GetSize().Y, 100, 192); // Above the status bar
+        Render();
+        var before = Texts(window);
+        Assert.Equal(11 + 3, before.Count); // With the buttons to scroll and to type
+        var typeIt = game.Assets.LoadStringSafe(Base.SystemText.MsgBox_EnterWord);
+        Assert.Contains(typeIt, before);
+
+        var all = new HashSet<string>(before);
+        for (int i = 0; i < 60; i++)
+        {
+            game.Exchange.Raise(new UiScrollEvent(-1), null);
+            Render();
+            all.UnionWith(Texts(window));
+        }
+
+        var after = Texts(window);
+        Assert.Contains(typeIt, after);
+        Assert.Equal(11 + 3, after.Count);
+        Assert.NotEqual(before, after);
+        Assert.Superset(known.Keys.Select(x => game.Assets.LoadStringSafe(x)).ToHashSet(), all);
+
+        game.Exchange.Raise(new RespondEvent(40), null); // The last one can be chosen as well
+        Assert.True(chosen.IsCompleted);
+        window.Remove();
+    }
+
     /// <summary>A file that can't be read costs its texts, nothing else. Above all the options stay open</summary>
     [GameDataTheory]
     [InlineData("{ \"702\": \"aa")]
