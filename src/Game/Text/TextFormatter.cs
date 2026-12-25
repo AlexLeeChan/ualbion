@@ -34,7 +34,8 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         IAssetManager assets,
         IEnumerable<(Token, object)> tokens,
         object[] args,
-        ICharacterSheet chosenBefore)
+        ICharacterSheet chosenBefore,
+        People people)
     {
         object active = chosenBefore;
         int argNumber = 0;
@@ -101,14 +102,14 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 // Change context. A non-null payload (passed via implicitTokens) overrides the
                 // GameState lookup so callers can seed the active entity directly — e.g. combat
                 // messages naming a specific combatant whose {NAME} would otherwise be unresolved.
-                case Token.Combatant: active = Choose(p ?? Resolve<IGameState>().Combatant); break;
-                case Token.Inventory: active = Choose(p ?? Resolve<IGameState>().CurrentInventory); break;
-                case Token.Leader: active = Choose(p ?? Resolve<IGameState>().Leader); break;
-                case Token.Subject: active = Choose(p ?? Resolve<IGameState>().Subject); break;
-                case Token.Victim: active = Choose(p ?? Resolve<IGameState>().Victim); break;
+                case Token.Combatant: active = Choose(p ?? people.Combatant ?? Resolve<IGameState>().Combatant); break;
+                case Token.Inventory: active = Choose(p ?? people.Inventory ?? Resolve<IGameState>().CurrentInventory); break;
+                case Token.Leader: active = Choose(p ?? people.Leader ?? Resolve<IGameState>().Leader); break;
+                case Token.Subject: active = Choose(p ?? people.Subject ?? Resolve<IGameState>().Subject); break;
+                case Token.Victim: active = Choose(p ?? people.Victim ?? Resolve<IGameState>().Victim); break;
                 case Token.Weapon: // The only one that is a name itself
                     if (payload == null)
-                        yield return SubstituteName(p ?? Resolve<IGameState>().Weapon);
+                        yield return SubstituteName(p ?? people.Weapon ?? Resolve<IGameState>().Weapon);
                     break;
 
                 case Token.Parameter:
@@ -364,7 +365,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         }
     }
 
-    IEnumerable<TextBlock> InnerFormat(string template, object[] arguments, IList<(Token, object)> implicitTokens, IAssetManager assets, ICharacterSheet chosenBefore)
+    IEnumerable<TextBlock> InnerFormat(string template, object[] arguments, IList<(Token, object)> implicitTokens, IAssetManager assets, ICharacterSheet chosenBefore, People people)
     {
         PerfTracker.IncrementFrameCounter("Format text");
 
@@ -372,7 +373,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         if (implicitTokens != null)
             tokens = implicitTokens.Concat(tokens);
 
-        IEnumerable<(Token, object)> substituted = Substitute(assets, tokens, arguments, chosenBefore);
+        IEnumerable<(Token, object)> substituted = Substitute(assets, tokens, arguments, chosenBefore, people);
 
 #if DEBUG
         substituted = substituted.ToList();
@@ -405,13 +406,17 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
     public IText Format(string templateText, IList<(Token, object)> implicitTokens, params object[] arguments)
         => Build(() => templateText, implicitTokens, arguments);
 
+    // Whom a text is about when it is made. It may be drawn for a while, e.g. "X is poisoned!" at the bottom, and meanwhile somebody else's turn comes
+    readonly record struct People(ICharacterSheet Combatant, ICharacterSheet Inventory, ICharacterSheet Leader, ICharacterSheet Subject, ICharacterSheet Victim, ItemData Weapon);
+
     DynamicText Build(Func<string> template, IList<(Token, object)> implicitTokens, object[] arguments)
     {
+        var people = TryResolve<IGameState>() is { } state ? new People(state.Combatant, state.CurrentInventory, state.Leader, state.Subject, state.Victim, state.Weapon) : default;
         ICharacterSheet before = null; // It is put together anew whenever it is drawn, and must say the same then
         return new DynamicText(() =>
         {
             before ??= _chosen ?? TryResolve<IParty>()?.Leader?.Effective;
-            return InnerFormat(template(), arguments, implicitTokens, Assets, before);
+            return InnerFormat(template(), arguments, implicitTokens, Assets, before, people);
         });
     }
 }

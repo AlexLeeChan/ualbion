@@ -205,6 +205,7 @@ class TestObserver : Component
 {
     public List<string> Texts { get; } = [];
     public List<IEvent> Seen { get; } = [];
+    public List<IText> Messages { get; } = []; // At the bottom of the screen
     public List<string> Errors { get; } = [];
     public List<string> Sounds { get; } = []; // Those that last until the party leaves the map
     public bool IsGameOver { get; private set; }
@@ -215,7 +216,10 @@ class TestObserver : Component
         On<DescriptionTextEvent>(e =>
         {
             if (e.Source != null)
+            {
+                Messages.Add(e.Source);
                 Texts.Add(string.Concat(e.Source.GetBlocks().Select(x => x.Text))); // ToString knows the text in debug builds only
+            }
         });
         On<GameOverEvent>(_ => IsGameOver = true);
         On<LogEvent>(e =>

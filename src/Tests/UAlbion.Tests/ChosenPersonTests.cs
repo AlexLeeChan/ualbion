@@ -2,6 +2,7 @@ using System.Linq;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game;
+using UAlbion.Game.Events;
 using UAlbion.Game.Text;
 using Xunit;
 
@@ -35,6 +36,20 @@ public class ChosenPersonTests
 
         Assert.Contains("Tom", Read(tf.Format("{LEAD}{NAME}")));
         Assert.Contains(" his companions", Read(Harbour()));
+    }
+
+    /// <summary>Light that intoxicates Tom, and Rainer is lucky a moment later: the message at the bottom changed to "Rainer is intoxicated!"</summary>
+    [GameDataFact]
+    public void AMessageKeepsItsPerson()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Do("add_party_member PartyMember.Rainer 0 0");
+        game.Do("change_status PartyMember.Tom Intoxicated SetToMaximum");
+        var message = game.Observer.Messages.Last();
+        game.Exchange.Raise(new SetContextEvent(ContextType.Subject, (PartyMemberId)Base.PartyMember.Rainer), null);
+        Assert.Contains("Tom", Read(message));
+        Assert.DoesNotContain("Rainer", Read(message));
     }
 
     /// <summary>Whoever was chosen in another game is forgotten</summary>
