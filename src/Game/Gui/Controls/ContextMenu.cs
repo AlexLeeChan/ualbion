@@ -45,24 +45,27 @@ public class ContextMenu : Dialog
                 continue;
 
             var size = childElement.GetSize();
-            int x = (int)_uiPosition.X;
-            int y = (int)_uiPosition.Y;
-
-            if (x + size.X > UiConstants.UiExtents.Right - 10)
-                x -= (int)size.X;
-
-            if (y + size.Y > UiConstants.UiExtents.Bottom - 10)
-                y -= (int)size.Y;
-
-            var childExtents = new Rectangle(
-                x,
-                y,
-                (int)size.X,
-                (int)size.Y);
+            var childExtents = Place(_uiPosition, (int)size.X, (int)size.Y);
 
             maxOrder = Math.Max(maxOrder, func(childElement, childExtents, order + 1, context));
         }
         return maxOrder;
+    }
+
+    // The menu begins at the pointer. Where there is no room it is pushed as far as needed, so that it lies on the screen as a whole and
+    // leaves the texts in the right half of the status bar free, as in the original (Do_PUM)
+    const int TextsX = 181;
+    const int TextsY = 195;
+
+    static Rectangle Place(Vector2 position, int width, int height)
+    {
+        var screen = UiConstants.UiExtents;
+        int x = Math.Min((int)position.X, screen.Right - width);
+        int y = Math.Min((int)position.Y, screen.Bottom - height);
+        if (y + height >= TextsY && x + width >= TextsX)
+            y = TextsY - height - 1;
+
+        return new Rectangle(Math.Max(x, 0), Math.Max(y, 0), width, height);
     }
 
     void OnButton(ContextMenuOption option, bool keepOpen)
