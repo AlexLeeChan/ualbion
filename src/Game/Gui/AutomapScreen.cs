@@ -20,8 +20,8 @@ namespace UAlbion.Game.Gui;
 public class AutomapScreen : Dialog
 {
     const int EdgeSize = 16;
-    const float ScrollsPerSecond = 20;
-    const float PicturesPerSecond = 10;
+    const float ScrollsPerSecond = 60; // Measured in DOSBox, also on a faster machine. On a slow one half of it. The original scrolls once per picture
+    const float PicturesPerSecond = 10; // Our choice. The original takes the next one with every picture, up to 60 times per second
 
     static readonly Base.CoreGfx[] Cursors =
     [
