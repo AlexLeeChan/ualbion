@@ -23,5 +23,9 @@ public interface IWordLookup
     /// for the memory of conversations. Null if the word is unknown.
     /// </summary>
     ushort? GetMergedIndex(WordId word);
+    /// <summary>In capital letters, to compare it</summary>
     string GetText(WordId id, string language);
+
+    /// <summary>As it is written in the list of words</summary>
+    string GetShownText(WordId id);
 }

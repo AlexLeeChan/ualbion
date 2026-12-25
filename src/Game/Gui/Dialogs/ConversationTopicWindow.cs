@@ -97,7 +97,7 @@ public class ConversationTopicWindow : ModalDialog
             {
                 // As wide as the longest one, whatever can be seen of them
                 var texts = Resolve<ITextManager>();
-                int width = _currentWords.Max(x => (int)texts.Measure(new TextBlock(Assets.LoadStringSafe(x.Id))).X) + 4;
+                int width = _currentWords.Max(x => (int)texts.Measure(new TextBlock(lookup.GetShownText(x.Id))).X) + 4;
                 list = new HorizontalStacker(
                     new FixedSize(width, count * RowHeight, list),
                     new Spacing(2, 0),
@@ -138,11 +138,10 @@ public class ConversationTopicWindow : ModalDialog
     IUiElement BuildRow(int row)
     {
         var lookup = Resolve<IWordLookup>();
-        var language = ReadVar(V.User.Gameplay.Language);
         var text = new DynamicText(() =>
         {
             var (id, status) = _currentWords[_first + row];
-            return [new TextBlock(Assets.LoadStringSafe(id))
+            return [new TextBlock(lookup.GetShownText(id))
             {
                 ArrangementFlags = TextArrangementFlags.NoWrap,
                 InkId = status switch

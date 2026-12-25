@@ -77,6 +77,13 @@ public class AssetManager : Component, IAssetManager
         return (IStringSet)_modApplier.LoadAssetCached(id, language == currentLanguage ? null : language);
     }
 
+    // They belong to one language, not to those that fall back to it
+    public IStringSet LoadWordCorrections()
+    {
+        var id = AssetId.From(Base.Special.WordCorrections);
+        return _modApplier.GetAssetInfo(id, ReadVar(V.User.Gameplay.Language)) == null ? null : _modApplier.LoadAssetCached(id) as IStringSet;
+    }
+
     public IStringSet LoadWordForms() => _modApplier.LoadAssetCached(AssetId.From(Base.Special.WordForms)) as IStringSet;
 
     string LoadStringCore(StringId id, string language, bool cached)
@@ -117,9 +124,13 @@ public class AssetManager : Component, IAssetManager
         if (sheet == null)
             return null;
 
-        return _modApplier.LoadAssetCached(AssetId.From(Base.Special.CharacterNames)) is IReadOnlyDictionary<SheetId, string> names && names.TryGetValue(sheet.Id, out var name)
+        // The sheets have the names of every edition of the original, so none of them needs what another one corrects
+        var id = AssetId.From(Base.Special.CharacterNames);
+        var language = ReadVar(V.User.Gameplay.Language);
+        bool isOfAnother = _modApplier.GetOriginalLanguage(language) == language && _modApplier.GetAssetInfo(id, language) == null;
+        return !isOfAnother && _modApplier.LoadAssetCached(id) is IReadOnlyDictionary<SheetId, string> names && names.TryGetValue(sheet.Id, out var name)
             ? name
-            : sheet.GetName(ReadVar(V.User.Gameplay.Language));
+            : sheet.GetName(language);
     }
 
     public Inventory LoadInventory(AssetId id) => (Inventory)_modApplier.LoadAssetCached(id);

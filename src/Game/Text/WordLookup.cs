@@ -16,6 +16,7 @@ namespace UAlbion.Game.Text;
 /// markers of the texts and decides what belongs together, that of the current language is shown and typed.
 /// The German and the French edition have markers of their own. Where the English one has the same word for two, they often have two
 /// words, and the other way round. Saved games count the words of the English edition, whatever the language is.
+/// A corrected word of an edition is shown and typed like that of a translation: markers and saved games go on using the published one.
 /// </summary>
 public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
 {
@@ -23,6 +24,7 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
     readonly Dictionary<string, List<WordId>> _lookup = []; // Those of the current one
     readonly Dictionary<string, WordId> _forms = []; // Other ways to type them, the best one first
     readonly Dictionary<WordId, string> _reverse = [];
+    readonly Dictionary<WordId, string> _corrected = []; // Not in capital letters
     readonly Dictionary<WordId, string> _reverseOriginals = [];
     readonly Dictionary<WordId, string> _reverseBase = [];
     readonly Dictionary<string, ushort> _merged = [];
@@ -109,6 +111,12 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         return _reverse.TryGetValue(id, out var text) ? text : id.ToString();
     }
 
+    public string GetShownText(WordId id)
+    {
+        EnsureReady();
+        return _corrected.TryGetValue(id, out var text) ? text : Assets.LoadStringSafe(id);
+    }
+
     void EnsureReady()
     {
         if (_isReady)
@@ -119,6 +127,7 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         _lookup.Clear();
         _forms.Clear();
         _reverse.Clear();
+        _corrected.Clear();
         _reverseOriginals.Clear();
         _reverseBase.Clear();
         _merged.Clear();
@@ -129,11 +138,16 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         var original = mods?.GetOriginalLanguage(language) ?? language;
         var baseLanguage = mods?.GetBaseLanguage(language) ?? language;
         _isOriginal = string.Equals(original, language, StringComparison.OrdinalIgnoreCase);
+        var corrections = assets.LoadWordCorrections();
+        string[] GetCorrection(WordId id) => corrections?.GetString(new StringId(StringSetId.None, (ushort)id.Id))?.Split('|') ?? [];
         var words = AssetId.EnumerateAll(AssetType.Word).OrderBy(x => x.Id).Select(x => (WordId)x).ToList();
         foreach (var id in words)
         {
-            var text = Normalise(assets.LoadStringSafe(id));
-            var originalText = original == language ? text : Normalise(assets.LoadStringSafe(id, original));
+            var published = Normalise(assets.LoadStringSafe(id));
+            if (GetCorrection(id) is [var corrected, ..] && !string.IsNullOrWhiteSpace(corrected))
+                _corrected[id] = corrected.Trim();
+            var text = _corrected.TryGetValue(id, out var better) ? Normalise(better) : published;
+            var originalText = original == language ? published : Normalise(assets.LoadStringSafe(id, original));
             Add(_lookup, text, id);
             Add(_originals, originalText, id);
             _reverse[id] = text;
@@ -152,6 +166,9 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
                 foreach (var form in (forms.GetString(new StringId(StringSetId.None, (ushort)id.Id)) ?? "").Split('|'))
                     AddForm(form, id);
 
+        foreach (var id in words)
+            foreach (var form in GetCorrection(id))
+                AddForm(form, id);
         foreach (var id in words)
             AddForm(_reverse[id], id);
         foreach (var id in words)

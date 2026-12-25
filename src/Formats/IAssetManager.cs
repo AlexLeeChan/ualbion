@@ -41,6 +41,7 @@ public interface IAssetManager : ITextureLoader
     string LoadStringRaw(TextId id, string language = null); // can return null
     string LoadStringRaw(StringId id, string language = null); // can return null
     IStringSet LoadStringSet(StringSetId id, string language);
+    IStringSet LoadWordCorrections(); // How words of the conversations are shown if not as published, then other ways to type them, separated by '|'. Null for a language without any
     IStringSet LoadWordForms(); // Other forms of the words of conversations, separated by '|'. Only in translations, otherwise null
     ISample LoadSample(SampleId id);
     WaveLib LoadWaveLib(WaveLibraryId waveLibraryId);

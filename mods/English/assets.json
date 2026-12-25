@@ -1,0 +1,34 @@
+{
+  // Only what is corrected, on top of the texts of the original. The files are made by src/Tools/Translation. Each of them can be missing.
+  "special.SystemStrings": {
+    "Files": { "Texts/system.json": { "Language": "ENGLISH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+  "special.ItemNamesSingleLang": {
+    "Files": { "Texts/items.json": { "Language": "ENGLISH" } },
+    "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
+  // Words of the conversations as they are shown: { "529": "Jirinaar|another way to type it" }. The markers in the texts and the saved
+  // games keep the published words, so these can't be put on top of them.
+  "special.WordCorrections": {
+    "Files": { "Texts/word_corrections.json": { "Language": "ENGLISH" } },
+    "Loader": "json", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
+  // Names of people: { "NpcSheet.1": "..." }
+  "special.CharacterNames": {
+    "Files": { "Texts/names.json": { "Language": "ENGLISH" } },
+    "Loader": "characterNames", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
+  "etext.1-999": {
+    "Files": { "Texts/EventText": { "Language": "ENGLISH" } },
+    "Loader": "textPatch", "Container": "dir", "Pattern": "{id:000}.json", "Optional": true, "IsReadOnly": true
+  },
+  "mtext.100-399": {
+    "Files": { "Texts/MapText": { "Language": "ENGLISH" } },
+    "Loader": "textPatch", "Container": "dir", "Pattern": "{id:000}.json", "Optional": true, "IsReadOnly": true
+  }
+}
+// vim: tabstop=2 shiftwidth=2 expandtab

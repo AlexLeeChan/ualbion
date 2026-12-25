@@ -214,7 +214,7 @@ public class ModApplier : GameComponent, IModApplier
 
         object asset = null;
         AssetNode loadedNode = null;
-        Stack<IPatch> patches = null; // Create the stack lazily, as most assets won't have any patches.
+        Stack<(IPatch Patch, string Language)> patches = null; // Create the stack lazily, as most assets won't have any patches.
         language ??= ReadVar(V.User.Gameplay.Language);
 
         // What isn't there in the language is looked for in the next one
@@ -226,12 +226,13 @@ public class ModApplier : GameComponent, IModApplier
                 break;
         }
 
-        bool isTranslated = patches?.Any(x => x is TextPatch) == true;
+        // Whoever corrects a language of the original doesn't want to do all of its texts
+        bool IsTranslation(IPatch patch, string of) => patch is TextPatch && !IsOriginal(of) && string.Equals(of, language, StringComparison.OrdinalIgnoreCase);
+        bool isTranslated = patches?.Any(x => IsTranslation(x.Patch, x.Language)) == true;
         while (patches is { Count: > 0 })
         {
-            var patch = patches.Pop();
-            bool isAddition = IsOriginal(language) && string.Equals(found, language, StringComparison.OrdinalIgnoreCase); // The rest is in the language already
-            if (!isAddition && patch is TextPatch translation && translation.GetMissing(asset) is { Count: > 0 } missing)
+            var (patch, languageOfPatch) = patches.Pop();
+            if (IsTranslation(patch, languageOfPatch) && ((TextPatch)patch).GetMissing(asset) is { Count: > 0 } missing)
                 Info($"[Language] {id}: {missing.Count} texts are not translated to {language}: {TextPatch.DescribeNumbers(missing)}");
             asset = patch.Apply(asset);
         }
@@ -279,7 +280,7 @@ public class ModApplier : GameComponent, IModApplier
     /// <param name="loadedNode">Where it is from</param>
     /// <param name="patches">Changes that have to be applied to it, the last one first</param>
     /// <returns>Whether there is one</returns>
-    bool FindAsset(AssetId id, string language, bool onlyLanguage, TextWriter annotationWriter, ref object asset, ref AssetNode loadedNode, ref Stack<IPatch> patches)
+    bool FindAsset(AssetId id, string language, bool onlyLanguage, TextWriter annotationWriter, ref object asset, ref AssetNode loadedNode, ref Stack<(IPatch Patch, string Language)> patches)
     {
 #if DEBUG
         var filesSearched = new List<string>();
@@ -336,8 +337,8 @@ public class ModApplier : GameComponent, IModApplier
 
                 if (modAsset is IPatch patch)
                 {
-                    patches ??= new Stack<IPatch>();
-                    patches.Push(patch);
+                    patches ??= new Stack<(IPatch, string)>();
+                    patches.Push((patch, language));
                 }
                 else if (modAsset is Exception)
                 {
