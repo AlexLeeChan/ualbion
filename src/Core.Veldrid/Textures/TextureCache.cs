@@ -148,25 +148,21 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             foreach (var key in keys)
             {
-                var (holderRef, texture, version) = _cache[key];
+                if (!_cache.TryGetValue(key, out var entry)) // Cleaned up since it has changed
+                    continue;
+
+                var (holderRef, texture, version) = entry;
                 if (holderRef.TryGetTarget(out var holder)) // Is texture still referenced somewhere?
                 {
                     if (action == CacheAction.Update)
                     {
-                        if (texture == null) // Texture hasn't been built yet? Create it
+                        if (texture == null || key.Version != version) // Not built yet, or out of date
                         {
                             version = key.Version;
-                            texture = _textureFactory(device, key);
-                            holder.DeviceTexture = texture;
-                            _cache[key] = new(holderRef, texture, version);
-                            _uploads++;
-                        }
-                        else if (key.Version != version) // Texture out of date? Refresh it
-                        {
-                            texture.Dispose();
+                            texture?.Dispose();
                             texture = _textureFactory(device, key); // TODO: More efficient updates, partial updates etc
                             holder.DeviceTexture = texture;
-                            _cache[key] = new(holderRef, texture, key.Version);
+                            _cache[key] = new(holderRef, texture, version);
                             _uploads++;
                         }
                     }

@@ -125,15 +125,17 @@ public class PaletteShadedTextureTests
     [Fact]
     public void TheVersionOfAWallAlwaysGrows()
     {
-        var cycles = Enumerable.Repeat(Day, 6).ToArray();
-        var wall = new CompositedTexture(null, "wall", new TestPalette(0, cycles, (1, 6)));
+        TestPalette palette(uint id, int cycle) => cycle == 1 ? new(id, [Day]) : new(id, Enumerable.Repeat(Day, cycle).ToArray(), (1, cycle));
+        var wall = new CompositedTexture(null, "wall", palette(0, 6));
         wall.AddTexture(1, Indexed(4, 1, 1, 0, 0, 1), 0, 0, 0, true);
-        var (version, layers) = (wall.Version, wall.ArrayLayers);
-        Assert.Equal(version, wall.Version);
-
-        wall.Palette = new TestPalette(1, [Day]);
-        Assert.True(wall.Version > version, $"{version} -> {wall.Version}");
-        Assert.True(wall.ArrayLayers < layers);
+        foreach (int cycle in (int[])[4, 2, 1]) // More than once: the former ones all count
+        {
+            var (version, layers) = (wall.Version, wall.ArrayLayers);
+            Assert.Equal(version, wall.Version);
+            wall.Palette = palette((uint)cycle, cycle);
+            Assert.True(wall.Version > version, $"{version} -> {wall.Version} with a cycle of {cycle}");
+            Assert.True(wall.ArrayLayers < layers);
+        }
     }
 
     [Fact]
