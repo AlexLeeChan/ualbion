@@ -32,7 +32,7 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         OnQuery<        QueryLeaderEvent, bool>(q => Resolve<IGameState>().Party.Leader.Id == q.PartyMemberId);
         OnQuery<           QueryMapEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().MapId.Id, q.MapId.Id));
         OnQuery<QueryPreviousActionResultEvent, bool> (_ => ((EventContext)Context).LastEventResult);
-        OnQuery<   QueryRandomChanceEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IRandom>().Generate(100), q.Argument)); // 0 to 99, "at most 5" is six of a hundred
+        OnQuery<   QueryRandomChanceEvent, bool>(q => q.Operation != QueryOperation.NonZero && FormatUtil.Compare(q.Operation, Resolve<IRandom>().Generate(100), q.Argument)); // 0 to 99, "at most 5" is six of a hundred. Without a sign it never comes true (once in the data)
         OnQuery<         QuerySwitchEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().GetSwitch(q.SwitchId) ? 1 : 0, q.Immediate));
         OnQuery<         QueryTickerEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().GetTicker(q.TickerId), q.Immediate));
         OnQuery<    QueryTriggerTypeEvent, bool>(q => ((EventContext)Context).Source.Trigger == (TriggerType)q.Argument);

@@ -41,6 +41,9 @@ public class ComparisonTests
     [InlineData(2, 6, false)]
     [InlineData(5, 6, true)]
     [InlineData(5, 5, false)]
+    [InlineData(0, 0, false)] // No sign, no comparison: the fireplace in Kariah's house never burns
+    [InlineData(0, 4, false)]
+    [InlineData(0, 99, false)]
     public void ChancesHaveASignToo(byte sign, int number, bool expected)
     {
         var game = new HeadlessGame(true, new FixedRandom(number));
