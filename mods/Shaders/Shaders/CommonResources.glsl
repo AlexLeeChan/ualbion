@@ -83,5 +83,8 @@ float ShadeAmount(vec4 shade, float distance, float offset)
 	return level >= 63.0f ? 1.0f : level / 64.0f;
 }
 
+// Things in the world that stand out. As if a lamp shone on them, so before it gets darker with the distance
+vec3 Highlight(vec3 color) { return min(color * 1.4f + vec3(0.06f, 0.05f, 0.02f), vec3(1.0f)); }
+
 bool flag(uint x, uint y) { return (x & y) != 0; }
 

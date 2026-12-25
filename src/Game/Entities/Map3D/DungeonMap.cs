@@ -40,6 +40,7 @@ public class DungeonMap : GameComponent, IMap
     float _backgroundGreen;
     float _backgroundBlue;
     ISkybox _skybox;
+    UsableFields _usableFields;
 
     public DungeonMap(MapId mapId, MapData3D mapData, ICamera camera)
     {
@@ -239,6 +240,12 @@ public class DungeonMap : GameComponent, IMap
         var renderable = new MapRenderable3D(_logicalMap, _labyrinthData, properties);
         var selection = new Selection3D();
         _sceneObjects.Add(renderable);
+        _usableFields = AttachChild(new UsableFields(_logicalMap, (x, y, isUsable) =>
+        {
+            renderable.Highlight(x, y, isUsable && _logicalMap.GetObject(x, y) == null);
+            foreach (var thing in _things.GetValueOrDefault((x, y), []))
+                thing.IsHighlighted = isUsable;
+        }));
         _sceneObjects.Add(selection);
         var bodies = AttachChild(new NpcBodyCollider3D(_npc3ds, _labyrinthData));
         _sceneObjects.Add(new SelectionHandler3D(_logicalMap, bodies));
@@ -346,7 +353,10 @@ public class DungeonMap : GameComponent, IMap
             .ToList();
 
         foreach (var thing in things)
+        {
+            thing.IsHighlighted = _usableFields.Contains(x, y);
             _sceneObjects.Add(thing);
+        }
 
         _things[(x, y)] = things;
     }

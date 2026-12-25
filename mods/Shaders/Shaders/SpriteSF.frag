@@ -47,8 +47,12 @@ void main()
     else if ((uFlags & SKF_SHADE_PALETTE) != 0)
         color = ShadePaletteEntry(Pal(color.a), color);
 
+    bool isInWorld = (uFlags & SKF_NO_TRANSFORM) == 0;
+    if (isInWorld && (iFlags & SF_HIGHLIGHT) != 0)
+        color = vec4(Highlight(color.rgb), color.a);
+
     // Things in the world get darker with the distance, or turn grey in the open. Light sources in the pictures stay as they are
-    if (uShade.x > 0.0f && (uFlags & SKF_NO_TRANSFORM) == 0 && (iFlags & SF_UNSHADED) == 0)
+    if (uShade.x > 0.0f && isInWorld && (iFlags & SF_UNSHADED) == 0)
     {
         bool isLuminous = paletteIndex >= uShade.w;
         float planeDepth = -(uView * vec4(iWorldPosition, 1)).z;
@@ -78,7 +82,7 @@ void main()
             color = mix(color, vec4(1.0f, 0.0f, 0.0f, 1.0f), 0.4f);
     }
 
-    if ((iFlags & SF_HIGHLIGHT)  != 0) color = color * 1.2;
+    if (!isInWorld && (iFlags & SF_HIGHLIGHT) != 0) color = color * 1.2;
     if ((iFlags & SF_RED_TINT)   != 0) color = vec4(color.x * 1.5f + 0.3f, color.yz * 0.7f,                       color.w);
     if ((iFlags & SF_GREEN_TINT) != 0) color = vec4(color.x * 0.7f,        color.y * 1.5f + 0.3f, color.z * 0.7f, color.w);
     if ((iFlags & SF_BLUE_TINT)  != 0) color = vec4(color.xy * 0.7f,       color.z * 1.5f + 0.3f,                 color.w);

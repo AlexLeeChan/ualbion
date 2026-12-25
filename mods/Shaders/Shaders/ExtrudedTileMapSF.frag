@@ -68,6 +68,8 @@ void main()
 		: (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_CEILING ? TF_CEILING_UNSHADED : TF_WALL_UNSHADED;
 	bool isLuminous = color.a > 0.99f && color.a < 0.999f;
 	bool isTint = color.a < 0.9f;
+	if ((iFlags & TF_HIGHLIGHT) != 0 && (iFlags & TF_TEXTURE_TYPE_MASK) != TF_TEXTURE_TYPE_CEILING && color.a >= 0.9f)
+		color.rgb = Highlight(color.rgb);
 	if (uShade.x > 0.0f && !isTint && (iFlags & unshadedFlag) == 0 && !isLuminous)
 		color = vec4(mix(color.rgb, uShadeColor.rgb, ShadeAmount(uShade, iPlaneDepth, iShadeOffset)), color.a);
 	if (isLuminous)
@@ -89,25 +91,8 @@ void main()
 		color = vec4(color.rgb * mix(1.0f, diff * 1.5f, 0.6f * uRelief.x), color.a);
 	}
 
-	// #39 (opt-in, default off): distance fog. uFog = (startDist, endDist, enable, _). Distant
-	// geometry fades toward the map's background/fog colour, giving real depth cueing instead of
-	// the flat full-bright look. Skipped for fully-transparent texels so it never tints holes.
-	if (uFog.z > 0.5f && color.a > 0.0f)
-	{
-		float fog = clamp((iViewDepth - uFog.x) / max(uFog.y - uFog.x, 0.0001f), 0.0f, 1.0f);
-		// Fade distant geometry toward the map's fog/background colour. When the map has no fog colour
-		// (uFogColor == 0) this darkens with distance, i.e. a torch-light falloff - the faithful reading
-		// of "real lighting" for a dungeon crawler. uFog.w scales the maximum strength (0..1).
-		vec3 fogColor = vec3(
-			float(uFogColor & 0xFFu) / 255.0f,
-			float((uFogColor >> 8) & 0xFFu) / 255.0f,
-			float((uFogColor >> 16) & 0xFFu) / 255.0f);
-		color = vec4(mix(color.rgb, fogColor, fog * uFog.w), color.a);
-	}
-
 	float depth = color.w == 0.0f ? 1.0f : iFaceDepth >= 0.0f ? iFaceDepth : gl_FragCoord.z;
 
-	if ((iFlags & TF_HIGHLIGHT)  != 0) color = color * 1.2; // Highlight
 	if ((iFlags & TF_RED_TINT)   != 0) color = vec4(color.x * 1.5f + 0.3f, color.yzw);         // Red tint
 	if ((iFlags & TF_GREEN_TINT) != 0) color = vec4(color.x, color.y * 1.5f + 0.3f, color.zw); // Green tint
 	if ((iFlags & TF_BLUE_TINT)  != 0) color = vec4(color.xy, color.z * 1.5f + 0.3f, color.w); // Blue tint

@@ -70,7 +70,6 @@ layout(set = 2, binding = 0) uniform Properties {
     uint uAmbient;
     uint uFogColor;
     float uYScale;
-    vec4 uFog;
     vec4 uRelief;
 };
 layout(set = 2, binding = 1) uniform texture2DArray DayFloors; //!

@@ -229,11 +229,6 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         get => _properties.Data.FogColor;
         set { _properties.Modify(static (uint v, ref DungeonTileMapProperties x) => x.FogColor = v, value); }
     }
-    public Vector4 Fog // #39
-    {
-        get => _properties.Data.Fog;
-        set { _properties.Modify(static (Vector4 v, ref DungeonTileMapProperties x) => x.Fog = v, value); }
-    }
     public Vector4 Shade // #33
     {
         get => _properties.Data.Shade;

@@ -23,6 +23,7 @@ public class MapRenderable3D : GameComponent
     readonly TilemapRequest _properties;
     // readonly IDictionary<int, IList<int>> _tilesByDistance = new Dictionary<int, IList<int>>();
     readonly HashSet<int> _dirty = [];
+    readonly HashSet<int> _highlighted = [];
     IExtrudedTilemap _tilemap;
     // bool _isSorting;
     bool _fullUpdate = true;
@@ -43,6 +44,9 @@ public class MapRenderable3D : GameComponent
         const float changePerSecond = 20 * 20;
         var mapData = _logicalMap.Events as UAlbion.Formats.Assets.IMapData;
         float target = Magic.DungeonLighting.ShadeFactor(_labyrinthData.FogDistance, TryResolve<IGameState>(), TryResolve<IParty>(), mapData, Assets, _extraLight);
+        if (IsMistDenser)
+            target *= DenserMist;
+
         _shadeFactor = _shadeFactor < 0
             ? target
             : _shadeFactor + Math.Clamp(target - _shadeFactor, -changePerSecond * seconds, changePerSecond * seconds);
@@ -61,51 +65,25 @@ public class MapRenderable3D : GameComponent
             new Vector4(wall(-20), wall(-1), wall(-18), 0));
     }
 
+    const float DenserMist = 2; // Everything is as pale as it would be at twice the distance
+    bool IsMistDenser => !_labyrinthData.BackgroundId.IsNone && ReadVar(V.Game.Graphics.DungeonFog); // Under a roof it is the light that fades
+
     PerspectiveCamera Camera => TryResolve<ICameraProvider>()?.Camera as PerspectiveCamera;
 
     // In buildings and caves the last colours of the palette are lamps and the like, in the open they aren't
     int FirstLuminousIndex => ((_logicalMap.Events as UAlbion.Formats.Assets.IMapData)?.RestMode ?? RestMode.NoResting) is RestMode.Wait or RestMode.RestUntilDawn ? 256 : 192;
 
-    Vector4 _lastFog = new(-1, -1, -1, -1);
-    /// <summary>
-    /// #39 (opt-in, default off): set the distance-fog parameters for the dungeon shader. When
-    /// Game.Graphics.DungeonFog is on, distant geometry fades toward the map's fog/background colour
-    /// across [far*0.35, far*0.9] (camera-relative, so it scales to any map). Off = vanilla full-bright.
-    /// </summary>
-    void RecomputeFog()
+    float _lastBump = -1f;
+    void UpdateRelief()
     {
-        if (_tilemap == null)
-            return;
-
-        Vector4 fog;
-        if (!ReadVar(V.Game.Graphics.DungeonFog))
-        {
-            fog = System.Numerics.Vector4.Zero; // z = enable = 0
-        }
-        else
-        {
-            // Distances are in the extruded-tilemap's view-space units, which are normalised to ~1 per
-            // tile (NOT the 512-unit map space, and unrelated to the ~256k camera far plane - both were
-            // empirically ruled out via a depth-visualisation pass). Ramp from ~2.5 to ~8 tiles ahead;
-            // strength capped at 0.8 so the farthest visible geometry keeps some of its own colour.
-            fog = new Vector4(2.5f, 8f, 1f, 0.8f);
-        }
-
-        if (fog != _lastFog)
-        {
-            _tilemap.Fog = fog;
-            _lastFog = fog;
-        }
-
         // #33: synthetic bump/relief strength (0 = off). Opt-in, default vanilla.
         float bump = ReadVar(V.Game.Graphics.BumpMapping) ? 1.0f : 0.0f;
-        if (System.Math.Abs(_lastBump - bump) > 1e-4f)
+        if (Math.Abs(_lastBump - bump) > 1e-4f)
         {
             _tilemap.Shade = new Vector4(bump, 0, 0, 0);
             _lastBump = bump;
         }
     }
-    float _lastBump = -1f;
 
     public MapRenderable3D(LogicalMap3D logicalMap, LabyrinthData labyrinthData, TilemapRequest properties)
     {
@@ -192,6 +170,14 @@ public class MapRenderable3D : GameComponent
         _tilemap = null;
     }
 
+    /// <summary>The wall of a field, or the floor if there is no wall, see <see cref="UsableFields"/></summary>
+    public void Highlight(int x, int y, bool isHighlighted)
+    {
+        int index = _logicalMap.Index(x, y);
+        if (isHighlighted ? _highlighted.Add(index) : _highlighted.Remove(index))
+            _dirty.Add(index);
+    }
+
     void SetTile(int index, int order, int frameCount)
     {
         var (floorIndex, floor) = _logicalMap.GetFloor(index);
@@ -229,18 +215,8 @@ public class MapRenderable3D : GameComponent
                 flags |= EtmTileFlags.WallUnshaded;
         }
 
-        // #65 (opt-in, default off): brighten tiles the party can interact with (zones carrying an
-        // action trigger), using the existing Highlight shader path.
-        if (ReadVar(V.Game.Graphics.HighlightInteractableTiles))
-        {
-            const UAlbion.Formats.Assets.Maps.TriggerTypes actionMask =
-                UAlbion.Formats.Assets.Maps.TriggerTypes.Examine | UAlbion.Formats.Assets.Maps.TriggerTypes.Manipulate |
-                UAlbion.Formats.Assets.Maps.TriggerTypes.Take | UAlbion.Formats.Assets.Maps.TriggerTypes.TalkTo |
-                UAlbion.Formats.Assets.Maps.TriggerTypes.UseItem;
-            var zone = _logicalMap.GetZone(index);
-            if (zone?.Node != null && (zone.Trigger & actionMask) != 0)
-                flags |= EtmTileFlags.Highlight;
-        }
+        if (_highlighted.Contains(index))
+            flags |= EtmTileFlags.Highlight;
 
         _tilemap.SetTile(order, floorIndex, ceilingIndex, wallIndex, frameCount, flags);
     }
@@ -250,7 +226,7 @@ public class MapRenderable3D : GameComponent
         if (_tilemap == null)
             return;
 
-        RecomputeFog(); // #39: cheap; only writes the uniform when the fog params actually change
+        UpdateRelief();
 
         if (_isNextFrame)
         {

@@ -23,6 +23,7 @@ public class MapObject : GameComponent
     int _frame;
     bool _initialised;
     SpriteFlags _unshaded;
+    bool _isHighlighted;
 
     public MapObject(MapObjectId id, Vector3 initialPosition, Vector2 size, Vector3 tileSize, bool onFloor, bool bouncy, bool depthTest)
     {
@@ -53,6 +54,7 @@ public class MapObject : GameComponent
                     var keyFlags = _depthTest ? 0 : SpriteKeyFlags.NoDepthTest;
                     var flags =
                         _unshaded |
+                        (_isHighlighted ? SpriteFlags.Highlight : 0) |
                         SpriteFlags.FlipVertical |
                         (_onFloor
                             ? SpriteFlags.Floor | SpriteFlags.MidAligned
@@ -112,6 +114,17 @@ public class MapObject : GameComponent
 
     /// <summary>People who don't move aren't animated</summary>
     public bool IsStandingStill { get; set; }
+
+    /// <summary>A little lighter than it is, see <see cref="Map3D.UsableFields"/></summary>
+    public bool IsHighlighted
+    {
+        get => _isHighlighted;
+        set
+        {
+            _isHighlighted = value;
+            SetFlags(value ? SpriteFlags.Highlight : 0, SpriteFlags.Highlight);
+        }
+    }
 
     /// <summary>The position the object was built at (tile contribution + sub-object offset).
     /// Used by Npc3D to derive each part's offset so the group can be repositioned.</summary>
