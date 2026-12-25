@@ -45,6 +45,8 @@ public class UserVars
         /// <summary>
         /// 1 to 5. More light and sparks in the blinding spells and in the thunderstorm, nothing else: the original only made them easier for slow PCs
         /// </summary>
+        public IntVar MapSize { get; } = new(Library, "User.Gameplay.MapSize", (int)Entities.MapSize.Medium); // Of 2D maps
+        public IntVar PeopleSize { get; } = new(Library, "User.Gameplay.PeopleSize", (int)Entities.PeopleSize.Larger); // Of the figures there
         public IntVar CombatDetail { get; } = new(Library, "User.Gameplay.Combat.Detail", 3);
 
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);

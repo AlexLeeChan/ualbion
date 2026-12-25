@@ -29,6 +29,7 @@ sealed class SelectionHandler2D : GameComponent
     readonly DebugMapTileHit _debugMapTileHit = new();
     Func<object, string> _formatChain;
     int _lastHighlightIndex;
+    Vector2? _lastPoint; // Where exactly the pointer is, unless the mark had to stay in the reach of the party
     UAlbion.Game.Input.CursorMode _cursorMode = UAlbion.Game.Input.CursorMode.Normal;
 
     // Click-to-walk path state: the remaining waypoints (tiles) the party auto-walks toward,
@@ -40,7 +41,7 @@ sealed class SelectionHandler2D : GameComponent
     public SelectionHandler2D(LogicalMap2D map, MapRenderable2D renderable, Func<NpcManager2D> getPeople)
     {
         On<WorldCoordinateSelectEvent>(OnSelect);
-        On<ShowMapMenuEvent>(e => ShowMapMenu(e.X ?? _lastHighlightIndex % _map.Width, e.Y ?? _lastHighlightIndex / _map.Width));
+        On<ShowMapMenuEvent>(e => ShowMapMenu(e.X ?? _lastHighlightIndex % _map.Width, e.Y ?? _lastHighlightIndex / _map.Width, e.X == null && e.Y == null ? _lastPoint : null));
         On<CursorModeEvent>(e => _cursorMode = e.Mode);
         On<UiLeftClickEvent>(OnLeftClick); // #5: click-to-walk (A* path to the clicked tile)
         On<UAlbion.Game.Events.PartyGotoEvent>(e => StartGoto(e.X, e.Y)); // harness: walk like a click
@@ -237,7 +238,9 @@ sealed class SelectionHandler2D : GameComponent
         Vector3 intersectionPoint = e.Origin + t * e.Direction;
         int x = (int)(intersectionPoint.X / _renderable.TileSize.X);
         int y = (int)(intersectionPoint.Y / _renderable.TileSize.Y);
+        var pointed = (x, y);
         (x, y) = KeepInReach(x, y);
+        _lastPoint = pointed == (x, y) ? new Vector2(intersectionPoint.X, intersectionPoint.Y) : null;
 
         _mapTileHit.Tile = new Vector2(x, y);
         e.Selections.Add(new Selection(e.Origin, e.Direction, t, _mapTileHit));
@@ -272,11 +275,11 @@ sealed class SelectionHandler2D : GameComponent
     }
 
     /// <summary>The menu of the square that is marked, or of the person who can be seen there</summary>
-    void ShowMapMenu(int x, int y)
+    void ShowMapMenu(int x, int y, Vector2? point)
     {
         _isHeld = false;
         var game = Resolve<IGameState>();
-        var person = People?.FindPerson(x, y);
+        var person = People?.FindPerson(x, y, point);
         if (person is { HasEvent: false, IsPerson: false }) // Nobody to talk to
             person = null;
 

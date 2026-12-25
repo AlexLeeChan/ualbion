@@ -31,4 +31,12 @@ public enum UAlbionString
     DisplayMode = 27,
     Windowed = 28,
     Fullscreen = 29,
+    MapSize = 30,
+    MapSizeSmall = 31, // The three in the order of UAlbion.Game.Entities.MapSize
+    MapSizeMedium = 32,
+    MapSizeOriginal = 33,
+    PeopleSize = 34,
+    PeopleSizeOriginal = 35, // The three in the order of UAlbion.Game.Entities.PeopleSize
+    PeopleSizeLarger = 36,
+    PeopleSizeLarge = 37,
 }

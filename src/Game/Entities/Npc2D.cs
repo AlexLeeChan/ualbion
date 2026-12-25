@@ -147,6 +147,15 @@ public class Npc2D : GameComponent
         return !IsHidden && x >= position.X && x < position.X + size.X && y <= position.Y && y > position.Y - size.Y;
     }
 
+    /// <summary>The same for a point of the map, in pixels, and for the picture as large as it is drawn</summary>
+    internal bool Covers(Vector2 point)
+    {
+        var size = _sprite.Size * _sprite.Scale;
+        return _sprite.Scale > 1 && !IsHidden && _sprite.IsActive // In its own size the squares say everything
+            && Math.Abs(point.X - _sprite.Position.X) <= size.X / 2
+            && point.Y <= _sprite.Position.Y && point.Y > _sprite.Position.Y - size.Y;
+    }
+
     protected override void Subscribed()
     {
         _moveSettings ??= new MovementSettings(_isLarge ? LargeSpriteAnimations.Frames : SmallSpriteAnimations.Frames)
@@ -275,6 +284,7 @@ public class Npc2D : GameComponent
 
         _sprite.TilePosition = new Vector3(pos.X, pos.Y, _moveSettings.GetDepth(pos.Y));
         _sprite.Frame = _moveSettings.GetSpriteFrame(_state);
+        _sprite.Scale = PeopleSizes.GetScale(ReadVar(V.User.Gameplay.PeopleSize), (SpriteId)_sprite.Id);
     }
 
     void OnTurn(NpcTurnEvent e)

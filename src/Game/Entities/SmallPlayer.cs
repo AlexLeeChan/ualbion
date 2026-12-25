@@ -26,7 +26,9 @@ public class SmallPlayer : Component
         {
             //(_sprite.TilePosition, _sprite.Frame) = _positionFunc();
             var (pos, frame) = positionFunc();
-            sprite.TilePosition = pos + new Vector3(0.0f, -1.0f, 0.0f); // TODO: Hacky, find a better way of fixing.
+            float scale = sprite.Scale = PeopleSizes.GetScale(ReadVar(V.User.Gameplay.PeopleSize));
+            var larger = new Vector3((scale - 1) / 2 * sprite.Size.X, (scale - 1) * sprite.Size.Y, 0) / tileSize; // The feet stay where they are
+            sprite.TilePosition = pos + new Vector3(0.0f, -1.0f, 0.0f) - larger; // TODO: Hacky, find a better way of fixing.
             sprite.Frame = frame;
         });
     }

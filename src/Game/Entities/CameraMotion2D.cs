@@ -38,6 +38,7 @@ public class CameraMotion2D : Component
     int _tick;
     float _pause; // Seconds
     float? _chosenMagnification; // Set while a scene has the view of the original
+    (MapSize, int, int) _mapSize; // What the magnification was chosen for. After that the player can change it with the keys
 
     public CameraMotion2D(ICamera camera)
     {
@@ -137,6 +138,29 @@ public class CameraMotion2D : Component
             MoveTo(new Vector2(_position.X, _position.Y) + position - old);
     }
 
+    /// <summary>When the setting or the window is another one now</summary>
+    void UpdateMapSize()
+    {
+        var window = Resolve<IGameWindow>();
+        var size = (MapSizes.Read(ReadVar(V.User.Gameplay.MapSize)), window.GuiScale, window.Oversampling);
+        if (size == _mapSize || window.GuiScale <= 0)
+            return;
+
+        _mapSize = size;
+        float magnification = MapSizes.GetMagnification(size.Item1, size.GuiScale, size.Oversampling);
+        if (_chosenMagnification != null) // After the scene
+        {
+            _chosenMagnification = magnification;
+            Raise(new CameraMagnificationEvent((float)window.GuiScale / window.Oversampling));
+            return;
+        }
+
+        var before = GetPartyPosition();
+        Raise(new CameraMagnificationEvent(magnification));
+        if (!_locked && before is { } old && GetPartyPosition() is { } position)
+            MoveTo(new Vector2(_position.X, _position.Y) + position - old);
+    }
+
     void EndSceneView()
     {
         if (_chosenMagnification is not { } magnification)
@@ -205,6 +229,9 @@ public class CameraMotion2D : Component
 
         if (map == null && _velocity == Vector3.Zero) // Somebody else may have placed the camera
             return;
+
+        if (map != null)
+            UpdateMapSize();
 
         _position += _velocity * e.DeltaSeconds;
         if (_pause > 0) // The original draws as many pictures of the map as it can then. Here one per tick

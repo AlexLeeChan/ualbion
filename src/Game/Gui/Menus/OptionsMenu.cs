@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UAlbion.Api.Settings;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 
@@ -17,6 +18,8 @@ public class OptionsMenu : ModalDialog
     int _fxVolume;
     int _combatDelay;
     int _combatDetail;
+    MapSize _mapSize;
+    PeopleSize _peopleSize;
 
     public OptionsMenu() : base(DialogPositioning.Center)
     {
@@ -30,6 +33,8 @@ public class OptionsMenu : ModalDialog
         _fxVolume    = ReadVar(V.User.Audio.FxVolume);
         _combatDelay = ReadVar(V.User.Gameplay.CombatDelay);
         _combatDetail = ReadVar(V.User.Gameplay.CombatDetail);
+        _mapSize = MapSizes.Read(ReadVar(V.User.Gameplay.MapSize));
+        _peopleSize = PeopleSizes.Read(ReadVar(V.User.Gameplay.PeopleSize));
         Build();
     }
 
@@ -52,29 +57,32 @@ public class OptionsMenu : ModalDialog
 
         bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
         elements.AddRange([
-            new Label(Base.UAlbionString.DisplayMode),
-            new HorizontalStacker(
-                new Button(Base.UAlbionString.Windowed) { IsPressed = !isFullscreen }.OnClick(() => Raise(new SetFullscreenEvent(false))),
-                new Button(Base.UAlbionString.Fullscreen) { IsPressed = isFullscreen }.OnClick(() => Raise(new SetFullscreenEvent(true)))),
+            // One line for each, there is no room for more
+            Choice(Base.UAlbionString.DisplayMode, isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed, () => Raise(new SetFullscreenEvent(!isFullscreen))),
+            Choice(Base.UAlbionString.MapSize, Base.UAlbionString.MapSizeSmall + (int)_mapSize, () => _mapSize = MapSizes.Next(_mapSize)),
+            Choice(Base.UAlbionString.PeopleSize, Base.UAlbionString.PeopleSizeOriginal + (int)_peopleSize, () => _peopleSize = PeopleSizes.Next(_peopleSize)),
             new Spacing(0, 2),
             new Label(Base.SystemText.Options_MusicVolume),
             new Slider(() => _musicVolume, x => _musicVolume = x, 0, 127),
-            new Spacing(0,2),
             new Label(Base.SystemText.Options_FXVolume),
             new Slider(() => _fxVolume, x => _fxVolume = x, 0, 127),
-            new Spacing(0,2),
             new Label(Base.SystemText.Options_CombatDetailLevel),
             new Slider(() => _combatDetail, x => _combatDetail = x, 1, 5),
-            new Spacing(0,2),
             new Label(Base.SystemText.Options_CombatTextDelay),
             new Slider(() => _combatDelay, x => _combatDelay = x, 1, 50),
-            new Spacing(0,2),
-            new Button(Base.SystemText.MsgBox_OK).OnClick(SaveAndClose),
-            new Spacing(0,2)
+            new Button(Base.SystemText.MsgBox_OK).OnClick(SaveAndClose)
         ]);
 
         AttachChild(new DialogFrame(new VerticalStacker(elements)));
     }
+
+    /// <summary>Shows what is chosen. The next one with every click</summary>
+    Button Choice(Base.UAlbionString name, Base.UAlbionString value, Action next) =>
+        new Button($"{Assets.LoadStringSafe(name)}: {Assets.LoadStringSafe(value)}").OnClick(() =>
+        {
+            next();
+            Build();
+        });
 
     void SaveAndClose()
     {
@@ -83,6 +91,8 @@ public class OptionsMenu : ModalDialog
         V.User.Audio.FxVolume.Write(settings, _fxVolume);
         V.User.Gameplay.CombatDelay.Write(settings, _combatDelay);
         V.User.Gameplay.CombatDetail.Write(settings, _combatDetail);
+        V.User.Gameplay.MapSize.Write(settings, (int)_mapSize);
+        V.User.Gameplay.PeopleSize.Write(settings, (int)_peopleSize);
         settings.Save();
 
         Closed?.Invoke(this, EventArgs.Empty);

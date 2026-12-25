@@ -22,6 +22,7 @@ public class Sprite : Component, IPositioned
     IAssetId _id;
     int _frame;
     SpriteFlags _flags;
+    float _scale = 1;
     bool _dirty = true;
 
     public Sprite(
@@ -100,6 +101,20 @@ public class Sprite : Component, IPositioned
             Dirty = true;
             if (IsSubscribed)
                 Raise(_moveEvent);
+        }
+    }
+
+    /// <summary>Drawn so many times as large, from where it is fixed (see the alignment in its flags). One hits all of what one sees</summary>
+    public float Scale
+    {
+        get => _scale;
+        set
+        {
+            if (_scale == value)
+                return;
+
+            _scale = value;
+            Dirty = true;
         }
     }
 
@@ -201,7 +216,7 @@ public class Sprite : Component, IPositioned
 
         var subImage = _spriteLease.Key.Texture.Regions[Frame];
         _size ??= _spriteLease.Key.Texture.LogicalSize(subImage);
-        _spriteLease.Update(0, new SpriteInfo(_flags, _position, Size, subImage));
+        _spriteLease.Update(0, new SpriteInfo(_flags, _position, Size * _scale, subImage));
     }
 
     void Select(WorldCoordinateSelectEvent e)
@@ -240,14 +255,18 @@ public class Sprite : Component, IPositioned
         return null;
     }
 
-    Rectangle CalculateBoundingRectangle() => (Flags & SpriteFlags.AlignmentMask) switch
+    Rectangle CalculateBoundingRectangle()
     {
-        SpriteFlags.LeftAligned =>                             new Rectangle(               0,                0, (int)Size.X, (int)Size.Y), // TopLeft
-        SpriteFlags.LeftAligned | SpriteFlags.MidAligned =>    new Rectangle(               0, -(int)Size.Y / 2, (int)Size.X, (int)Size.Y), // MidLeft
-        SpriteFlags.LeftAligned | SpriteFlags.BottomAligned => new Rectangle(               0, -(int)Size.Y    , (int)Size.X, (int)Size.Y), // BottomLeft
-        0 =>                                                   new Rectangle(-(int)Size.X / 2,                0, (int)Size.X, (int)Size.Y), // TopMid
-        SpriteFlags.MidAligned =>                              new Rectangle(-(int)Size.X / 2, -(int)Size.Y / 2, (int)Size.X, (int)Size.Y), // Centred
-        SpriteFlags.BottomAligned =>                           new Rectangle(-(int)Size.X / 2, -(int)Size.Y    , (int)Size.X, (int)Size.Y), // BottomMid
-        _ => new Rectangle()
-    };
+        var size = Size * _scale;
+        return (Flags & SpriteFlags.AlignmentMask) switch
+        {
+            SpriteFlags.LeftAligned =>                             new Rectangle(               0,                0, (int)size.X, (int)size.Y), // TopLeft
+            SpriteFlags.LeftAligned | SpriteFlags.MidAligned =>    new Rectangle(               0, -(int)size.Y / 2, (int)size.X, (int)size.Y), // MidLeft
+            SpriteFlags.LeftAligned | SpriteFlags.BottomAligned => new Rectangle(               0, -(int)size.Y    , (int)size.X, (int)size.Y), // BottomLeft
+            0 =>                                                   new Rectangle(-(int)size.X / 2,                0, (int)size.X, (int)size.Y), // TopMid
+            SpriteFlags.MidAligned =>                              new Rectangle(-(int)size.X / 2, -(int)size.Y / 2, (int)size.X, (int)size.Y), // Centred
+            SpriteFlags.BottomAligned =>                           new Rectangle(-(int)size.X / 2, -(int)size.Y    , (int)size.X, (int)size.Y), // BottomMid
+            _ => new Rectangle()
+        };
+    }
 }

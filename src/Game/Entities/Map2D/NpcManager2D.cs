@@ -127,8 +127,9 @@ class NpcManager2D : Component
     }
 
     /// <summary>Whoever can be seen there, the one in front if there are several</summary>
-    public Npc2D FindPerson(int x, int y) => _npcs
-        .Where(npc => npc is { IsActive: true } && npc.State.Type != NpcType.Prop && npc.Covers(x, y))
+    /// <param name="point">The same place in pixels, if it is known: a large figure can also be seen a little beside its squares</param>
+    public Npc2D FindPerson(int x, int y, Vector2? point = null) => _npcs
+        .Where(npc => npc is { IsActive: true } && npc.State.Type != NpcType.Prop && (npc.Covers(x, y) || point is { } p && npc.Covers(p)))
         .MaxBy(npc => npc.State.PixelY);
 
     void RecordNpcChange(byte npcNum, IconChangeType type, ushort value, EventScope scope)

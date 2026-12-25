@@ -86,6 +86,7 @@ public class SceneCameraTests
     public void AnimationsFitTheMapTest()
     {
         var game = Start("Map.243 200 200");
+        game.Run(0.1f); // The size of the map that is set
         game.Do(new CameraMagnificationEvent(3.0f));
         var seen = Watch(game, "do_script Script.205", 60);
         Assert.Contains((new Vector2(3360, 3300), 2.0f), seen);

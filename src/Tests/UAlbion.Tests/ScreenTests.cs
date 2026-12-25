@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -18,6 +19,7 @@ using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Menus;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Input;
+using UAlbion.Game.State;
 using UAlbion.Game.Veldrid.Input;
 using Veldrid.Sdl2;
 using Xunit;
@@ -254,8 +256,9 @@ public sealed class ScreenTests : IDisposable
 
     sealed class OpenOptions : ModernOptionsMenu
     {
-        public string Entry => Widgets.Select(x => x.Label).Single(x => x?.StartsWith("Display: ", StringComparison.Ordinal) == true);
-        public void Press() => Widgets.Single(x => x.Label == Entry).Action();
+        public string Find(string name) => Widgets.Select(x => x.Label).Single(x => x?.StartsWith(name + ": ", StringComparison.Ordinal) == true);
+        public string Entry => Find("Display");
+        public void Press(string name = "Display") => Widgets.Single(x => x.Label == Find(name)).Action();
     }
 
     [GameDataFact]
@@ -272,18 +275,49 @@ public sealed class ScreenTests : IDisposable
         Press(Key.Return, ModifierKeys.LeftAlt);
         Assert.False(window.IsFullscreen);
         Assert.Equal("Display: Window", menu.Entry);
-        menu.Remove();
+        foreach (var (name, first, steps) in (ReadOnlySpan<(string, int, string[])>)[("Map size", 1, ["Small", "Medium", "As in the original"]), ("Size of people", 1, ["As in the original", "Larger", "Large"])])
+        {
+            for (int i = first; i < first + 4; i++)
+            {
+                Assert.Equal($"{name}: {steps[i % 3]}", menu.Find(name));
+                Assert.Equal(i % 3, (name == "Map size" ? V.User.Gameplay.MapSize : V.User.Gameplay.PeopleSize).Read(Settings));
+                menu.Press(name);
+            }
+        }
+
+        menu.Remove(); // Now the last one of each
 
         var classic = new OptionsMenu();
         Game.Exchange.Attach(classic);
-        string Pressed() => ConversationPlayer.Descendants(classic).OfType<Button>().Where(x => x.IsPressed)
-            .SelectMany(x => ConversationPlayer.Descendants(x).OfType<UiTextBlock>()).Select(x => x.Block.Text).Single(x => x is "Window" or "Full screen");
-        var size = classic.GetSize();
-        Assert.InRange(size.Y, 50, 240);
-        Assert.Equal("Window", Pressed());
+        string[] Choices()
+        {
+            var size = classic.GetSize();
+            Assert.InRange(size.Y, 50, 192); // Above the status bar
+            Assert.InRange(size.X, 50, 360);
+            return ConversationPlayer.Descendants(classic).OfType<UiTextBlock>().Select(x => x.Block.Text).Where(x => x.Contains(": ", StringComparison.Ordinal)).ToArray();
+        }
+
+        void Click(string text)
+        {
+            classic.GetSize();
+            var button = ConversationPlayer.Descendants(classic).OfType<Button>().Single(x => ConversationPlayer.Descendants(x).OfType<UiTextBlock>().Any(y => y.Block.Text.StartsWith(text, StringComparison.Ordinal)));
+            button.Receive(new HoverEvent(), null);
+            button.Receive(new UiLeftClickEvent(), null);
+            button.Receive(new UiLeftReleaseEvent(), null);
+        }
+
+        Assert.Equal(["Display: Window", "Map size: As in the original", "Size of people: Large"], Choices());
         Raise(new ToggleFullscreenEvent());
-        classic.GetSize();
-        Assert.Equal("Full screen", Pressed());
+        Assert.Equal("Display: Full screen", Choices()[0]);
+        Click("Display");
+        Assert.False(window.IsFullscreen);
+        Click("Map size");
+        Click("Size of people");
+        Click("Size of people");
+        Assert.Equal(["Display: Window", "Map size: Small", "Size of people: Larger"], Choices());
+        Assert.Equal(2, V.User.Gameplay.MapSize.Read(Settings)); // Like the volumes
+        Click("OK");
+        Assert.Equal((0, 1), (V.User.Gameplay.MapSize.Read(Settings), V.User.Gameplay.PeopleSize.Read(Settings)));
     }
 
     // How large everything is
@@ -361,28 +395,56 @@ public sealed class ScreenTests : IDisposable
     }
 
     /// <summary>
-    /// How large the map is seen is the choice of the player. It may not depend on how large the picture is drawn, and it has to be a whole multiple there.
-    /// Scenes have the size of the interface
+    /// How large the map is seen is the choice of the player. In the picture of the game it is always a whole multiple, however large that is drawn. Scenes have
+    /// the size of the interface. In the small window with which the game begins there is only one that makes sense
     /// </summary>
     [GameDataTheory]
-    [InlineData(1440, 960, 2, 2f, 4f)]
-    [InlineData(1920, 1080, 4, 2f, 4.5f)]
-    [InlineData(1920, 1009, 4, 1.87f, 4.204f)]
-    [InlineData(1366, 768, 4, 1.83f, 3.2f)]
-    public void TheMapKeepsItsSize(int width, int height, int drawn, float seen, float scene)
+    [InlineData(720, 480, "2 2 2", "2 2 2")]
+    [InlineData(1080, 720, "2 2 3", "2 2 3")]
+    [InlineData(1440, 960, "2 3 4", "2 3 4")]
+    [InlineData(1920, 1080, "4 6 9", "2 3 4.5")]
+    [InlineData(1920, 1009, "4 6 9", "1.87 2.8 4.2")]
+    [InlineData(1366, 768, "4 5 7", "1.83 2.29 3.2")]
+    [InlineData(2560, 1440, "3 4 6", "3 4 6")]
+    [InlineData(3840, 2160, "4 6 9", "4 6 9")]
+    public void TheMapHasThreeSizes(int width, int height, string drawn, string seen)
     {
         ((GameWindow)Game.Exchange.Resolve<IGameWindow>()).ResizeWindow(width, height);
-        Game.Do("new_game Map.TorontoBegin 31 76");
-        Game.Run(0.2f);
+        Assert.Equal(1, V.User.Gameplay.MapSize.Read(Settings)); // The middle one, if nobody has chosen
+        Game.Do("new_game Map.Nakiridaani 120 120"); // Far from the edges
         var window = Game.Exchange.Resolve<IGameWindow>();
-        var camera = Game.Exchange.Resolve<UAlbion.Game.State.ISceneManager>().ActiveScene.Camera;
-        Assert.Equal(drawn, camera.Magnification);
-        Assert.InRange(camera.Magnification / window.PictureScale.X, seen - 0.01f, seen + 0.01f);
+        Vector2? middle = null;
+        var camera = Game.Exchange.Resolve<ISceneManager>().ActiveScene.Camera;
+        for (int size = 2; size >= 0; size--)
+        {
+            V.User.Gameplay.MapSize.Write(Settings, size);
+            Game.Run(0.2f);
+            Assert.Equal(float.Parse(drawn.Split(' ')[size], CultureInfo.InvariantCulture), camera.Magnification);
+            Assert.Equal(float.Parse(seen.Split(' ')[size], CultureInfo.InvariantCulture), camera.Magnification / window.PictureScale.X, 0.01f);
+
+            // The party stays where it was in the picture
+            var seenMiddle = new Vector2(camera.Position.X, camera.Position.Y - 24 * window.GuiScale / camera.Magnification); // Above the status bar
+            middle ??= seenMiddle;
+            Assert.InRange(Vector2.Distance(middle.Value, seenMiddle), 0, 0.02f);
+            Assert.InRange(seenMiddle.X, 120 * 16, 122 * 16);
+        }
+
+        // During a scene the choice only counts for afterwards
         Raise(new SceneViewEvent());
         Assert.Equal(window.GuiScale, camera.Magnification, 0.001f);
-        Assert.InRange(camera.Magnification / window.PictureScale.X, scene - 0.01f, scene + 0.01f);
-        Raise(new CameraMagnificationEvent(3));
-        Assert.Equal(3 * drawn / 2, camera.Magnification);
+        V.User.Gameplay.MapSize.Write(Settings, 1);
+        Game.Run(0.1f);
+        Assert.Equal(window.GuiScale, camera.Magnification, 0.001f);
+        Raise(new ScriptEndedEvent());
+        Assert.Equal(float.Parse(drawn.Split(' ')[1], CultureInfo.InvariantCulture), camera.Magnification);
+
+        // With the keys one can still look closer, until the window or the choice is another one
+        Raise(new MagnifyEvent(1));
+        Game.Run(0.1f);
+        Assert.Equal(float.Parse(drawn.Split(' ')[1], CultureInfo.InvariantCulture) + window.Oversampling, camera.Magnification);
+        V.User.Gameplay.MapSize.Write(Settings, 0);
+        Game.Run(0.1f);
+        Assert.Equal(float.Parse(drawn.Split(' ')[0], CultureInfo.InvariantCulture), camera.Magnification);
     }
 
     /// <summary>Without a fraction nothing is resampled at all</summary>

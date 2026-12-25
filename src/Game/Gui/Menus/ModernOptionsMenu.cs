@@ -2,6 +2,7 @@ using System.Linq;
 using UAlbion.Api.Settings;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Gui.Menus;
@@ -19,6 +20,18 @@ public class ModernOptionsMenu : NativeMenuDialog
         bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
         AddHeader(Heading(Base.UAlbionString.Display));
         AddButton($"{Text(Base.UAlbionString.DisplayMode)}: {Text(isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed)}", () => Raise(new SetFullscreenEvent(!isFullscreen)));
+        var mapSize = MapSizes.Read(ReadVar(V.User.Gameplay.MapSize));
+        AddButton($"{Text(Base.UAlbionString.MapSize)}: {Text(Base.UAlbionString.MapSizeSmall + (int)mapSize)}", () =>
+        {
+            V.User.Gameplay.MapSize.Write(Resolve<ISettings>(), (int)MapSizes.Next(mapSize));
+            Rebuild();
+        });
+        var peopleSize = PeopleSizes.Read(ReadVar(V.User.Gameplay.PeopleSize));
+        AddButton($"{Text(Base.UAlbionString.PeopleSize)}: {Text(Base.UAlbionString.PeopleSizeOriginal + (int)peopleSize)}", () =>
+        {
+            V.User.Gameplay.PeopleSize.Write(Resolve<ISettings>(), (int)PeopleSizes.Next(peopleSize));
+            Rebuild();
+        });
 
         AddHeader(Heading(Base.UAlbionString.Audio));
         AddSlider(Text(Base.SystemText.Options_MusicVolume), () => ReadVar(V.User.Audio.MusicVolume), x => Raise(new SetMusicVolumeEvent(x)), 0, 127);

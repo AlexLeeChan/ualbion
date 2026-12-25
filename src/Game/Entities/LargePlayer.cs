@@ -36,5 +36,6 @@ public class LargePlayer : Component
         var (pos, frame) = _positionFunc();
         _sprite.TilePosition = pos + SpriteTileOffset;
         _sprite.Frame = frame;
+        _sprite.Scale = PeopleSizes.GetScale(ReadVar(V.User.Gameplay.PeopleSize));
     }
 }

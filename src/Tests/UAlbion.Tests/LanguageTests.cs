@@ -256,7 +256,7 @@ public sealed class LanguageTests : IDisposable
         {
             var button = ConversationPlayer.Descendants(menu).OfType<Button>().Single(x => Texts(x).Contains(text));
             Assert.False(button.IsPressed); // The other one is the current language
-            Assert.Equal(2, ConversationPlayer.Descendants(menu).OfType<Button>().Count(x => x.IsPressed)); // The language, and window or full screen
+            Assert.Single(ConversationPlayer.Descendants(menu).OfType<Button>(), x => x.IsPressed);
             button.Receive(new HoverEvent(), null);
             button.Receive(new UiLeftClickEvent(), null);
             button.Receive(new UiLeftReleaseEvent(), null);
