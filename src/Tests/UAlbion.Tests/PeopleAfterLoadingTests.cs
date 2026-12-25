@@ -187,6 +187,36 @@ public class PeopleAfterLoadingTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>Older saved games can have a wrong step of the day. Then the hours and minutes count</summary>
+    [GameDataFact]
+    public void TheMinuteCountsWhenTheStepIsWrong()
+    {
+        var game = Play("Map.HunterClan 10 10");
+        game.Do(new SetTimeEvent { Time = game.State.Time.Date.AddHours(13).AddSeconds(44) });
+        var before = game.State.Time;
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{PartyRulesTests.SaveSlot}");
+            var bytes = System.IO.File.ReadAllBytes(path);
+            int step = 12 + BitConverter.ToUInt16(bytes) + 0xC8;
+            Assert.Equal(13 * 48, BitConverter.ToUInt16(bytes, step));
+            bytes[step] += 5;
+            System.IO.File.WriteAllBytes(path, bytes);
+            Load(game);
+            Assert.Equal(before.AddSeconds(-44), game.State.Time, TimeSpan.FromSeconds(0.1));
+        });
+    }
+
+    /// <summary>What somebody does himself doesn't carry his number, only what he sets off on a square (Trigger_NPC_event_chain)</summary>
+    [GameDataFact]
+    public void TheirOwnEventsDoNotTellTheirNumber()
+    {
+        Assert.Equal(0, Play("Map.147 5 5").Exchange.Resolve<INpcBodies>().All.First(x => x.Number == 4).BuildEvent(TriggerType.Normal).Source.NpcNumber);
+        var clan = Play("Map.HunterClan 10 10");
+        clan.Do("npc_on 14");
+        Assert.Equal(0, Person<Npc2D>(clan, 14).BuildEvent(TriggerType.Normal).Source.NpcNumber);
+    }
+
     /// <summary>Whatever goes wrong with the events of a map or of a saved game, the program goes on</summary>
     [GameDataTheory]
     [InlineData(true)]

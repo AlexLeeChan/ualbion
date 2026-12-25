@@ -209,7 +209,7 @@ public class RoundTripTests(ITestOutputHelper output)
         Assert.Equal(SceneId.Combat, game.Scene);
     }
 
-    /// <summary>The same question on 2D maps, on nearly all squares of the shores of Umajo: whoever comes there disappears, and nobody else</summary>
+    /// <summary>The same question on 2D maps, on nearly all squares of the plants of Umajo that eat insects: the swarm that comes there disappears, and no other one</summary>
     [GameDataTheory]
     [InlineData(216)]
     [InlineData(217)]
@@ -385,6 +385,32 @@ public class RoundTripTests(ITestOutputHelper output)
         game.Do(new SetTimeEvent { Time = game.State.Time.AddHours(8).AddMinutes(1) });
         Go(game, 0.04f);
         Assert.InRange(game.State.Npcs[number].WaypointIndex - before, 0, 2);
+    }
+
+    /// <summary>When several of them act in the same picture, the one with the lowest number begins. Each sets off the square first and then does his own deed</summary>
+    [GameDataFact]
+    public void TheOrderOfTheirDeeds()
+    {
+        var (game, _) = Play("Map.157 3 15"); // On the way of the first of three balls that fly side by side
+        var deeds = new List<string>();
+        game.Exchange.Attach(new AdHocComponent("deeds", x =>
+        {
+            x.On<NpcEnteredTileEvent>(e => deeds.Add($"{e.NpcNum}"));
+            x.On<TriggerChainEvent>(e => { if (e.Source.AssetId.Type != AssetType.Map) deeds.Add("fire"); });
+        }));
+
+        var pictures = new List<string>();
+        Go(game, 12 * SecondsPerStep, () =>
+        {
+            if (deeds.Contains("17"))
+                pictures.Add(string.Join(" ", deeds));
+            deeds.Clear();
+        });
+
+        output.WriteLine(string.Join(" | ", pictures.Distinct()));
+        Assert.Contains("17 18 19", pictures);
+        Assert.All(pictures, x => Assert.Matches("^(17( fire)?( 18 19)?( 24)?( |$))+$", x)); // After a fire the others wait for the text
+        Assert.Contains(pictures, x => x.Contains("fire", StringComparison.Ordinal));
     }
 
     /// <summary>In a conversation nobody has come to a square, not even person 0</summary>
