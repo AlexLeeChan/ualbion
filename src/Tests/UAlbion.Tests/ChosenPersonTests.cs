@@ -40,8 +40,8 @@ public class ChosenPersonTests
     }
 
     /// <summary>
-    /// What the Colonel says when Tom comes back has a name in the middle without choosing anybody: like the original, whoever was chosen
-    /// last. The mark itself could be read there
+    /// A name in the middle of a text without choosing anybody: like the original, whoever was chosen last. The mark itself could be read
+    /// there. The one text that had this, the Colonel's when Tom comes back, was meant to have another mark (OriginalTextFaults)
     /// </summary>
     [GameDataFact]
     public void ANameWithoutAPersonIsWhoeverWasChosenLast()
@@ -50,8 +50,7 @@ public class ChosenPersonTests
         game.Do("new_game Map.TorontoBegin 31 76");
         game.Do("add_party_member PartyMember.Sira 0 0");
         var tf = game.Exchange.Resolve<ITextFormatter>();
-        EventSetId colonel = Base.EventSet.ColonelPriver2;
-        IText Text() => tf.Format(new StringId(colonel.ToEventText(), 8));
+        IText Text() => tf.Format("Somebody calls {NAME} from afar.");
         Assert.Contains("Tom", Read(Text())); // Nobody has been named yet, so it is the leader
 
         game.Do("set_party_leader PartyMember.Sira 0 0");
