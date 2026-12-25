@@ -515,15 +515,11 @@ public class DungeonMap : GameComponent, IMap
     // One after the other, until one of them leads away
     async AlbionTask FireEventChains(TriggerType type, bool log)
     {
-        var exchange = Exchange;
         var zones = ZoneListPool.Shared.Borrow();
         _mapData.GetZonesOfType(zones, type.ToBitField());
 
         try
         {
-            if (!log)
-                Raise(new SetLogLevelEvent(LogLevel.Warning));
-
             foreach (var zone in zones)
             {
                 if (!IsSubscribed)
@@ -535,15 +531,13 @@ public class DungeonMap : GameComponent, IMap
                 if (zone.EventIndex == EventNode.UnusedEventId)
                     continue;
 
-                await RaiseA(new TriggerChainEvent(_mapData, zone.EventIndex,
-                    new EventSource(_mapData.Id, type, zone.X, zone.Y)));
+                var e = new TriggerChainEvent(_mapData, zone.EventIndex, new EventSource(_mapData.Id, type, zone.X, zone.Y));
+                await (log ? RaiseA(e) : RaiseQuietly(e));
             }
         }
         finally
         {
             ZoneListPool.Shared.Return(zones);
-            if (!log)
-                exchange?.Raise(new SetLogLevelEvent(LogLevel.Info), this); // Also when the party has left this map
         }
     }
 }

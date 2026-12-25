@@ -70,6 +70,19 @@ public class FestivalTests
         Assert.Empty(game.Observer.Errors);
     }
 
+    /// <summary>The chain of an hour doesn't fill the log. But this one lasts for the whole feast, and what happens there belongs into it</summary>
+    [GameDataFact]
+    public void TheFeastIsInTheLog()
+    {
+        var game = Invited(39);
+        var levels = new List<LogLevel>();
+        game.Exchange.Attach(new AdHocComponent("log", x => x.On<SetLogLevelEvent>(e => levels.Add(e.Level))));
+        game.Exchange.Raise(HourElapsedEvent.Instance, null);
+        Assert.NotEmpty(game.Exchange.Resolve<IEventManager>().Contexts); // Waits for something
+        Assert.Contains(LogLevel.Warning, levels);
+        Assert.Equal(LogLevel.Info, levels[^1]);
+    }
+
     /// <summary>The hours of the night count, but the call comes in the morning, and only once</summary>
     [GameDataTheory]
     [InlineData(false)]
