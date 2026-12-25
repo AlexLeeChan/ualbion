@@ -230,7 +230,8 @@ public class ModApplier : GameComponent, IModApplier
         while (patches is { Count: > 0 })
         {
             var patch = patches.Pop();
-            if (patch is TextPatch translation && translation.GetMissing(asset) is { Count: > 0 } missing)
+            bool isAddition = IsOriginal(language) && string.Equals(found, language, StringComparison.OrdinalIgnoreCase); // The rest is in the language already
+            if (!isAddition && patch is TextPatch translation && translation.GetMissing(asset) is { Count: > 0 } missing)
                 Info($"[Language] {id}: {missing.Count} texts are not translated to {language}: {TextPatch.DescribeNumbers(missing)}");
             asset = patch.Apply(asset);
         }

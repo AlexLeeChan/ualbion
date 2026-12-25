@@ -177,6 +177,7 @@ public sealed class EditionTests : IDisposable
         Assert.Contains(Language, Offered(exchange));
         var assets = exchange.Resolve<IAssetManager>();
         Assert.Equal(("aa", "bb"), (assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame), assets.LoadStringSafe(Base.SystemText.MainMenu_LoadGame)));
+        Assert.DoesNotContain(_log, x => x.Contains("not translated", StringComparison.Ordinal));
     }
 
     /// <summary>What the player sees: the menu, words, things, people, texts of this program, and the language that the options show</summary>
