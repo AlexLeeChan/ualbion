@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
-using UAlbion.Api;
 using UAlbion.Api.Eventing;
-using UAlbion.Core.Events;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
@@ -14,6 +12,7 @@ public class ConversationTextWindow : ModalDialog
 {
     readonly TextSourceWrapper _text = new();
     readonly UiText _uiText;
+    readonly TextPager _pager;
     AlbionTaskCore _source;
 
     public ConversationTextWindow(int depth) : base(DialogPositioning.Bottom, depth)
@@ -22,6 +21,7 @@ public class ConversationTextWindow : ModalDialog
         On<DismissMessageEvent>(_ => Complete());
 
         _uiText = new UiText(_text).Scrollable();
+        _pager = AttachChild(new TextPager(_uiText));
 
         // Transparent background, scrollable
         var content = new FixedSize(248, 159, new Padding(_uiText, 3));
@@ -44,38 +44,11 @@ public class ConversationTextWindow : ModalDialog
 
     void Complete()
     {
-        if (_uiText.ScrollOffset < _uiText.MaxScrollOffset)
-        {
-            ScrollDown();
+        if (_pager.ShowNextPage())
             return;
-        }
 
         var source = _source;
         _source = null;
         source?.Complete();
-    }
-
-    void ScrollDown()
-    {
-        var fromOffset = _uiText.ScrollOffset;
-        var target = Math.Min(_uiText.MaxScrollOffset, _uiText.ScrollOffset + _uiText.PageSize);
-
-        AttachChild(new AdHocComponent("ScrollTransition", x =>
-        {
-            var transitionTimeSeconds = 0.25f;
-            var elapsedTime = 0.0f;
-
-            x.On<EngineUpdateEvent>(e =>
-            {
-                elapsedTime += e.DeltaSeconds;
-                float t = elapsedTime / transitionTimeSeconds;
-                bool done = t > 1.0f;
-                t = Math.Min(t, 1.0f);
-                _uiText.ScrollOffset = (int)ApiUtil.Lerp(fromOffset, target, t);
-
-                if (done)
-                    x.Remove();
-            });
-        }));
     }
 }

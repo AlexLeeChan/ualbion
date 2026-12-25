@@ -48,16 +48,16 @@ class YesNoMessageBox : ModalDialog
 
         var elements = new VerticalStacker(
             new Spacing(0, 5),
-            new FixedSizePanel(231, 30, new UiText(body)),
+            new FixedSizePanel(231, 30, new UiText(body, 231 - 4)),
             new Spacing(0, 5),
             new HorizontalStacker(
-                new Spacing(11, 0),
+                new Spacing(hasAnswers ? 2 : 11, 0), // Two long answers need the room
                 new Button(yesText) { DoubleFrame = true }
                     .OnClick(() => OnButton(true)),
                 new Spacing(8, 0),
                 new Button(noText) { DoubleFrame = true }
                     .OnClick(() => OnButton(false)),
-                new Spacing(10, 0)
+                new Spacing(hasAnswers ? 2 : 10, 0)
             ),
             new Spacing(0, 5)
         );

@@ -16,10 +16,12 @@ public class StatusBar : Dialog
 {
     const int MaxPortraits = SavedGame.MaxPartySize;
     const float MessageSeconds = 200 / 20f; // It stays for 200 pictures of the original (Update_Permanent_text_object). We take 20 per second, as in 3D
+    static readonly Rectangle DescriptionArea = new(181, 208, 177, 30);
     readonly UiSpriteElement _sprite;
     readonly StatusBarPortrait[] _portraits;
     readonly TextFilter _hoverSource = new(x => { x.Alignment = TextAlignment.Center; return true; });
     readonly TextFilter _descriptionSource = new(x => { x.Alignment = TextAlignment.Left; return true; });
+    readonly UiText _descriptionText;
     readonly FixedPosition _hoverTextContainer;
     readonly FixedPosition _descriptionTextContainer;
     float _remainingSeconds; // Of the message
@@ -27,7 +29,7 @@ public class StatusBar : Dialog
     public StatusBar() : base(DialogPositioning.StatusBar)
     {
         On<HoverTextEvent>(e => _hoverSource.Source = e.Source);
-        On<DescriptionTextEvent>(e => (_descriptionSource.Source, _remainingSeconds) = (e.Source, MessageSeconds));
+        OnAsync<DescriptionTextEvent>(Describe);
         On<EngineUpdateEvent>(e =>
         {
             if (_remainingSeconds <= 0)
@@ -48,9 +50,21 @@ public class StatusBar : Dialog
         }
 
         var hoverText = new UiText(_hoverSource);
-        var descriptionText = new UiText(_descriptionSource);
+        _descriptionText = new UiText(_descriptionSource, DescriptionArea.Width);
         _hoverTextContainer = AttachChild(new FixedPosition(new Rectangle(181, 196, 177, 10), hoverText));
-        _descriptionTextContainer = AttachChild(new FixedPosition(new Rectangle(181, 208, 177, 30), descriptionText));
+        _descriptionTextContainer = AttachChild(new FixedPosition(DescriptionArea, _descriptionText));
+    }
+
+    /// <summary>There is room for three lines. A longer text gets a window of its own, and whoever has something to say then waits until it is closed (Set_Permanent_text_object)</summary>
+    async AlbionTask Describe(DescriptionTextEvent e)
+    {
+        (_descriptionSource.Source, _remainingSeconds) = (e.Source, MessageSeconds);
+        if (e.Source == null || _descriptionText.GetSize().Y <= DescriptionArea.Height)
+            return;
+
+        _descriptionSource.Source = null;
+        _remainingSeconds = 0;
+        await RaiseA(new ShowMessageEvent(e.Source));
     }
 
     public override Vector2 GetSize() => new(UiConstants.StatusBarExtents.Width, UiConstants.StatusBarExtents.Height);

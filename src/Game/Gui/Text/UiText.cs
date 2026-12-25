@@ -79,11 +79,11 @@ public class UiText : UiElement
         ScrollOffset -= e.Delta * ScrollWheelSpeed;
     }
 
-    IEnumerable<UiTextLine> BuildLines(Rectangle extents, IEnumerable<TextBlock> blocks)
+    IEnumerable<UiTextLine> BuildLines(Rectangle extents, IEnumerable<TextBlock> blocks, bool isCut)
     {
         var textManager = Resolve<ITextManager>();
 
-        var line = new UiTextLine(_isScrollable ? extents : null);
+        var line = new UiTextLine(isCut ? extents : null);
         foreach (var word in textManager.SplitBlocksToSingleWords(blocks))
         {
             var block = word;
@@ -92,7 +92,7 @@ public class UiText : UiElement
             if (forceNewLine)
             {
                 yield return line;
-                line = new UiTextLine(_isScrollable ? extents : null);
+                line = new UiTextLine(isCut ? extents : null);
             }
 
             while ((line.Width > 0 || block.Text.Length > 1) && line.Width + size.X > extents.Width)
@@ -112,7 +112,7 @@ public class UiText : UiElement
                 }
 
                 yield return line;
-                line = new UiTextLine(_isScrollable ? extents : null);
+                line = new UiTextLine(isCut ? extents : null);
             }
 
             if (line.Width > 0 && line.Width + size.X > extents.Width) // A space at the end
@@ -174,11 +174,13 @@ public class UiText : UiElement
 
         var filtered = _source.GetBlocks().Where(x => _blockFilter == null || x.BlockId == _blockFilter);
         _totalHeight = 0;
-        foreach (var line in BuildLines(extents, filtered))
-        {
-            _totalHeight += line.Height;
+        var lines = BuildLines(extents, filtered, false).ToList();
+        _totalHeight = lines.Sum(x => x.Height);
+        if (_isScrollable && _totalHeight > extents.Height) // Only what has to be scrolled is cut at the edges, the accents of capitals stick out a little
+            lines = BuildLines(extents, filtered, true).ToList();
+
+        foreach (var line in lines)
             AttachChild(line);
-        }
 
         if (_isScrollable && _totalHeight > extents.Height)
         {
