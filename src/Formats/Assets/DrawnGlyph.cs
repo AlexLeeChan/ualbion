@@ -20,16 +20,21 @@ public class DrawnGlyph
     /// <summary>What is above the rest of the letter. The digits are the shades of the font, anything else is empty</summary>
     public List<string> Rows { get; set; } = [];
 
+    /// <summary>What is below the rest of the letter</summary>
+    public List<string> Below { get; set; } = [];
+
     /// <summary>So many rows are above the others letters, in the space between two lines</summary>
     public int Top { get; set; }
 
     public byte[] Draw(ReadOnlyImageBuffer<byte> letter, int height, out int width)
     {
-        var rows = Rows.Select(x => (x ?? "").Select(c => char.IsAsciiDigit(c) ? (byte)(c - '0') : (byte)0).ToArray()).ToList();
+        static byte[] ParseRow(string row) => (row ?? "").Select(c => char.IsAsciiDigit(c) ? (byte)(c - '0') : (byte)0).ToArray();
+        var rows = Rows.Select(ParseRow).ToList();
         for (int y = 0; Base != 0 && y < letter.Height; y++)
             if (!Drop.Contains(y))
                 rows.Add(letter.GetRow(y).ToArray());
 
+        rows.AddRange(Below.Select(ParseRow));
         if (rows.Count != height + Top)
             throw new FormatException($"A drawn letter with {rows.Count} rows instead of {height + Top}");
 

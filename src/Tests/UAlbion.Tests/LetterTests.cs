@@ -55,6 +55,33 @@ public class LetterTests
         }
     }
 
+    /// <summary>German and French, also in capitals: names of menus and typed words can be in them. The original shows small letters there</summary>
+    [GameDataTheory]
+    [InlineData(Base.Font.Regular)]
+    [InlineData(Base.Font.Bold)]
+    public void GermanAndFrenchAlphabetTest(Base.Font id)
+    {
+        const string accented = "àâéèêëîïôùûü";
+        var font = HeadlessGame.LoadAssets().Resolve<IAssetManager>().LoadFont(id, Base.Ink.White);
+        var plain = Enumerable.Range('a', 26).Select(x => (char)x).ToArray();
+        var small = plain.Concat(accented).Concat("äöçœ").ToArray();
+        var all = small.Concat(small.Select(char.ToUpperInvariant)).Append('ß').Concat("«»").ToArray();
+        Assert.Empty(all.Where(x => !font.SupportsCharacter(x)));
+        var pictures = all.ToDictionary(x => x, x => Picture(font, x));
+        Assert.Equal(all.Length, pictures.Values.Distinct().Count());
+
+        foreach (var c in accented.ToUpperInvariant().Append('Ä').Append('Ö'))
+        {
+            var letter = c.ToString().Normalize(System.Text.NormalizationForm.FormD)[0];
+            var (with, without) = (pictures[c].Split('\n'), pictures[letter].Split('\n'));
+            Assert.Equal(without.Reverse().TakeWhile(IsEmpty).Count(), with.Reverse().TakeWhile(IsEmpty).Count()); // On the line
+            Assert.True(with.TakeWhile(IsEmpty).Count() <= font.Definition.GetTop(c));
+        }
+
+        Assert.StartsWith(string.Join('\n', pictures['C'].Split('\n')[..7]), pictures['Ç'], StringComparison.Ordinal);
+        Assert.False(IsEmpty(pictures['Ç'].Split('\n')[7]));
+    }
+
     /// <summary>What sticks out goes up, so that all letters stand on one line, also the big ones</summary>
     [GameDataFact]
     public void OneLineTest()
@@ -85,6 +112,7 @@ public class LetterTests
         Assert.Equal([0, 0, 5, 0, 0, 0, 1, 1, 0, 3, 3, 0], glyph.Draw(letter, 3, out var width));
         Assert.Equal(3, width);
 
+        Assert.Equal([1, 1, 2, 2, 0, 4], new DrawnGlyph { Base = 'x', Drop = [2], Below = [".4"] }.Draw(letter, 3, out _));
         Assert.Equal([4, 0], new DrawnGlyph { Rows = ["4", "."] }.Draw(default, 2, out _));
         Assert.Throws<FormatException>(() => new DrawnGlyph { Rows = ["4", "."] }.Draw(default, 3, out _));
     }

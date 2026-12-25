@@ -20,7 +20,7 @@
     }
   ],
   // Letters that the original doesn't have or that are hard to read there, drawn for this program. "Rows" are put above what is left of the letter "Base" without the
-  // rows "Drop". "Top" of them stick out into the space between the lines. The digits are the shades of the font, from 1 to 5.
+  // rows "Drop", and "Below" under it. "Top" of them stick out into the space between the lines. The digits are the shades of the font, from 1 to 5.
   "Drawn": {
     "č": { "Base": "c", "Drop": [0, 1, 4], "Rows": ["33..33", ".3333.", ""] },
     "ď": { "Base": "d", "Drop": [0, 1], "Rows": ["...333.33", "....33.3."] },
@@ -47,6 +47,21 @@
     "Ů": { "Base": "U", "Drop": [2, 3], "Top": 1, "Rows": ["..33..", ".3..3.", "..33.."] },
     "Ý": { "Base": "Y", "Drop": [5], "Top": 1, "Rows": ["...33.", "..33.."] },
     "Ž": { "Base": "Z", "Drop": [1], "Top": 1, "Rows": ["33..33", ".3333."] },
+    "À": { "Base": "A", "Drop": [3], "Top": 1, "Rows": [".33...", "..33.."] },
+    "Â": { "Base": "A", "Drop": [3], "Top": 1, "Rows": ["..33..", ".3..3."] },
+    "È": { "Base": "E", "Drop": [2], "Top": 1, "Rows": [".33...", "..33.."] },
+    "Ê": { "Base": "E", "Drop": [2], "Top": 1, "Rows": ["..33..", ".3..3."] },
+    "Ë": { "Base": "E", "Drop": [2], "Top": 1, "Rows": [".3..3.", ""] },
+    "Î": { "Base": "I", "Drop": [3], "Top": 1, "Rows": ["..33.", ".3..3"] },
+    "Ï": { "Base": "I", "Drop": [3], "Top": 1, "Rows": [".3..3", ""] },
+    "Ô": { "Base": "O", "Drop": [3], "Top": 1, "Rows": ["..333..", ".3...3."] },
+    "Ù": { "Base": "U", "Drop": [3], "Top": 1, "Rows": [".33...", "..33.."] },
+    "Û": { "Base": "U", "Drop": [3], "Top": 1, "Rows": ["..33..", ".3..3."] },
+    "Ç": { "Base": "C", "Drop": [7], "Below": ["...33."] },
+    "Œ": { "Rows": ["..3333333", ".33.33...", "33..33...", "33..3333.", "33..33...", ".33.33...", "..3333333", ""] },
+    "œ": { "Rows": ["", "", ".333.333.", "33.333.33", "33.333333", "33.33....", ".333.333.", ""] },
+    "«": { "Rows": ["", "", "..33.33", ".33.33.", "33.33..", ".33.33.", "..33.33", ""] },
+    "»": { "Rows": ["", "", "33.33..", ".33.33.", "..33.33", ".33.33.", "33.33..", ""] },
     "„": { "Rows": ["", "", "", "", "", ".33.33", ".33.33", "33.33."] },
     "“": { "Rows": [".33.33", "33.33.", "33.33.", "", "", "", "", ""] },
     "‚": { "Rows": ["", "", "", "", "", ".33", ".33", "33."] },
