@@ -175,6 +175,29 @@ public class RoundTripTests(ITestOutputHelper output)
 
     static (int FromX, int FromY, int ToX, int ToY, int Entry) Way(NpcState x) => (x.OldX, x.OldY, x.MoveToX, x.MoveToY, x.WaypointIndex);
 
+    /// <summary>
+    /// The ambush of map 160: a monster that comes out of its hiding place opens the two gates before it and shuts them behind it, with plates that it
+    /// walks over. Monsters set off nothing before, so all four of them stayed locked in
+    /// </summary>
+    [GameDataFact]
+    public void MonstersSetOffPlates()
+    {
+        var (game, _) = Play("Map.160 15 12");
+        var plates = new List<(int, int, int)>();
+        game.Exchange.Attach(new AdHocComponent("plates", x => x.On<NpcEnteredTileEvent>(e => plates.Add((e.NpcNum, e.X, e.Y)))));
+        Go(game, 0.5f);
+        Assert.Empty(plates);
+        Assert.Equal(NpcType.Monster, game.State.Npcs[0].Type);
+        game.Do("npc_on 0");
+        for (int i = 0; i < 100 && game.Scene == SceneId.World3D; i++)
+            Go(game, 0.1f);
+
+        output.WriteLine(string.Join(" ", plates));
+        Assert.Equal((0, 15, 4), plates[0]); // The square where he appears counts as well
+        Assert.Equal([5, 7, 9], plates.Select(x => x.Item3).Where(y => y is 5 or 7 or 9).Distinct());
+        Assert.Equal(SceneId.Combat, game.Scene);
+    }
+
     /// <summary>The same question on 2D maps, on nearly all squares of the shores of Umajo: whoever comes there disappears, and nobody else</summary>
     [GameDataTheory]
     [InlineData(216)]

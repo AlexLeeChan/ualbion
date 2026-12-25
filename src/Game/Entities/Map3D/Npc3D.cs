@@ -47,7 +47,6 @@ public class Npc3D : GameComponent
     Vector2 _direction; // Where a stroller is going, length 1 or 0
     float _pathLeft; // In pictures
     float _peace; // Seconds until monsters move again
-    (int X, int Y) _oldTile;
     bool _isFighting;
     bool _isShown = true;
 
@@ -62,7 +61,6 @@ public class Npc3D : GameComponent
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _number = number;
         _position = LoadPosition();
-        _oldTile = Tile;
 
         OnAsync<TriggerPersonEvent>(e => e.NpcNum == _number ? e.Run(Exchange, HasEvent ? BuildEvent(e.Type) : null) : AlbionTask.CompletedTask);
         OnAsync<TalkTo3DEvent>(e =>
@@ -334,22 +332,20 @@ public class Npc3D : GameComponent
             return;
 
         var partyTile = ((int)MathF.Floor(party.X), (int)MathF.Floor(party.Y));
-        if (IsMonster)
+        if (IsMonster && !_isFighting && _peace <= 0 && (party - _position).Length() <= ReactionRadius && HasFreeWayTo(partyTile))
         {
-            if (_isFighting || _peace > 0 || (party - _position).Length() > ReactionRadius || !HasFreeWayTo(partyTile))
-                return;
-
             _isFighting = true;
             Raise(new PartyFace3DEvent(_position.X, _position.Y));
             _ = Fight();
             return;
         }
 
+        // The square is kept in the saved game. Whoever has just arrived comes to his first one (Set_NPC_position). Monsters set off things as well
         var tile = Tile;
-        if (tile == _oldTile)
+        if (tile == (_state.X2, _state.Y2))
             return;
 
-        _oldTile = tile;
+        (_state.X2, _state.Y2) = ((ushort)tile.X, (ushort)tile.Y);
         if ((_mapData.Flags & MapNpcFlags.MoveA2) != 0)
             Raise(new NpcEnteredTileEvent(_number, tile.X, tile.Y));
 
