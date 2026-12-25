@@ -169,6 +169,24 @@ public class PeopleAfterLoadingTests(ITestOutputHelper output)
         });
     }
 
+    /// <summary>The clock goes on where it was, not at the last full minute, or everybody who walks would be somewhere else. The file has places for it</summary>
+    [GameDataFact]
+    public void TheClockGoesOnAfterLoading()
+    {
+        var game = Play("Map.HunterClan 10 10");
+        foreach (var time in new[] { "09:58:59", "00:00:00", "13:13:44", "23:59:59" })
+        {
+            game.Do(new SetTimeEvent { Time = game.State.Time.Date + TimeSpan.Parse(time, System.Globalization.CultureInfo.InvariantCulture) });
+            var before = game.State.Time;
+            PartyRulesTests.WithSavedGame(game, () =>
+            {
+                game.Do(new SetTimeEvent { Time = before.AddHours(5) });
+                Load(game);
+                Assert.InRange((before - game.State.Time).TotalSeconds, 0, 0.05); // 1600 parts in 75 seconds
+            });
+        }
+    }
+
     /// <summary>Whatever goes wrong with the events of a map or of a saved game, the program goes on</summary>
     [GameDataTheory]
     [InlineData(true)]

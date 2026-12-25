@@ -1049,7 +1049,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             _game.WalkingOrder[i] = (byte)(i < _party.WalkOrder.Count ? members.IndexOf(_party.WalkOrder[i].Id) + 1 : 0);
 
         _game.ActiveMember = (ushort)(_party.Leader == null ? 0 : members.IndexOf(_party.Leader.Id) + 1);
-        _game.TickOfDay = (ushort)(Time.TimeOfDay.TotalHours * 48);
+        _game.SaveExactTime();
 
         var map = TryResolve<IMapManager>()?.Current?.MapData;
         if (map == null)

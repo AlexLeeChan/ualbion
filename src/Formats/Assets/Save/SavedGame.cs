@@ -234,7 +234,27 @@ public class SavedGame
     public MapLightingMode Light { get; set; }
     public SongId SongId { get; set; } // The music of the current map
     public ushort TickOfDay { get; set; } // 48 per hour
-    public ushort SubTick { get; set; }
+    public ushort SubTick { get; set; } // 1600 for each of them
+
+    const long LengthOfSubTick = 75 * TimeSpan.TicksPerSecond / 1600;
+
+    /// <summary>How far the current one of the 48 steps of an hour is. The people on the map go on from there after loading</summary>
+    public void SaveExactTime()
+    {
+        long subTicks = ElapsedTime.Ticks % TimeSpan.TicksPerDay / LengthOfSubTick;
+        (TickOfDay, SubTick) = ((ushort)(subTicks / 1600), (ushort)(subTicks % 1600));
+    }
+
+    // Hours and minutes stand in the file as well. The original takes the minute in which the step has begun, we the current one.
+    // When they don't agree, they count
+    static TimeSpan FindExactTime(TimeSpan minute, ushort tickOfDay, ushort subTick)
+    {
+        static TimeSpan floor(TimeSpan x) => new(x.Ticks - x.Ticks % TimeSpan.TicksPerMinute);
+        var step = TimeSpan.FromDays(minute.Days) + new TimeSpan(tickOfDay * 1600L * LengthOfSubTick);
+        var exact = step + new TimeSpan(Math.Min(subTick, (ushort)1599) * LengthOfSubTick);
+        minute = floor(minute);
+        return minute == floor(step) || minute == floor(exact) ? exact : minute;
+    }
 
     /// <summary>The original has never used this, but it keeps it when a game is loaded and saved again</summary>
     public byte[] UnkCC { get; set; } = BuildReserve();
@@ -397,6 +417,8 @@ public class SavedGame
         save.SongId = SongId.SerdesU16(nameof(SongId), save.SongId, mapping, s); // C6
         save.TickOfDay = s.UInt16(nameof(TickOfDay), save.TickOfDay); // C8
         save.SubTick = s.UInt16(nameof(SubTick), save.SubTick); // CA
+        if (s.IsReading())
+            save.ElapsedTime = FindExactTime(save.ElapsedTime, save.TickOfDay, save.SubTick);
         save.UnkCC = s.Bytes(nameof(UnkCC), save.UnkCC, 200); // CC
         save.ActiveMember = s.UInt16(nameof(ActiveMember), save.ActiveMember); // 194
 
