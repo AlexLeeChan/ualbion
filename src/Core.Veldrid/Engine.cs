@@ -360,7 +360,8 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
                 for (int j = 0; j < texture.Height; j++)
                 {
                     var sourceRow = sourceSpan.Slice(stride * j, (int)texture.Width);
-                    var destRow = MemoryMarshal.Cast<Bgra32, uint>(p.GetRowSpan(j));
+                    int row = Device.IsUvOriginTopLeft ? j : (int)texture.Height - 1 - j; // OpenGL begins at the bottom
+                    var destRow = MemoryMarshal.Cast<Bgra32, uint>(p.GetRowSpan(row));
                     sourceRow.CopyTo(destRow);
                 }
             });
