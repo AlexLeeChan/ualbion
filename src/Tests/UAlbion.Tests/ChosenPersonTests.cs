@@ -53,6 +53,21 @@ public class ChosenPersonTests
         Assert.DoesNotContain("Rainer", Read(message));
     }
 
+    /// <summary>The same for whoever was hit: a message of a fight is still there when the next one is struck</summary>
+    [GameDataFact]
+    public void AMessageKeepsItsVictim()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Do("add_party_member PartyMember.Rainer 0 0");
+        void Hit(Base.PartyMember who) => game.Exchange.Raise(new SetContextEvent(ContextType.Victim, (PartyMemberId)who), null);
+        Hit(Base.PartyMember.Tom);
+        var message = game.Exchange.Resolve<ITextFormatter>().Format("{VICT}{NAME}");
+        Hit(Base.PartyMember.Rainer);
+        Assert.Equal("Tom", Read(message));
+        Assert.Equal("Rainer", Read(game.Exchange.Resolve<ITextFormatter>().Format("{VICT}{NAME}")));
+    }
+
     /// <summary>Whoever was chosen in another game is forgotten</summary>
     [GameDataFact]
     public void AnotherGameBeginsWithNobody()

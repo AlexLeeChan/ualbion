@@ -570,7 +570,7 @@ public class Hunt2DTests(ITestOutputHelper output)
             }
         }
 
-        Assert.True(seen > 2, $"{seen} with seed {seed}"); // By chance something is in the way of many of them. Out of 60 runs there were never less than five
+        Assert.True(seen > 4, $"{seen} with seed {seed}"); // By chance something is in the way of many of them. Out of 60 runs there were never less than five
     }
 
     [GameDataFact]

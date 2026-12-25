@@ -63,6 +63,28 @@ public class LockTests
         _game.Run(0.5f);
     }
 
+    sealed class FixedRandom(int number) : ServiceComponent<IRandom>, IRandom { public int Generate(int max) => number % max; }
+
+    /// <summary>Skill 40 at a lock of 50 is a chance of 20 in a hundred: the numbers 0 to 19 open it, 20 doesn't</summary>
+    [GameDataTheory]
+    [InlineData(0, true)]
+    [InlineData(19, true)]
+    [InlineData(20, false)]
+    [InlineData(21, false)]
+    public void PickingHasTheChanceOfTheSkillTest(int number, bool isOpened)
+    {
+        var game = new HeadlessGame(true, new FixedRandom(number));
+        game.Do("new_game Map.HunterClan 60 60");
+        ((CharacterSheet)game.State.GetSheet(Base.PartySheet.Tom)).Skills.LockPicking.Current = 40;
+        game.Exchange.Raise(new InventoryChangedEvent(new InventoryId((PartyMemberId)Base.PartyMember.Tom)), null);
+        var pane = new InventoryLockPane(new ChestEvent(Base.Chest.HClan_StabRope, ItemId.None, 50, 255, 255));
+        game.Exchange.Attach(pane);
+        var results = new List<bool>();
+        game.Exchange.Attach(new AdHocComponent("results", x => { x.On<LockOpenedEvent>(_ => results.Add(true)); x.On<LockPickFailedEvent>(_ => results.Add(false)); }));
+        game.Exchange.Raise(new PickLockEvent(), null);
+        Assert.Equal([isOpened], results);
+    }
+
     [GameDataFact]
     public void DataKnowsJunkAndKeysTest()
     {
