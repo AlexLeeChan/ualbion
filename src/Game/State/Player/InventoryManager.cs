@@ -253,50 +253,62 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         Raise(new HoverTextEvent(tf.Format(Base.SystemText.InvMsg_ThisItemIsCursed)));
     }
 
-    bool DoesSlotAcceptItem(ICharacterSheet sheet, ItemSlotId slotId, ItemData item)
+    const int Hands = 2;
+    const int HandsOfIskai = 3; // The tail is one more
+    static readonly ItemSlotId[] HandSlots = [ItemSlotId.RightHand, ItemSlotId.LeftHand, ItemSlotId.Tail];
+
+    /// <summary>
+    /// Why somebody can't wear the thing in the hand, or None if he can. Broken things have to be repaired first, and nobody
+    /// has more hands than his things need, as in the original (Do_put_item_in_char). Races don't matter there either.
+    /// </summary>
+    TextId WhyNotWear(ICharacterSheet sheet, ItemSlotId slotId, ItemData item)
     {
-        switch (sheet.Gender)
-        {
-            case Gender.Male: if ((item.AllowedGender & Genders.Male) == 0) return false; break;
-            case Gender.Female: if ((item.AllowedGender & Genders.Female) == 0) return false; break;
-            case Gender.Neuter: if ((item.AllowedGender & Genders.Neutral) == 0) return false; break;
-        }
-
+        if ((_hand.Flags & ItemSlotFlags.Broken) != 0)
+            return Base.SystemText.InvMsg_ThisItemIsBroken;
         if (!item.Class.IsAllowed(sheet.PlayerClass))
-            return false;
+            return Base.SystemText.InvMsg_ThisCharacterHasTheWrongClassForThisItem;
 
-        // if (!item.Races.IsAllowed(sheet.Races)) // Apparently never implemented in original game?
-        //     return false;
-
-        bool force = item.SlotType == ItemSlotId.RightHandOrTail && slotId is ItemSlotId.RightHand or ItemSlotId.Tail;
-        if (item.SlotType != slotId && !force)
-            return false;
-
-        switch (slotId)
+        var gender = sheet.Gender switch
         {
-            case ItemSlotId.LeftHand:
-            {
-                var rightHandId = sheet.Inventory.RightHand.Item;
-                if (rightHandId.Type != AssetType.Item)
-                    return false;
+            Gender.Male => Genders.Male,
+            Gender.Female => Genders.Female,
+            Gender.Neuter => Genders.Neutral,
+            _ => item.AllowedGender
+        };
+        if (gender != 0 && (item.AllowedGender & gender) == 0)
+            return Base.SystemText.InvMsg_ThisCharacterHasTheWrongGenderForThisItem;
 
-                var rightHandItem = _getItem(rightHandId);
-                return rightHandItem.Hands <= 1;
-            }
-            case ItemSlotId.Tail:
-                return
-                    item.TypeId == ItemType.CloseRangeWeapon
-                    && item.SlotType is ItemSlotId.Tail or ItemSlotId.RightHandOrTail;
-            case ItemSlotId.RightHand:
-                // INV-04: a two-handed weapon needs the off-hand free (symmetric with the
-                // LeftHand check above). Without this the player could wield a 2H weapon AND a
-                // shield and gain both bonuses.
-                if (item.Hands > 1 && sheet.Inventory.LeftHand.Item.Type == AssetType.Item)
-                    return false;
-                return true;
-            default:
-                return true;
-        }
+        // What he wears at this place is taken off
+        bool isIskai = sheet.Race == PlayerRace.Iskai;
+        int hands = item.Hands;
+        foreach (var place in isIskai ? HandSlots : HandSlots.Where(x => x != ItemSlotId.Tail))
+            if (place != slotId && sheet.Inventory.GetSlot(place) is { Item.Type: AssetType.Item } worn)
+                hands += _getItem(worn.Item).Hands;
+
+        return hands > (isIskai ? HandsOfIskai : Hands) ? Base.SystemText.InvMsg_NotEnoughHandsFree : TextId.None;
+    }
+
+    static bool BelongsInto(ItemSlotId slotId, ItemData item) => slotId switch
+    {
+        ItemSlotId.Tail => item.TypeId == ItemType.CloseRangeWeapon && item.SlotType is ItemSlotId.Tail or ItemSlotId.RightHandOrTail,
+        ItemSlotId.RightHand => item.SlotType is ItemSlotId.RightHand or ItemSlotId.RightHandOrTail,
+        _ => item.SlotType == slotId
+    };
+
+    bool DoesSlotAcceptItem(ICharacterSheet sheet, ItemSlotId slotId, ItemData item) =>
+        BelongsInto(slotId, item) && WhyNotWear(sheet, slotId, item).IsNone;
+
+    /// <summary>Tells why the thing in the hand can't be worn by the one whose picture was clicked</summary>
+    void ShowWhyNotWear(InventorySlotId id)
+    {
+        if (id.Id.Type != InventoryType.Player || !id.Slot.IsBodyPart() || _hand.Item.Type != AssetType.Item)
+            return;
+
+        var item = _getItem(_hand.Item);
+        var place = item.SlotType == ItemSlotId.RightHandOrTail ? ItemSlotId.RightHand : item.SlotType;
+        IsRefused(place.IsBodyPart()
+            ? WhyNotWear(Resolve<IGameState>().GetSheet(id.Id.ToSheetId()), place, item)
+            : Base.SystemText.InvMsg_YouCannotEquipThisItem);
     }
 
     bool DoesSlotAcceptItemInHand(InventoryId id, ItemSlotId slotId)
@@ -606,6 +618,8 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         {
             slotId = new InventorySlotId(slotId.Id, GetBestSlot(slotId));
             redirected = true;
+            if (slotId.Slot == ItemSlotId.None)
+                ShowWhyNotWear(new InventorySlotId(e.Id, e.SlotId));
         }
 
         if (slotId.Slot is ItemSlotId.None or ItemSlotId.CharacterBody)

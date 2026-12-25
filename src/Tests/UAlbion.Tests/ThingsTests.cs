@@ -56,6 +56,59 @@ public class ThingsTests
     void Changed() => Raise(new InventoryChangedEvent(TomId));
     int Count(ItemId item) => Tom.EnumerateAll().Where(x => x.Item == item).Sum(x => x.Amount);
 
+    /// <summary>
+    /// What broke in a fight lies with the loot. It could be put on again and was worth nothing: Tom hit with his bare hands for
+    /// days. Without a weapon nobody could wear a shield, and an Iskai had no more hands than a man (Do_put_item_in_char)
+    /// </summary>
+    [GameDataTheory]
+    [InlineData("Tom", "Sword", "RightHand", true)]
+    [InlineData("Tom", "Sword", "RightHand", false, "broken")]
+    [InlineData("Tom", "LightChainmail", "Chest", false, "broken")]
+    [InlineData("Tom", "IskaiSword", "RightHand", false, "class")]
+    [InlineData("Tom", "Torch", "RightHand", false, "nothing to wear")]
+    [InlineData("Tom", "RoundShield", "LeftHand", true)]
+    [InlineData("Tom", "RoundShield", "LeftHand", true, null, "RightHand", "Sword")]
+    [InlineData("Tom", "RoundShield", "LeftHand", true, null, "LeftHand", "BigShield")]
+    [InlineData("Tom", "RoundShield", "LeftHand", false, "hands", "RightHand", "TwoHander")]
+    [InlineData("Tom", "TwoHander", "RightHand", false, "hands", "LeftHand", "RoundShield")]
+    [InlineData("Tom", "TwoHander", "RightHand", true, null, "RightHand", "Sword")]
+    [InlineData("Drirr", "IskaiLance", "RightHand", true, null, "LeftHand", "IskaiShield")]
+    [InlineData("Drirr", "IskaiShield", "LeftHand", true, null, "RightHand", "IskaiSword", "Tail", "BigIskaiDagger")]
+    [InlineData("Drirr", "IskaiShield", "LeftHand", false, "hands", "RightHand", "IskaiLance", "Tail", "BigIskaiDagger")]
+    public void WhoCanWearWhatTest(string who, string thing, string place, bool isWorn, string reason = null, params string[] worn)
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        var id = new InventoryId((PartyMemberId)Enum.Parse<Base.PartyMember>(who));
+        var inventory = ((CharacterSheet)_game.State.GetSheet(id.ToSheetId())).Inventory;
+        foreach (var slot in inventory.EnumerateAll().Where(s => !s.Id.Slot.IsSpecial()))
+            slot.Clear();
+        for (int i = 0; i < worn.Length; i += 2)
+            inventory.GetSlot(Enum.Parse<ItemSlotId>(worn[i])).Set(Enum.Parse<Base.Item>(worn[i + 1]), 1);
+
+        IText shown = null;
+        _game.Exchange.Attach(new HoverListener(x => shown = x ?? shown));
+        ItemId item = Enum.Parse<Base.Item>(thing);
+        inventory.Slots[0].Set(item, 1, reason == "broken" ? ItemSlotFlags.Broken : 0);
+        Raise(new InventoryChangedEvent(id));
+        Raise(new InventorySwapEvent(id, ItemSlotId.Slot0));
+        Assert.Equal(item, Trade.ItemInHand.Item);
+        shown = null;
+        Raise(new InventorySwapEvent(id, Enum.Parse<ItemSlotId>(place)));
+
+        Assert.Equal(isWorn, inventory.GetSlot(Enum.Parse<ItemSlotId>(place)).Item == item);
+        if (isWorn)
+            return;
+
+        Assert.Equal(item, Trade.ItemInHand.Item);
+        Assert.Equal(Text(reason switch
+        {
+            "broken" => Base.SystemText.InvMsg_ThisItemIsBroken,
+            "class" => Base.SystemText.InvMsg_ThisCharacterHasTheWrongClassForThisItem,
+            "hands" => Base.SystemText.InvMsg_NotEnoughHandsFree,
+            _ => Base.SystemText.InvMsg_YouCannotEquipThisItem
+        }), string.Concat(shown.GetBlocks().Select(x => x.Text)));
+    }
+
     /// <summary>A machine makes a longer blade of the one that is used. It also takes the one in the hand (Change_Used_Item_event)</summary>
     [GameDataFact]
     public void WornBladeIsUsedUpTest()
