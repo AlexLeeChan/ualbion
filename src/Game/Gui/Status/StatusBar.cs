@@ -4,6 +4,7 @@ using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Formats.Assets.Save;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
@@ -21,7 +22,6 @@ public class StatusBar : Dialog
     readonly StatusBarPortrait[] _portraits;
     readonly TextFilter _hoverSource = new(x => { x.Alignment = TextAlignment.Center; return true; });
     readonly TextFilter _descriptionSource = new(x => { x.Alignment = TextAlignment.Left; return true; });
-    readonly UiText _descriptionText;
     readonly FixedPosition _hoverTextContainer;
     readonly FixedPosition _descriptionTextContainer;
     float _remainingSeconds; // Of the message
@@ -50,20 +50,20 @@ public class StatusBar : Dialog
         }
 
         var hoverText = new UiText(_hoverSource);
-        _descriptionText = new UiText(_descriptionSource, DescriptionArea.Width);
+        var descriptionText = new UiText(_descriptionSource, DescriptionArea.Width);
         _hoverTextContainer = AttachChild(new FixedPosition(new Rectangle(181, 196, 177, 10), hoverText));
-        _descriptionTextContainer = AttachChild(new FixedPosition(DescriptionArea, _descriptionText));
+        _descriptionTextContainer = AttachChild(new FixedPosition(DescriptionArea, descriptionText));
     }
 
     /// <summary>There is room for three lines. A longer text gets a window of its own, and whoever has something to say then waits until it is closed (Set_Permanent_text_object)</summary>
     async AlbionTask Describe(DescriptionTextEvent e)
     {
-        (_descriptionSource.Source, _remainingSeconds) = (e.Source, MessageSeconds);
-        if (e.Source == null || _descriptionText.GetSize().Y <= DescriptionArea.Height)
+        // Not measured with the text of the bar: a picture of a scene can hide that, and its letters would stand in the picture then
+        bool isLong = e.Source != null && UiText.GetHeight(Resolve<ITextManager>(), e.Source, DescriptionArea.Width) > DescriptionArea.Height;
+        (_descriptionSource.Source, _remainingSeconds) = isLong ? (null, 0) : (e.Source, MessageSeconds);
+        if (!isLong)
             return;
 
-        _descriptionSource.Source = null;
-        _remainingSeconds = 0;
         await RaiseA(new ShowMessageEvent(e.Source));
     }
 

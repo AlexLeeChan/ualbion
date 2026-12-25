@@ -79,10 +79,16 @@ public class UiText : UiElement
         ScrollOffset -= e.Delta * ScrollWheelSpeed;
     }
 
-    IEnumerable<UiTextLine> BuildLines(Rectangle extents, IEnumerable<TextBlock> blocks, bool isCut)
+    /// <summary>How high a text is in lines of this width, without drawing it anywhere</summary>
+    public static int GetHeight(ITextManager textManager, IText text, int width)
     {
-        var textManager = Resolve<ITextManager>();
+        ArgumentNullException.ThrowIfNull(textManager);
+        ArgumentNullException.ThrowIfNull(text);
+        return BuildLines(textManager, new Rectangle(0, 0, width, 0), text.GetBlocks(), false).Sum(x => x.Height); // The lines are never attached, so they have no letters
+    }
 
+    static IEnumerable<UiTextLine> BuildLines(ITextManager textManager, Rectangle extents, IEnumerable<TextBlock> blocks, bool isCut)
+    {
         var line = new UiTextLine(isCut ? extents : null);
         foreach (var word in textManager.SplitBlocksToSingleWords(blocks))
         {
@@ -174,10 +180,11 @@ public class UiText : UiElement
 
         var filtered = _source.GetBlocks().Where(x => _blockFilter == null || x.BlockId == _blockFilter);
         _totalHeight = 0;
-        var lines = BuildLines(extents, filtered, false).ToList();
+        var textManager = Resolve<ITextManager>();
+        var lines = BuildLines(textManager, extents, filtered, false).ToList();
         _totalHeight = lines.Sum(x => x.Height);
         if (_isScrollable && _totalHeight > extents.Height) // Only what has to be scrolled is cut at the edges, the accents of capitals stick out a little
-            lines = BuildLines(extents, filtered, true).ToList();
+            lines = BuildLines(textManager, extents, filtered, true).ToList();
 
         foreach (var line in lines)
             AttachChild(line);

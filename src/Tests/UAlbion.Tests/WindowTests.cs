@@ -131,6 +131,115 @@ public sealed class WindowTests : IDisposable
         }
     }
 
+    /// <summary>Two clicks in a hurry: the second one ends the movement of the page, and doesn't skip a page that nobody has seen</summary>
+    [GameDataFact]
+    public void DoubleClickTest()
+    {
+        const int page = 18 * 9;
+        var game = new HeadlessGame();
+        var text = string.Concat(Enumerable.Range(1, 45).Select(x => $"line {x}^")); // Three pages
+        var dialog = new TextDialog(game.Exchange.Resolve<ITextFormatter>().Format(text));
+        bool isClosed = false;
+        dialog.Task.OnCompleted(() => isClosed = true);
+        game.Exchange.Attach(dialog);
+        var size = dialog.GetSize();
+        dialog.Render(new Rectangle(0, 0, (int)size.X, (int)size.Y), 0, null);
+        var ui = ConversationPlayer.Descendants(dialog).OfType<UiText>().Single();
+        Assert.InRange(ui.MaxScrollOffset, page + 1, 2 * page);
+
+        foreach (var expected in new[] { page, ui.MaxScrollOffset })
+        {
+            for (int i = 0; i < 2; i++) // No time in between
+                game.Exchange.Raise(new DismissMessageEvent(), null);
+            Assert.False(isClosed);
+            Assert.Equal(expected, ui.ScrollOffset);
+            game.Exchange.Raise(new EngineUpdateEvent(1), null); // And it stays there
+            Assert.Equal(expected, ui.ScrollOffset);
+        }
+
+        game.Exchange.Raise(new DismissMessageEvent(), null);
+        Assert.True(isClosed);
+    }
+
+    // All letters that are drawn somewhere, also those of texts that are switched off
+    static List<string> Letters(IComponent component)
+    {
+        var children = (IEnumerable<IComponent>)typeof(Component).GetProperty("Children", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(component);
+        return children!
+            .SelectMany(x => x is UiTextBlock block && LettersOf.GetValue(block) != null ? [block.Block.Text] : Letters(x))
+            .ToList();
+    }
+
+    static readonly System.Reflection.FieldInfo LettersOf = typeof(UiTextBlock).GetField("_sprite", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    /// <summary>A picture of a scene hides the bar, and somebody wants to save. The message must not stand in the picture. It has its ten seconds all the same, and what is left of them when the bar is back</summary>
+    [GameDataFact]
+    public void MessageWhileTheBarIsHiddenTest()
+    {
+        const string longText = "one^two^three^four";
+        var game = new HeadlessGame();
+        game.Do(new NewGameEvent(Base.Map.TorontoBegin, 20, 20)); // With a scene that has windows
+        var formatter = game.Exchange.Resolve<ITextFormatter>();
+        var bar = new Game.Gui.Status.StatusBar();
+        game.Exchange.Attach(bar);
+        void Draw() => bar.Render(new Rectangle(0, MapHeight, 360, 48), 0, null);
+        void Say(string text) => game.Exchange.Raise(new DescriptionTextEvent(formatter.Format(text)), null);
+        void Wait(float seconds) => game.Exchange.Raise(new EngineUpdateEvent(seconds), null);
+        void Hide(bool isHidden)
+        {
+            game.Exchange.Raise(isHidden ? new ShowPictureEvent((PictureId)AssetId.From(Base.Picture.HarbourTown), 0, 0) : new ShowMapEvent(), null);
+            Assert.Equal(isHidden, game.Exchange.Resolve<IVideoManager>().HidesPortraits);
+            Draw();
+        }
+
+        Draw();
+        Say("short");
+        Draw();
+        Assert.Equal(["short"], Letters(bar));
+
+        // Something is there already when the picture comes
+        Hide(true);
+        Assert.Empty(Letters(bar));
+
+        Say("not now");
+        Assert.Empty(Letters(bar)); // Also before the next picture is drawn
+        Draw();
+        Wait(4);
+        Draw();
+        Assert.Empty(Letters(bar));
+        Hide(false);
+        Assert.Equal(["not now"], Letters(bar));
+        Wait(5);
+        Draw();
+        Assert.Equal(["not now"], Letters(bar));
+        Wait(2);
+        Draw();
+        Assert.Empty(Letters(bar));
+
+        // Its time is over before the bar comes back
+        Hide(true);
+        Say("too late");
+        Wait(11);
+        Hide(false);
+        Assert.Empty(Letters(bar));
+
+        // A long one has its window above the picture, and leaves nothing in the bar
+        foreach (var isHidden in new[] { true, false })
+        {
+            Hide(isHidden);
+            Say("before");
+            Say(longText);
+            Assert.Empty(Letters(bar).Except(isHidden ? [] : ["before"])); // Gone with the next picture
+            Draw();
+            Assert.Empty(Letters(bar));
+            Assert.Single(game.Windows.OfType<TextDialog>());
+            game.Exchange.Raise(new DismissMessageEvent(), null);
+            Assert.Empty(game.Windows.OfType<TextDialog>());
+            Hide(false);
+            Assert.Empty(Letters(bar));
+        }
+    }
+
     /// <summary>All questions with their answers and those that can always be asked, and all that want a yes or no</summary>
     [GameDataFact]
     public void QuestionsTest()
