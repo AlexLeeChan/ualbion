@@ -159,6 +159,13 @@ public class TranslationToolTests
             Assert.Equal("too long", Rules(original, new string('č', key == "system.62" ? 26 * 4 : 40) + (original.Contains('%', StringComparison.Ordinal) ? "%d" : ""), key));
         }
 
+        // One line below the mouse, three for messages, and a value needs room as well
+        var twoLines = $"{new string('č', 20)} {new string('č', 20)}";
+        Assert.Equal("too long", Rules("Add", twoLines, "system.520"));
+        Assert.Equal("", Rules("Add", twoLines, "system.190"));
+        Assert.Equal("", Rules("Weight", new string('č', 12), "system.679"));
+        Assert.Equal("too long", Rules("Weight%d", new string('č', 12) + "%d", "system.679"));
+
         // Every text of the original program has a place. The values and names in it count
         Assert.Equal("", Rules("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} " + new string('č', 34) + " " + new string('č', 34), "system.190"));
         Assert.Equal("too long", Rules("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} " + new string('č', 34) + " " + new string('č', 34) + " " + new string('č', 10), "system.190"));
