@@ -44,6 +44,9 @@ sealed class HeadlessGame
     /// <summary>Files that aren't there for the next game, by their whole path. Null if all are</summary>
     public static Func<string, bool> IsHidden { get; set; }
 
+    /// <summary>The settings of the player for the next games. Null for those of the machine</summary>
+    public static TestSettings Settings { get; set; }
+
     public EventExchange Exchange { get; }
     public GameState State { get; }
     public TestObserver Observer { get; }
@@ -62,7 +65,7 @@ sealed class HeadlessGame
 
         AssetMapping.Global.Clear();
         IFileSystem disk = new FileSystem(GameDataFactAttribute.BasePath);
-        return AssetSystem.SetupSimple(IsHidden == null ? disk : new HidingFileSystem(disk, IsHidden), AssetMapping.Global, Mods);
+        return AssetSystem.SetupSimple(IsHidden == null && Settings == null ? disk : new HidingFileSystem(disk, IsHidden ?? (_ => false), Settings), AssetMapping.Global, Mods);
     }
 
     /// <param name="isComplete">

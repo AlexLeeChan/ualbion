@@ -337,7 +337,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 };
             }
 
-            // Two of them, one behind the other, leave a line empty. The English edition always has a space in between, the others don't
+            // Two of them, one behind the other, leave a line empty. Nearly all English texts have a space in between, the others hardly ever
             if (token == Token.NewLine && (block.ArrangementFlags & TextArrangementFlags.ForceNewLine) != 0)
             {
                 yield return block;

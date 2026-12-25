@@ -446,6 +446,9 @@ public class Conversation : GameComponent
     {
         _heard.Add(numbers[0]);
         _topics[numbers[0]] = WordStatus.Discussed;
+        foreach (var number in numbers) // A game that began in another language may know the word by another number
+            if (_topics.ContainsKey(number))
+                _topics[number] = WordStatus.Discussed;
     }
 
     /// <summary>What the partner does when he hears a word: the same text for two words that lead to the same, null if he has nothing to say to this one</summary>

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Settings;
 using UAlbion.Config;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
@@ -46,6 +47,7 @@ public sealed class EditionTests : IDisposable
     {
         HeadlessGame.Mods = ["Albion"];
         HeadlessGame.IsHidden = null;
+        HeadlessGame.Settings = null;
         if (_folder != null && Directory.Exists(_folder))
             Directory.Delete(_folder, true);
     }
@@ -230,13 +232,96 @@ public sealed class EditionTests : IDisposable
                 else Assert.Equal(english, chosen);
 
                 // It is in the settings from the last time
-                var exchange = HeadlessGame.LoadAssets();
-                UAlbion.Game.V.User.Gameplay.Language.Write(exchange.Resolve<Api.Settings.ISettings>(), language);
-                _ = exchange.Resolve<IAssetManager>().LoadStringSafe(Base.UAlbionString.LanguageLabel); // Something may have been loaded already
-                exchange.Raise(new CheckLanguageEvent(), null);
-                Assert.Equal(chosen, Everything(exchange));
+                HeadlessGame.Settings = new TestSettings { Text = SettingsWith(language) };
+                Assert.Equal(chosen, Everything(HeadlessGame.LoadAssets()));
+                HeadlessGame.Settings = null;
             }
         }
+    }
+
+    static string SettingsWith(string language) => $$"""{ "User.Gameplay.Language": "{{language}}", "ConfigVersion": 1 }""";
+    static string LanguageIn(string settings) => JsonDocument.Parse(settings).RootElement.TryGetProperty("User.Gameplay.Language", out var x) ? x.GetString() : null;
+
+    /// <summary>One start without the texts of the language must not cost the player his choice, whatever else he changes in the settings then</summary>
+    [GameDataTheory]
+    [InlineData(Language)] // A mod that isn't loaded this time
+    [InlineData("GERMAN")]
+    [InlineData("FRENCH")]
+    public void ChoiceStaysInTheSettingsTest(string language)
+    {
+        bool isMod = language == Language;
+        if (isMod)
+        {
+            BuildMod();
+            Write("system.json", new Dictionary<int, string> { [702] = "aa" });
+        }
+        else if (new EditionTheoryAttribute().Skip != null)
+            return;
+
+        void Take(bool away)
+        {
+            HeadlessGame.Mods = isMod && !away ? ["Albion", TestMod] : ["Albion"];
+            HeadlessGame.IsHidden = !isMod && away ? path => path.Replace('\\', '/').Contains($"/CD/XLDLIBS/{language}/", StringComparison.OrdinalIgnoreCase) : null;
+        }
+
+        var settings = HeadlessGame.Settings = new TestSettings { Text = SettingsWith(language) };
+        Take(true);
+        var english = Everything(HeadlessGame.LoadAssets());
+        Assert.Equal("ENGLISH", english[^1]);
+        var exchange = HeadlessGame.LoadAssets();
+        exchange.Raise(new SetMusicVolumeEvent(77), null);
+        exchange.Raise(new SaveSettingsEvent(), null);
+        Assert.Contains("77", settings.Text, StringComparison.Ordinal);
+        Assert.Equal(language, LanguageIn(settings.Text));
+
+        Take(false);
+        exchange = HeadlessGame.LoadAssets();
+        var own = Everything(exchange);
+        Assert.Equal(language, own[^1]);
+        Assert.NotEqual(english[0], own[0]);
+
+        // Whoever chooses anew in the meantime has chosen, also if it is English
+        Take(true);
+        exchange = HeadlessGame.LoadAssets();
+        exchange.Raise(new SetLanguageEvent(language), null); // By a key: this one can't be had now, and nothing changes
+        exchange.Raise(new SaveSettingsEvent(), null);
+        Assert.Equal(language, LanguageIn(settings.Text));
+        exchange.Raise(new SetLanguageEvent("ENGLISH"), null);
+        exchange.Raise(new SaveSettingsEvent(), null);
+        Assert.Equal("ENGLISH", LanguageIn(settings.Text));
+        Take(false);
+        Assert.Equal(english[0], Everything(HeadlessGame.LoadAssets())[0]);
+    }
+
+    /// <summary>"Captain" has two numbers. German and French texts begin with the other one, and a game that knows it can go on in English</summary>
+    [GameDataTheory]
+    [InlineData(694)]
+    [InlineData(695)]
+    [InlineData(694, 695)]
+    public void WordsOfAGameInAnotherLanguageTest(params int[] known)
+    {
+        var game = Start("ENGLISH");
+        foreach (var number in known)
+            game.State.DiscoverWord(Word(number));
+
+        var player = new ConversationPlayer(BlockId.QueryWord, game.Assets.LoadStringSafe(Word(694)), times: 3);
+        game.Exchange.Attach(player);
+        var task = game.Exchange.RaiseA(new StartDialogueEvent(Base.NpcSheet.JoeBernard2), null);
+        var colours = new List<InkId>();
+        player.Play(game, () =>
+        {
+            foreach (var window in ConversationPlayer.Descendants((Component)game.Exchange.Resolve<IDialogManager>()).OfType<Game.Gui.Dialogs.ConversationTopicWindow>())
+            {
+                foreach (var text in ConversationPlayer.Descendants(window).OfType<UiText>().ToList())
+                    text.GetSize();
+                colours.AddRange(ConversationPlayer.Descendants(window).OfType<UiTextBlock>().Where(x => x.Block.Text == game.Assets.LoadStringSafe(Word(694))).Select(x => x.Block.InkId));
+            }
+
+            return task.IsCompleted;
+        });
+        player.Remove();
+        var changes = colours.Select(x => (Base.Ink)x.Id).Where((x, i) => i == 0 || x != (Base.Ink)colours[i - 1].Id);
+        Assert.Equal([Base.Ink.Yellow, Base.Ink.White], changes); // White from the first answer on
     }
 
     /// <summary>What everybody can read, in lines of a certain width</summary>
@@ -252,6 +337,17 @@ public sealed class EditionTests : IDisposable
         Assert.All(lines.Zip(result), x => Assert.True(x.First.Width <= width || !x.Second.Any(y => y is ' ' or '-'), x.Second));
         element.Remove();
         return result;
+    }
+
+    static List<TextBlock> Blocks(HeadlessGame game, string text, int width) => Blocks(game, game.Exchange.Resolve<ITextFormatter>().Format(text), width);
+    static List<TextBlock> Blocks(HeadlessGame game, IText text, int width)
+    {
+        var element = new UiText(text, width);
+        game.Exchange.Attach(element);
+        element.GetSize();
+        var blocks = ConversationPlayer.Descendants(element).OfType<UiTextBlock>().Select(x => x.Block).ToList();
+        element.Remove();
+        return blocks;
     }
 
     [GameDataFact]
@@ -277,6 +373,12 @@ public sealed class EditionTests : IDisposable
         Assert.Equal(["a ", "-5"], Lines(game, "a -5", Width("a") + Width(" ") + Width("-")));
         Assert.Equal(["Eine", "", "Leucht-", "erscheinung"], Lines(game, "Eine^^Leucht|erscheinung", Width("erscheinung")).Select(x => x.TrimEnd()));
         Assert.Equal(["one two"], Lines(game, "one two ", Width("one") + Width(" ") + Width("two") + Width(" ")));
+        // The rest of a broken word and what comes behind an empty line look like the text before
+        var blocks = Blocks(game, "{INK 006}{CNTR}{FAT }Leucht|erscheinung^^erneut", Width("erscheinung") + 12);
+        Assert.Equal(["Leucht-", "erscheinung", "erneut"], blocks.Select(x => x.Text));
+        Assert.All(blocks, x => Assert.Equal((Base.Ink.YellowOrange, TextStyle.Fat, TextAlignment.Center), ((Base.Ink)x.InkId.Id, x.Style, x.Alignment)));
+        Assert.Equal(["Leuchterscheinung"], Blocks(game, game.Exchange.Resolve<ITextFormatter>().NoWrap().Format("Leucht|erscheinung"), 20).Select(x => x.Text.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal))); // Buttons stay on one line
+        Assert.Equal(["a-b-c"], Blocks(game, game.Exchange.Resolve<ITextFormatter>().NoWrap().Format("a-b-c"), 9).Select(x => x.Text));
         Assert.Equal(["one two", "three"], Lines(game, "one two three", Width("one") + Width(" ") + Width("two")));
     }
 

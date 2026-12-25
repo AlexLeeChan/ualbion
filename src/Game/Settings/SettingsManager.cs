@@ -21,6 +21,7 @@ public class SettingsManager : GameComponent, ISettings
     const string UserPath = "$(CONFIG)/settings.json";
     VarSet _set = new(VarSetName);
     bool _dirty;
+    string _languageOfThisRun; // Instead of the one in the settings, see CheckLanguage
 
     public SettingsManager()
     {
@@ -31,18 +32,10 @@ public class SettingsManager : GameComponent, ISettings
         });
         On<SetLanguageEvent>(e =>
         {
-            var language = IsKnown(e.Language) ? e.Language : UseEnglishInsteadOf(e.Language);
-            if (ReadVar(V.User.Gameplay.Language) != language)
-                SetVar(V.User.Gameplay.Language, language);
-        });
-        On<CheckLanguageEvent>(_ =>
-        {
-            var language = ReadVar(V.User.Gameplay.Language);
-            if (TryResolve<IModApplier>() is not { } mods || mods.AvailableLanguages.Any(x => x.Id == language))
-                return;
-
-            SetVar(V.User.Gameplay.Language, UseEnglishInsteadOf(language));
-            Raise(new SetLanguageEvent(Base.Language.English)); // For everybody else
+            if (!CanBeChosen(e.Language))
+                Warn($"[Language] The texts of {e.Language} are not there");
+            else if (_languageOfThisRun != null || ReadVar(V.User.Gameplay.Language) != e.Language)
+                SetVar(V.User.Gameplay.Language, e.Language);
         });
 
         After<SaveSettingsEvent>(_ => Save()); // Any components that need to update their settings variables should do so in the 'On' handlers
@@ -119,7 +112,7 @@ public class SettingsManager : GameComponent, ISettings
     /// German and French are known without their files. This program has texts of its own in them, and the names of things are in a file
     /// for all languages, so the rest would be in English and these not. A translation can be as incomplete as it wants to.
     /// </summary>
-    bool IsKnown(string language)
+    bool CanBeChosen(string language)
     {
         if (TryResolve<IModApplier>() is not { Languages.Count: > 0 } mods)
             return true;
@@ -128,11 +121,19 @@ public class SettingsManager : GameComponent, ISettings
             && (!config.IsOriginal || mods.AvailableLanguages.Any(x => x.Id == language));
     }
 
-    string UseEnglishInsteadOf(string language)
+    /// <summary>
+    /// The texts of the chosen language may have been taken away, or its mod isn't loaded this time. Then the game is in English, but the
+    /// choice stays in the settings: when the texts are back, so is the language.
+    /// </summary>
+    void CheckLanguage()
     {
-        if (language != Base.Language.English)
-            Warn($"[Language] The texts of {language} are not there, the game is in English");
-        return Base.Language.English;
+        _languageOfThisRun = null;
+        var language = ReadVar(V.User.Gameplay.Language);
+        if (TryResolve<IModApplier>() is not { Languages.Count: > 0 } mods || mods.AvailableLanguages.Any(x => x.Id == language))
+            return;
+
+        Warn($"[Language] The texts of {language} are not there, the game is in English this time");
+        _languageOfThisRun = Base.Language.English;
     }
 
     IVar GetSingleVar(string name)
@@ -210,6 +211,7 @@ public class SettingsManager : GameComponent, ISettings
             return;
 
         _set.Apply(baseConfig);
+        CheckLanguage();
 
         var registry = TryResolve<IVarRegistry>();
         if (registry != null)
@@ -242,9 +244,19 @@ public class SettingsManager : GameComponent, ISettings
         _dirty = false;
     }
 
-    public bool TryGetValue(string key, out object value) => _set.TryGetValue(key, out value);
+    public bool TryGetValue(string key, out object value)
+    {
+        if (_languageOfThisRun == null || key != V.User.Gameplay.Language.Key)
+            return _set.TryGetValue(key, out value);
+
+        value = _languageOfThisRun;
+        return true;
+    }
+
     public void SetValue(string key, object value)
     {
+        if (key == V.User.Gameplay.Language.Key) // Somebody has chosen anew
+            _languageOfThisRun = null;
         _set.SetValue(key, value);
         _dirty = true;
     }
