@@ -530,6 +530,16 @@ public sealed class LanguageTests : IDisposable
     }
 
     [GameDataFact]
+    public void OneWrongNameTest()
+    {
+        BuildMod();
+        Write("names.json", new Dictionary<string, string> { ["Nobody.7"] = "a", ["PartySheet.x"] = "b", ["PartySheet.1"] = "Tomáš", ["c"] = "c" });
+        var assets = Load().Resolve<IAssetManager>();
+        Assert.Equal("Tomáš", assets.LoadCharacterName(assets.LoadSheet(Base.PartySheet.Tom)));
+        Assert.Contains(_log, x => x.Contains("Nobody.7", StringComparison.Ordinal));
+    }
+
+    [GameDataFact]
     public void EveryStoryWordCanBeReachedTest()
     {
         // The worst translation: all words are spelled in another way, and pairs of them in the same way
