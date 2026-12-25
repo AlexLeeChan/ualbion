@@ -144,7 +144,7 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
 
         int placement = mode & ~noPalette;
         var layer = placement == belowPeople && !HidesMap ? BelowPeople : NextLayer();
-        var animation = new FlicAnimation(id, layer, x, y, placement == anywhere ? Screen : MapArea, (mode & noPalette) == 0);
+        var animation = new FlicAnimation(id, layer, x, y, placement == anywhere ? Screen : MapArea, (mode & noPalette) == 0, HidesMap || _hasFrame);
         AttachChild(animation);
         if (animation.FrameCount == 0)
         {
@@ -188,7 +188,7 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
 
         HidesPortraits = true;
         HidesStatusBar |= y + size.Y > MapHeight;
-        Add(new ScreenPicture(new Sprite(id, NextLayer(), SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft), new Rectangle(x, y, (int)size.X, (int)size.Y)));
+        Add(new ScreenPicture(new Sprite(id, NextLayer(), SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft), new Rectangle(x, y, (int)size.X, (int)size.Y), HidesMap && x <= 0 && x + size.X >= Screen.Width));
     }
 
     void Fill(int colour)

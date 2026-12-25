@@ -21,7 +21,8 @@ public class AutomapScreenTests
     sealed class Automapper : IAutomapper
     {
         public List<(int X, int Y, int Time)> Drawn { get; } = [];
-        public AutomapPicture Compose() => new(60, 60, 110);
+        public AutomapPicture Compose(int viewWidth) => new(60, 60, 110, Width = viewWidth);
+        public int Width { get; private set; }
         public void Draw(AutomapPicture map, Span<uint> target, int width, int height, (int X, int Y) scroll, int time) => Drawn.Add((scroll.X, scroll.Y, time));
         public PaletteId PaletteId => PaletteId.None;
         public (int X, int Y) PartyTile => (30, 30);
@@ -71,6 +72,31 @@ public class AutomapScreenTests
     {
         int before = Play(Middle, 1 / 60f, 1);
         Assert.InRange(Play(LowerEdge, 2, 1) - before, 45, 47); // As in 50 ms
+    }
+
+    /// <summary>In a wide window more of the map is seen. It scrolls at the edges of the window, and one hits what one sees</summary>
+    [Theory]
+    [InlineData(1920, 1080, 34)]
+    [InlineData(2560, 1080, 105)]
+    [InlineData(1440, 960, 0)]
+    public void TheMapGoesUpToTheEdgesOfTheWindow(int width, int height, int margin)
+    {
+        var window = new GameWindow(1, 1, 360, 240);
+        _exchange.Attach(window);
+        window.ResizeWindow(width, height); // While the map is open
+        Play(Middle, 1 / 60f, 1);
+        int view = 360 + 2 * margin;
+        Assert.Equal(view, _automapper.Width);
+        var (left, top, _) = _automapper.Drawn[^1];
+        Assert.InRange(left + view / 2, (29 + (72 - 60) / 2) * 8 - 8, (29 + (72 - 60) / 2) * 8 + 8); // The party is in the middle. The parchment has 72 x 68 fields
+        Play(new Vector2(20 - margin, 100), 1 / 60f, 6);
+        Assert.Equal((left, top), (_automapper.Drawn[^1].X, _automapper.Drawn[^1].Y));
+        Play(new Vector2(1 - margin, 100), 1 / 60f, 2);
+        Assert.Equal((left = Math.Max(0, left - 30), top), (_automapper.Drawn[^1].X, _automapper.Drawn[^1].Y));
+        Play(new Vector2(359 + margin, 100), 1 / 60f, 2);
+        Assert.Equal((Math.Min(72 * 8 - view, left + 30), top), (_automapper.Drawn[^1].X, _automapper.Drawn[^1].Y));
+        Play(new Vector2(359 + margin, 100), 1 / 60f, 600);
+        Assert.Equal(72 * 8 - view, _automapper.Drawn[^1].X); // The end of the parchment is at the end of the window
     }
 
     /// <summary>In a wide window the pointer can be beside the map, in the full screen at the very edge. That is as if it were at the edge of the map</summary>

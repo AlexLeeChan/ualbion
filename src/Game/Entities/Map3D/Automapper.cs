@@ -29,7 +29,8 @@ public class RevealAutomapEvent : Event { }
 public interface IAutomapper
 {
     /// <summary>The map as the party knows it at the moment</summary>
-    AutomapPicture Compose();
+    /// <param name="viewWidth">How much of it can be seen at once, in pixels</param>
+    AutomapPicture Compose(int viewWidth = AutomapPicture.ScreenWidth);
     void Draw(AutomapPicture map, Span<uint> target, int width, int height, (int X, int Y) scroll, int time);
     PaletteId PaletteId { get; }
     (int X, int Y) PartyTile { get; }
@@ -125,9 +126,9 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
         else Raise(new PushSceneEvent(SceneId.Automap));
     }
 
-    public AutomapPicture Compose()
+    public AutomapPicture Compose(int viewWidth = AutomapPicture.ScreenWidth)
     {
-        var picture = new AutomapPicture(_map.Width - 1, _map.Height - 1, _mapData.Id.Id);
+        var picture = new AutomapPicture(_map.Width - 1, _map.Height - 1, _mapData.Id.Id, viewWidth);
         for (int y = 1; y < _map.Height; y++)
             for (int x = 1; x < _map.Width; x++)
                 if (IsKnown(x, y))

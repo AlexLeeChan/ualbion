@@ -31,7 +31,8 @@ public class AutomapScreen : Dialog
         Base.CoreGfx.Cursor2dDownLeft, Base.CoreGfx.Cursor2dDown, Base.CoreGfx.Cursor2dDownRight
     ];
 
-    readonly SimpleTexture<uint> _texture;
+    SimpleTexture<uint> _texture;
+    int _margin; // So many pixels more to the left and to the right than on the screen of the original
     BatchLease<SpriteKey, SpriteInfo> _sprite;
     AutomapPicture _map;
     Vector2? _mouse;
@@ -43,9 +44,6 @@ public class AutomapScreen : Dialog
 
     public AutomapScreen() : base(DialogPositioning.TopLeft)
     {
-        var size = new Vector2(AutomapPicture.ScreenWidth, AutomapPicture.ScreenHeight);
-        _texture = new SimpleTexture<uint>(new SpriteId(AssetType.AutomapGfx, 998), "Automap", (int)size.X, (int)size.Y, [new Region(Vector2.Zero, size, size, 0)]);
-
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
         On<UiMouseMoveEvent>(e => _mouse = new Vector2(e.X, e.Y));
         On<UiLeftClickEvent>(e =>
@@ -60,6 +58,15 @@ public class AutomapScreen : Dialog
             Raise(new ShowAutomapEvent());
         });
         On<BackendChangedEvent>(_ => Release());
+        On<GameWindowResizedEvent>(_ =>
+        {
+            if (_map == null || TryResolve<IAutomapper>() is not { } automapper || GetMargin() == _margin)
+                return;
+
+            var middle = _scroll.X + ViewWidth / 2f;
+            Fit(automapper);
+            _scroll.X = _map.Clamp((int)(middle - ViewWidth / 2f), 0).X; // What was in the middle stays there, if there is enough beside it
+        });
     }
 
     public override Vector2 GetSize() => new(AutomapPicture.ScreenWidth, AutomapPicture.ScreenHeight);
@@ -70,7 +77,7 @@ public class AutomapScreen : Dialog
             return;
 
         Raise(new LoadPaletteEvent(automapper.PaletteId));
-        _map = automapper.Compose();
+        Fit(automapper);
         var (x, y) = automapper.PartyTile;
         var (left, top) = _map.CentreOn(x, y);
         _scroll = new Vector2(left, top);
@@ -78,6 +85,20 @@ public class AutomapScreen : Dialog
         _drawn = null;
         _described = default;
         _cursor = 4;
+    }
+
+    int ViewWidth => AutomapPicture.ScreenWidth + 2 * _margin;
+    int GetMargin() => TryResolve<IGameWindow>() is { PixelWidth: > 0 } window ? Math.Max(0, (int)MathF.Ceiling(-window.NormToUi(-1, 1).X)) : 0;
+
+    void Fit(IAutomapper automapper)
+    {
+        Release();
+        _margin = GetMargin();
+        _map = automapper.Compose(ViewWidth);
+        _drawn = null;
+        var size = new Vector2(ViewWidth, AutomapPicture.ScreenHeight);
+        if (_texture?.Width != ViewWidth)
+            _texture = new SimpleTexture<uint>(new SpriteId(AssetType.AutomapGfx, 998), "Automap", (int)size.X, (int)size.Y, [new Region(Vector2.Zero, size, size, 0)]);
     }
 
     protected override void Unsubscribed()
@@ -93,15 +114,16 @@ public class AutomapScreen : Dialog
     }
 
     (AutomapSymbol, int, int) Hovered =>
-        _map != null && _mouse is { } mouse && Zone(mouse) == 4 ? _map.Find((int)(_scroll.X + mouse.X), (int)(_scroll.Y + mouse.Y)) : default;
+        _map != null && _mouse is { } mouse && Zone(mouse) == 4 ? _map.Find((int)(_scroll.X + _margin + mouse.X), (int)(_scroll.Y + mouse.Y)) : default;
 
     // 0 to 8 in rows, 4 = not at an edge
-    static int Zone(Vector2 mouse)
+    int Zone(Vector2 mouse)
     {
         if (mouse.Y >= AutomapPicture.ScreenHeight)
             return 4;
 
-        int column = mouse.X < EdgeSize ? 0 : mouse.X < AutomapPicture.ScreenWidth - EdgeSize ? 1 : 2;
+        float x = mouse.X + _margin;
+        int column = x < EdgeSize ? 0 : x < ViewWidth - EdgeSize ? 1 : 2;
         int row = mouse.Y < EdgeSize ? 0 : mouse.Y < AutomapPicture.ScreenHeight - EdgeSize ? 1 : 2;
         return row * 3 + column;
     }
@@ -122,7 +144,7 @@ public class AutomapScreen : Dialog
             {
                 static float towards(float x, int size) => x < EdgeSize ? x - EdgeSize : MathF.Max(0, x - (size - EdgeSize));
                 _scroll += new Vector2(
-                    Math.Clamp(towards(mouse.X, AutomapPicture.ScreenWidth), -EdgeSize, EdgeSize),
+                    Math.Clamp(towards(mouse.X + _margin, ViewWidth), -EdgeSize, EdgeSize),
                     Math.Clamp(towards(mouse.Y, AutomapPicture.ScreenHeight), -EdgeSize, EdgeSize)) * ScrollsPerSecond * MathF.Min(seconds, LongestStep);
                 var (x, y) = _map.Clamp((int)_scroll.X, (int)_scroll.Y);
                 if (x != (int)_scroll.X) _scroll.X = x;
@@ -149,8 +171,8 @@ public class AutomapScreen : Dialog
     public override int Selection(Rectangle extents, int order, SelectionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        _mouse = context.UiPosition; // With every picture, also when the mouse rests. A click comes before the news that it has moved. Beside the map counts as its edge
-        if (extents.Contains((int)context.UiPosition.X, (int)context.UiPosition.Y))
+        _mouse = context.UiPosition; // With every picture, also when the mouse rests. A click comes before the news that it has moved
+        if (context.UiPosition.Y < AutomapPicture.ScreenHeight) // It goes up to the edges of the window
             context.AddHit(order, this);
 
         return order;
@@ -176,8 +198,8 @@ public class AutomapScreen : Dialog
         {
             instances[0] = new SpriteInfo(
                 SpriteFlags.TopLeft,
-                new Vector3(window.UiToNorm(extents.X, extents.Y), 0),
-                window.UiToNormRelative(extents.Width, extents.Height),
+                new Vector3(window.UiToNorm(extents.X - _margin, extents.Y), 0),
+                window.UiToNormRelative(ViewWidth, extents.Height),
                 _texture.Regions[0]);
         }
         finally { _sprite.Unlock(lockWasTaken); }

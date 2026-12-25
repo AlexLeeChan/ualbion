@@ -66,11 +66,15 @@ public class AutomapPicture
     public int Width { get; }
     public int Height { get; }
 
-    public AutomapPicture(int mapWidth, int mapHeight, int mapNumber)
+    /// <summary>How much of it is seen at once, in pixels. In a wide window more than in the original</summary>
+    public int ViewWidth { get; }
+
+    public AutomapPicture(int mapWidth, int mapHeight, int mapNumber, int viewWidth = ScreenWidth)
     {
+        ViewWidth = viewWidth;
         _mapWidth = mapWidth;
         _mapHeight = mapHeight;
-        Width = Extent(mapWidth, ScreenWidth);
+        Width = Extent(mapWidth, viewWidth);
         Height = Extent(mapHeight, ScreenHeight);
         if (Width == Height)
             Width += 4;
@@ -83,7 +87,7 @@ public class AutomapPicture
     static int Extent(int fields, int screen)
     {
         static int roundUp(int x) => (x + 3) / 4 * 4;
-        int minimum = roundUp(screen / FieldSize);
+        int minimum = roundUp((screen + FieldSize - 1) / FieldSize);
         return fields > minimum - 2 * Margin ? roundUp(fields) + 2 * Margin : minimum;
     }
 
@@ -93,14 +97,14 @@ public class AutomapPicture
     bool IsOnMap(int x, int y) => x >= 1 && y >= 1 && x <= _mapWidth && y <= _mapHeight;
 
     public (int X, int Y) Clamp(int x, int y) => (
-        Math.Clamp(x, 0, Width * FieldSize - ScreenWidth),
+        Math.Clamp(x, 0, Width * FieldSize - ViewWidth),
         Math.Clamp(y, 0, Height * FieldSize - ScreenHeight));
 
     /// <summary>Upper left corner of the screen in pixels when the party is to be in the middle</summary>
     public (int X, int Y) CentreOn(int x, int y)
     {
         var (px, py) = Locate(x, y);
-        return Clamp((px - ScreenWidth / FieldSize / 2) * FieldSize, (py - ScreenHeight / FieldSize / 2) * FieldSize);
+        return Clamp((px - ViewWidth / FieldSize / 2) * FieldSize, (py - ScreenHeight / FieldSize / 2) * FieldSize);
     }
 
     void LayPaper(ushort seed)

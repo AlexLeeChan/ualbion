@@ -13,13 +13,19 @@ namespace UAlbion.Game;
 public class ScreenPicture : Component
 {
     readonly Sprite _sprite;
+    readonly PictureSides _sides;
     Rectangle? _place;
 
     /// <param name="sprite">Without transformation, positioned by its top left corner</param>
     /// <param name="place">Null = the whole window</param>
-    public ScreenPicture(Sprite sprite, Rectangle? place)
+    /// <param name="goesOn">Fading away beside it in a wide window, see <see cref="PictureSides"/></param>
+    public ScreenPicture(Sprite sprite, Rectangle? place, bool goesOn = false)
     {
+        System.ArgumentNullException.ThrowIfNull(sprite);
         _sprite = AttachChild(sprite);
+        if (goesOn)
+            _sides = AttachChild(new PictureSides(() => _sprite.Texture, sprite.Frame, sprite.Layer));
+
         _place = place;
         On<GameWindowResizedEvent>(_ => Update());
     }
@@ -61,6 +67,7 @@ public class ScreenPicture : Component
             var position = window.UiToNorm(new Vector2(place.X, place.Y));
             _sprite.Position = new Vector3(position, 0);
             _sprite.Size = window.UiToNormRelative(new Vector2(place.Width, place.Height));
+            _sides?.Place(position, _sprite.Size);
         }
         else
         {

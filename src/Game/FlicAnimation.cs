@@ -25,6 +25,7 @@ public class FlicAnimation : GameComponent
     readonly int _x;
     readonly int _y;
     readonly bool _changesColours;
+    readonly bool _isInFrontOfBlack;
     readonly Rectangle _area;
     FlicPlayer _player;
     Rectangle _visible; // Within the animation
@@ -36,13 +37,15 @@ public class FlicAnimation : GameComponent
     Action _continuation;
 
     /// <param name="area">Whatever is outside of it can't be seen</param>
-    public FlicAnimation(VideoId id, DrawLayer layer, int x, int y, Rectangle area, bool changesColours)
+    /// <param name="isInFrontOfBlack">Then it goes on beside the area in a wide window</param>
+    public FlicAnimation(VideoId id, DrawLayer layer, int x, int y, Rectangle area, bool changesColours, bool isInFrontOfBlack = false)
     {
         _id = id;
         _layer = layer;
         (_x, _y) = (x, y);
         _area = area;
         _changesColours = changesColours;
+        _isInFrontOfBlack = isInFrontOfBlack;
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
         On<SkipFilmEvent>(_ =>
         {
@@ -73,7 +76,8 @@ public class FlicAnimation : GameComponent
         _texture = new SimpleTexture<byte>(_id, $"V:{_id}", width, height, [new Region(Vector2.Zero, size, size, 0)]);
         AttachChild(new ScreenPicture(
             new Sprite(SpriteId.None, _layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => _texture),
-            new Rectangle(_x + left, _y + top, width, height)));
+            new Rectangle(_x + left, _y + top, width, height),
+            _isInFrontOfBlack && width >= _area.Width));
     }
 
     /// <summary>Shows the next pictures, each for its time. The continuation is always called, also when the animation disappears before</summary>

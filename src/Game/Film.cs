@@ -32,6 +32,7 @@ public class Film : GameComponent
     SmackerPlayer _player;
     SimpleTexture<uint> _texture;
     Sprite _picture;
+    PictureSides _sides;
     ISoundOutput _output;
     ISoundChannel _sound;
     bool _wasPaused;
@@ -76,6 +77,7 @@ public class Film : GameComponent
         background.MutablePixelData[0] = 0xff000000;
         AttachChild(new ScreenPicture(BuildSprite(background, DrawLayer.InterfaceOverlay + 0x10), null));
         _picture = AttachChild(BuildSprite(_texture, DrawLayer.InterfaceOverlay + 0x11));
+        _sides = AttachChild(new PictureSides(() => _texture, 0, DrawLayer.InterfaceOverlay + 0x11));
         Place();
 
         Raise(new PushInputModeEvent(InputMode.Film));
@@ -105,6 +107,7 @@ public class Film : GameComponent
         var (position, size) = GetPlace(window.Size, new Vector2(_film.Width, _film.Height));
         _picture.Position = new Vector3(2 * position.X / window.Size.X - 1, 1 - 2 * position.Y / window.Size.Y, 0);
         _picture.Size = new Vector2(2 * size.X / window.Size.X, -2 * size.Y / window.Size.Y);
+        _sides.Place(new Vector2(_picture.Position.X, _picture.Position.Y), _picture.Size);
     }
 
     /// <summary>In pixels of the window, from its top left corner</summary>

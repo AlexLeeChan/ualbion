@@ -29,7 +29,7 @@ public class RestingScreen : GameComponent
         if (Children.Count > 0)
             return;
 
-        AttachChild(new UiFixedPositionElement(Base.UiBackground.Slab, UiConstants.UiExtents, Game.Combat.BattleView.BackdropLayer));
+        AttachChild(new UiFixedPositionElement(Base.UiBackground.Slab, UiConstants.UiExtents, Game.Combat.BattleView.BackdropLayer, goesOn: true));
         var picture = (SpriteId)(Config.AssetId)(PictureId)Base.Picture.PartyResting;
         if (Assets.LoadTexture(picture) is not { Regions.Count: > 0 } texture)
             return;

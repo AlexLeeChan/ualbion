@@ -31,16 +31,18 @@ public class ClassicMenuBackdrop : GameComponent
         if (Assets.LoadTexture(picture) is { } texture)
         {
             Vector2 size = texture.LogicalSize();
-            Add(picture, 1, 0, new Rectangle((int)(Area.Width - size.X) / 2, (int)(Area.Height - size.Y) / 2, (int)size.X, (int)size.Y));
+            Add(picture, 1, 0, new Rectangle((int)(Area.Width - size.X) / 2, (int)(Area.Height - size.Y) / 2, (int)size.X, (int)size.Y), true);
         }
 
-        Add((SpriteId)Base.UiBackground.Slab, 2, 1, UiConstants.StatusBarExtents);
+        foreach (var place in (Rectangle[])[UiConstants.StatusBarExtents, .. PictureSides.Mirror(UiConstants.StatusBarExtents)])
+            Add((SpriteId)Base.UiBackground.Slab, 2, 1, place, false);
         AttachChild(new VersionText());
     }
 
-    void Add(SpriteId id, int order, int frame, Rectangle place) => AttachChild(new ScreenPicture(
+    void Add(SpriteId id, int order, int frame, Rectangle place, bool goesOn) => AttachChild(new ScreenPicture(
         new Sprite(id, Layer + (ushort)order, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft) { Frame = frame },
-        place));
+        place,
+        goesOn));
 
     sealed class VersionText : Dialog
     {

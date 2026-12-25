@@ -75,7 +75,8 @@ public partial class Battle : GameComponent, IReadOnlyBattle
             backgroundId,
             new Core.Rectangle(0, 0, 360, 192),
             BattleView.BackdropLayer,
-            Core.Visual.SpriteKeyFlags.ZeroOpaque));
+            Core.Visual.SpriteKeyFlags.ZeroOpaque,
+            goesOn: true));
     }
 
     IRandom Random => Resolve<IRandom>();

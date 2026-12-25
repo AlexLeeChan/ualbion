@@ -40,7 +40,7 @@ public class StatusBar : Dialog
                 _descriptionSource.Source = null;
         });
 
-        _sprite = AttachChild(new UiSpriteElement(Base.UiBackground.Slab));
+        _sprite = AttachChild(new UiSpriteElement(Base.UiBackground.Slab) { GoesOn = true });
         _sprite.SubId = 1;
         _portraits = new StatusBarPortrait[MaxPortraits];
         for (int i = 0; i < _portraits.Length; i++)
