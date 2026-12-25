@@ -494,7 +494,7 @@ public class AssetLoadTests : IDisposable
     {
         var font = Test(assets => assets.LoadFont(Font.Regular, Ink.White));
         Assert.Equal(111 + font.Definition.Drawn.Count, font.Texture.Regions.Count); // Those of the original and our own
-        Assert.Equal(36, font.Definition.Drawn.Count);
+        Assert.Equal(51, font.Definition.Drawn.Count);
     }
 
     [Fact]

@@ -100,7 +100,7 @@ public sealed class EditionTests : IDisposable
         var numbers = Enumerable.Range(0, 1500).Select(x => english.GetMergedIndex(Word(x))).ToList();
 
         BuildMod();
-        Write("words2.json", new Dictionary<int, string> { [546] = "caedes", [582] = "granum", [583] = "granum", [527] = "Käsegröße", [600] = "domus Dei" });
+        Write("words2.json", new Dictionary<int, string> { [546] = "caedes", [582] = "granum", [583] = "granum", [527] = "Käsegröße", [600] = "domus Dei", [601] = "Käpt+n" });
         Write("words3.json", new Dictionary<int, string> { [1151] = "insidiae", [1152] = "Caedes" });
         var words = Load(Language).Resolve<IWordLookup>();
 
@@ -118,6 +118,8 @@ public sealed class EditionTests : IDisposable
         Assert.Equal(WordId.None, words.ParseMarker(" "));
         foreach (var typed in new[] { "käsegröße", "KASEGROSSE", "Kaesegroesse", "käsegrösse", "kasegroße" })
             Assert.Equal(Word(527), words.Parse(typed));
+        foreach (var typed in new[] { "Käpt+n", "käpt'n", "Kaept'n", "KAPT'N" })
+            Assert.Equal(Word(601), words.Parse(typed));
         Assert.Equal(Word(546), words.Parse("Murder"));
         Assert.Equal(WordId.None, words.Parse("dom us"));
     }

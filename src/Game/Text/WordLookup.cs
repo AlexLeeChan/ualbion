@@ -166,10 +166,14 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         if (key.Length == 0)
             return;
 
-        _forms.TryAdd(key, id);
-        _forms.TryAdd(WithoutUmlauts(key), id);
-        _forms.TryAdd(WithoutAccents(key), id);
-        _forms.TryAdd(WithoutAccents(key).Replace("ß", "SS", StringComparison.Ordinal), id);
+        // The German list has "Käpt+n", and that is what is on the screen. Nobody would type it
+        foreach (var form in new[] { key, key.Replace('+', '\'') }.Distinct())
+        {
+            _forms.TryAdd(form, id);
+            _forms.TryAdd(WithoutUmlauts(form), id);
+            _forms.TryAdd(WithoutAccents(form), id);
+            _forms.TryAdd(WithoutAccents(form).Replace("ß", "SS", StringComparison.Ordinal), id);
+        }
     }
 
     static void Add(Dictionary<string, List<WordId>> dictionary, string text, WordId id)

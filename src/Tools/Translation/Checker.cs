@@ -36,7 +36,7 @@ public partial class Checker(CheckerSettings settings)
     };
 
     // These can be left out: the language can say it in another way
-    static readonly HashSet<Token> Optional = [Token.He, Token.Him, Token.His, Token.NewLine];
+    static readonly HashSet<Token> Optional = [Token.He, Token.Him, Token.HimDative, Token.His, Token.NewLine];
 
     [GeneratedRegex(@"[\p{L}\p{N}]+(['’-][\p{L}\p{N}]+)*")] private static partial Regex WordPattern();
     [GeneratedRegex(@"[„“]")] private static partial Regex QuotePattern();
@@ -228,7 +228,7 @@ public partial class Checker(CheckerSettings settings)
 
         var plain = GameTexts.Plain(translation);
         var letters = string.Concat(Tokeniser.Tokenise(translation).Select(x => x.Token is Token.Text or Token.Gender ? (string)x.Argument : ""));
-        var strange = letters.Where(x => x != ' ' && x != '|' && !settings.IsLetter(x)).Distinct().ToList();
+        var strange = letters.Where(x => x is not (' ' or '|' or Tokeniser.SoftHyphen) && !settings.IsLetter(x)).Distinct().ToList();
         if (strange.Count > 0)
             yield return Error("letters", $"the fonts don't have {string.Join(' ', strange.Select(x => $"'{x}' (U+{(int)x:X4})"))}");
 

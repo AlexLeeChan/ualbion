@@ -78,7 +78,7 @@ public class GameTexts
     /// <summary>What can be read of a text, without its control codes</summary>
     public static string Plain(string text) => string.Concat(Tokeniser.Tokenise(text).Select(x => x.Token switch
     {
-        Token.Text => (string)x.Argument,
+        Token.Text => ((string)x.Argument).Replace(Tokeniser.SoftHyphen, '|'), // Between the forms of a word it is no code at all
         Token.NewLine or Token.Block => " ",
         Token.Gender => ((string)x.Argument).Split('|')[0],
         _ => ""
