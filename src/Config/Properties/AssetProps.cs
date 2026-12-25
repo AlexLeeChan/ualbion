@@ -20,6 +20,7 @@ public static class AssetProps
     // IsReadOnly will cause the asset to be ignored when converting / saving, UseDummyRead will skip the
     // loading step when converting and Optional will suppress error messages about missing assets (e.g. when some languages are not available etc).
     public static readonly StringAssetProperty Language = new("Language");
+    public static readonly IntAssetProperty ForScale = new("ForScale"); // Only used if the picture that it replaces has this LogicalScale, so that a translated picture looks like the ones around it (0 = always)
     public static readonly BoolAssetProperty IsReadOnly = new("IsReadOnly"); // To prevent zeroing out files when repacking formats that don't have writing code yet, e.g. ILBM images
     public static readonly BoolAssetProperty UseDummyRead = new("UseDummyRead"); // For asset conversion, indicates that no asset should be loaded from the source mod, instead the target mod loader should be called directly with a dummy object
     public static readonly BoolAssetProperty Optional = new("Optional"); // Will suppress missing-asset warnings when true

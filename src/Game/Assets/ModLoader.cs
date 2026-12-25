@@ -14,6 +14,7 @@ namespace UAlbion.Game.Assets;
 class ModLoader : Component // Shouldn't be referenced outside ModApplier
 {
     readonly List<ModInfo> _modsInReverseDependencyOrder = [];
+    readonly HashSet<string> _translations = []; // Mods that bring a language of their own
     readonly Dictionary<string, ModInfo> _mods = [];
     readonly Dictionary<string, LanguageConfig> _languages = [];
 
@@ -36,6 +37,7 @@ class ModLoader : Component // Shouldn't be referenced outside ModApplier
 
         _mods.Clear();
         _modsInReverseDependencyOrder.Clear();
+        _translations.Clear();
         TryResolve<IVarRegistry>()?.Clear();
         mapping.Clear();
 
@@ -43,6 +45,12 @@ class ModLoader : Component // Shouldn't be referenced outside ModApplier
             LoadMod(pathResolver.ResolvePathAbsolute("$(MODS)"), mod.Trim(), mapping);
 
         _modsInReverseDependencyOrder.Reverse();
+
+        // A translation comes before all others, wherever it stands in the list: a picture with letters belongs to the language, and not
+        // to whoever has drawn the other pictures anew
+        var ordered = _modsInReverseDependencyOrder.OrderByDescending(x => _translations.Contains(x.Name)).ToList();
+        _modsInReverseDependencyOrder.Clear();
+        _modsInReverseDependencyOrder.AddRange(ordered);
 
         Raise(ModsLoadedEvent.Instance);
     }
@@ -139,6 +147,9 @@ class ModLoader : Component // Shouldn't be referenced outside ModApplier
         assetConfig ??= new AssetConfig(modName, new RangeLookup());
 
         var modInfo = new ModInfo(modName, typeConfig, assetConfig, modConfig, modMapping, jsonUtil, modDisk);
+
+        if (parentTypeConfig != null && typeConfig.Languages?.Keys.Any(x => parentTypeConfig.Languages?.ContainsKey(x) != true) == true)
+            _translations.Add(modName);
 
         if (typeConfig.Languages != null)
             foreach (var kvp in typeConfig.Languages)

@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Core.Events;
@@ -20,6 +23,7 @@ using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Menus;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Text;
+using Rectangle = UAlbion.Core.Rectangle;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -116,6 +120,54 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal(plain, Enumerable.Range(0, 80).Select(x => assets.LoadStringSafe(new StringId(mapText, (ushort)x))));
         Assert.Contains(_log, x => x.Contains("MapText", StringComparison.Ordinal) && x.Contains("1, 3-", StringComparison.Ordinal));
         Assert.Contains(_log, x => x.Contains("nothing is translated", StringComparison.Ordinal));
+    }
+
+    /// <summary>Pictures with letters: in their language only, as large as the ones around them, and changed at once</summary>
+    [GameDataFact]
+    public void PicturesOfALanguageTest()
+    {
+        var hd = _folder + "HD";
+        try
+        {
+            BuildMod();
+            Write("system.json", new Dictionary<int, string> { [702] = "aa" });
+            Draw(Path.Combine(_folder, "Texts", "Pictures", "x1"), 10, 1);
+            Draw(Path.Combine(_folder, "Texts", "Pictures", "x4"), 10, 4);
+            var exchange = Load("ENGLISH");
+            Assert.Equal((56, 1), Size(exchange)); // The original
+            exchange.Raise(new SetLanguageEvent(Czech), null);
+            Assert.Equal((10, 1), Size(exchange));
+            exchange.Raise(new SetLanguageEvent("ENGLISH"), null);
+            Assert.Equal((56, 1), Size(exchange));
+
+            Draw(Path.Combine(hd, "Core"), 56, 4);
+            File.WriteAllText(Path.Combine(hd, "modinfo.json"), $$"""{ "Name": "{{TestMod}}HD", "Version": "1.0.0", "Dependencies": [ "Albion" ], "InheritTypeConfigFrom": "Base", "AssetConfig": "assets.json" }""");
+            File.WriteAllText(Path.Combine(hd, "assets.json"), """{ "coregfx.0-*": { "Files": { "Core": {} }, "Loader": "png8", "Container": "dir", "Pattern": "{id}_{frame}_{name}.png", "Palette": "pal.0", "LogicalScale": 4 } }""");
+            HeadlessGame.Mods = ["Albion", TestMod + "HD", TestMod];
+            Assert.Equal((56, 4), Size(Load("ENGLISH")));
+            Assert.Equal((10, 4), Size(Load()));
+
+            Directory.Delete(Path.Combine(_folder, "Texts", "Pictures"), true);
+            Assert.Equal((56, 4), Size(Load())); // Without the translation the others stay
+        }
+        finally
+        {
+            if (Directory.Exists(hd))
+                Directory.Delete(hd, true);
+        }
+
+        static (int Width, int Scale) Size(EventExchange exchange)
+        {
+            var picture = exchange.Resolve<IAssetManager>().LoadTexture((SpriteId)Base.CoreGfx.UiExitButton);
+            return ((int)picture.LogicalSize().X, (int)TextureScale.Get(picture));
+        }
+
+        static void Draw(string folder, int width, int scale)
+        {
+            Directory.CreateDirectory(folder);
+            using var image = new Image<Rgba32>(width * scale, 16 * scale, new Rgba32(255, 255, 255));
+            image.SaveAsPng(Path.Combine(folder, "37_0_UiExitButton.png"));
+        }
     }
 
     [GameDataFact]

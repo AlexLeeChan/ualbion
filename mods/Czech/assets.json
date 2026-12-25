@@ -46,6 +46,19 @@
     "Loader": "textPatch", "Container": "dir", "Pattern": "{id:000}.json", "Optional": true, "IsReadOnly": true
   },
 
+  // Pictures with letters: the button to leave a screen, in the size of the original and in that of the HD mods, and the last animation
+  "coregfx.37-39": {
+    "Files": {
+      "Texts/Pictures/x4": { "Language": "CZECH", "ForScale": 4, "LogicalScale": 4 },
+      "Texts/Pictures/x1": { "Language": "CZECH", "ForScale": 1 }
+    },
+    "Loader": "png8", "Container": "dir", "Pattern": "{id}_{frame}_{name}.png", "Palette": "pal.0", "Optional": true, "IsReadOnly": true
+  },
+  "vid.19": {
+    "Files": { "Texts/Pictures/the_end.flc": { "Language": "CZECH" } },
+    "Loader": "flic", "Container": "raw", "Optional": true, "IsReadOnly": true
+  },
+
   // Single texts out of the sets above
   "stext.0-777":     { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "stext.0", "Target": "special.SystemStrings", "IsReadOnly": true },
   "utext.0-*":       { "Files": { "!CZECH": { "Language": "CZECH" } }, "Loader": "stringset", "FirstId": "utext.0", "Target": "special.UAlbionStrings", "IsReadOnly": true },

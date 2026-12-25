@@ -85,11 +85,11 @@ public class AssetCache : Component
             }
         });
 
-        On<ReloadTextsEvent>(_ =>
+        On<ReloadTextsEvent>(e =>
         {
             lock (_syncRoot)
             {
-                foreach (var id in _cache.Keys.Where(x => LocalisedTypes.Contains(x.Type)).ToList())
+                foreach (var id in _cache.Keys.Where(x => LocalisedTypes.Contains(x.Type) || e.Others.Contains(x)).ToList())
                     _cache.Remove(id);
                 _langCache.Clear();
             }

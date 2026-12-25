@@ -22,6 +22,7 @@ public class ModApplier : GameComponent, IModApplier
 {
     readonly AssetCache _assetCache = new();
     readonly ModLoader _mods = new();
+    readonly HashSet<AssetId> _withLanguages = []; // Of what has been loaded, whatever some mod has for a language
     IAssetLocator _assetLocator;
 
     public ModApplier()
@@ -32,7 +33,10 @@ public class ModApplier : GameComponent, IModApplier
         {
             // TODO: Different languages could have different sub-id ranges in their
             // container files, so we should really be invalidating / rebuilding the whole asset config too.
-            Raise(new ReloadTextsEvent()); // The pictures can stay
+            HashSet<AssetId> others;
+            lock (_withLanguages)
+                others = [.. _withLanguages];
+            Raise(new ReloadTextsEvent(others)); // The other pictures can stay
             Raise(new LanguageChangedEvent());
         });
     }
@@ -221,6 +225,14 @@ public class ModApplier : GameComponent, IModApplier
         return new AssetLoadResult(id, asset, loadedNode);
     }
 
+    // The scale of the pictures that the mods below this one have
+    int GetScaleBelow(AssetId id, ModInfo mod) =>
+        Math.Max(1, _mods.ModsInReverseDependencyOrder
+            .SkipWhile(x => x != mod)
+            .Skip(1)
+            .SelectMany(x => x.AssetConfig.GetAssetInfo(id))
+            .FirstOrDefault()?.GetProperty(AssetProps.LogicalScale) ?? 1);
+
     /// <param name="id">The asset</param>
     /// <param name="language">The language to look for</param>
     /// <param name="onlyLanguage">Only files of this language, the others have been tried before</param>
@@ -253,7 +265,14 @@ public class ModApplier : GameComponent, IModApplier
                 anyFiles = true;
 #endif
                 var assetLang = node.GetProperty(AssetProps.Language);
+                if (assetLang != null)
+                    lock (_withLanguages)
+                        _withLanguages.Add(id);
+
                 if (assetLang == null ? onlyLanguage : !string.Equals(assetLang, language, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (node.GetProperty(AssetProps.ForScale) is > 0 and var scale && scale != GetScaleBelow(id, mod))
                     continue;
 
                 // A node of its own for every load: containers note there what they learn from the file names (e.g. the
