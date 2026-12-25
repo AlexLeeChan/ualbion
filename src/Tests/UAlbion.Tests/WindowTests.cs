@@ -45,6 +45,7 @@ public sealed class WindowTests : IDisposable
         }
     }
 
+    static readonly System.Reflection.FieldInfo CutAt = typeof(UiTextLine).GetField("_scissorRegion", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
     static string Language(HeadlessGame game) => V.User.Gameplay.Language.Read(game.Exchange.Resolve<Api.Settings.ISettings>());
     static IEnumerable<StringId> AllTexts(HeadlessGame game) => new[] { AssetType.EventText, AssetType.MapText }
         .SelectMany(x => AssetMapping.Global.EnumerateAssetsOfType(x))
@@ -99,6 +100,7 @@ public sealed class WindowTests : IDisposable
                         int all = edges.Max();
                         found.Add((all, id));
                         Assert.Equal(Math.Max(0, all - page), ui.MaxScrollOffset);
+                        Assert.All(ConversationPlayer.Descendants(ui).OfType<UiTextLine>(), x => Assert.Equal(all > page, CutAt.GetValue(x) != null)); // The other pages stay out of sight
                         if (all <= page)
                             return;
 

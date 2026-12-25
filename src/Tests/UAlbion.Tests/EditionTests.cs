@@ -377,8 +377,8 @@ public sealed class EditionTests : IDisposable
         var blocks = Blocks(game, "{INK 006}{CNTR}{FAT }Leucht|erscheinung^^erneut", Width("erscheinung") + 12);
         Assert.Equal(["Leucht-", "erscheinung", "erneut"], blocks.Select(x => x.Text));
         Assert.All(blocks, x => Assert.Equal((Base.Ink.YellowOrange, TextStyle.Fat, TextAlignment.Center), ((Base.Ink)x.InkId.Id, x.Style, x.Alignment)));
-        Assert.Equal(["Leuchterscheinung"], Blocks(game, game.Exchange.Resolve<ITextFormatter>().NoWrap().Format("Leucht|erscheinung"), 20).Select(x => x.Text.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal))); // Buttons stay on one line
-        Assert.Equal(["a-b-c"], Blocks(game, game.Exchange.Resolve<ITextFormatter>().NoWrap().Format("a-b-c"), 9).Select(x => x.Text));
+        Assert.Equal(["Leuchterscheinung"], Blocks(game, game.Exchange.Resolve<ITextFormatter>().NoWrap().Format("Leucht|erscheinung"), Width("Leucht-") + 5).Select(x => x.Text.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal))); // Buttons stay on one line
+        Assert.Equal(["a-b-c"], Blocks(game, game.Exchange.Resolve<ITextFormatter>().NoWrap().Format("a-b-c"), Width("a-") + 2).Select(x => x.Text));
         Assert.Equal(["one two", "three"], Lines(game, "one two three", Width("one") + Width(" ") + Width("two")));
     }
 
