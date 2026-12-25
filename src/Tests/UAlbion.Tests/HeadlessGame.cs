@@ -38,13 +38,19 @@ sealed class HeadlessGame
 {
     static bool _isInitialised;
 
+    /// <summary>
+    /// Where the games of the tests look for settings. Nothing is there, so they have the usual ones: with the settings of whoever plays on
+    /// the same PC, e.g. "god mode", other tests failed
+    /// </summary>
+    public static string SettingsDir { get; } = Path.Combine(Path.GetTempPath(), "ualbion-tests", Guid.NewGuid().ToString("N"));
+
     /// <summary>The mods of the next game</summary>
     public static string[] Mods { get; set; } = ["Albion"];
 
     /// <summary>Files that aren't there for the next game, by their whole path. Null if all are</summary>
     public static Func<string, bool> IsHidden { get; set; }
 
-    /// <summary>The settings of the player for the next games. Null for those of the machine</summary>
+    /// <summary>The settings of the player for the next games. Null if there are none</summary>
     public static TestSettings Settings { get; set; }
 
     public EventExchange Exchange { get; }
@@ -65,7 +71,10 @@ sealed class HeadlessGame
 
         AssetMapping.Global.Clear();
         IFileSystem disk = new FileSystem(GameDataFactAttribute.BasePath);
-        return AssetSystem.SetupSimple(IsHidden == null && Settings == null ? disk : new HidingFileSystem(disk, IsHidden ?? (_ => false), Settings), AssetMapping.Global, Mods);
+        if (IsHidden != null || Settings != null)
+            disk = new HidingFileSystem(disk, IsHidden ?? (_ => false), Settings);
+
+        return AssetSystem.Setup(ConfigUtil.FindBasePath(disk), "ualbion", AssetMapping.Global, disk, new FormatJsonUtil(), Mods, SettingsDir);
     }
 
     /// <param name="isComplete">
