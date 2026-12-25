@@ -76,6 +76,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
 
                 case Token.He:
                 case Token.Him:
+                case Token.HimDative:
                 case Token.His:
                     foreach (var valueTuple1 in SubstitutePronoun(assets, active, token))
                         yield return valueTuple1;
@@ -246,6 +247,9 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
             (Token.Him, Gender.Male) => Base.SystemText.Meta_HimAccusative,
             (Token.Him, Gender.Female) => Base.SystemText.Meta_HerAccusative,
             (Token.Him, Gender.Neuter) => Base.SystemText.Meta_ItAccusative,
+            (Token.HimDative, Gender.Male) => Base.SystemText.Meta_HimDative,
+            (Token.HimDative, Gender.Female) => Base.SystemText.Meta_HerDative,
+            (Token.HimDative, Gender.Neuter) => Base.SystemText.Meta_ItDative,
             (Token.His, Gender.Male) => Base.SystemText.Meta_His,
             (Token.His, Gender.Female) => Base.SystemText.Meta_Her,
             (Token.His, Gender.Neuter) => Base.SystemText.Meta_Its,
@@ -333,6 +337,13 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 };
             }
 
+            // Two of them, one behind the other, leave a line empty. The English edition always has a space in between, the others don't
+            if (token == Token.NewLine && (block.ArrangementFlags & TextArrangementFlags.ForceNewLine) != 0)
+            {
+                yield return block;
+                block = new TextBlock(block.BlockId) { Alignment = block.Alignment, Style = block.Style, InkId = block.InkId, Raw = raw };
+            }
+
             switch (token)
             {
                 case Token.Ink: block.InkId = (InkId)p; break;
@@ -361,9 +372,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 case Token.Word:
                 {
                     WordId word = wordLookup.ParseMarker((string)p);
-                    if (word.IsNone)
-                        sb.Append((string) p);
-                    else
+                    if (!word.IsNone) // A marker is never a part of what can be read
                         block.AddWord(word);
                     break;
                 }

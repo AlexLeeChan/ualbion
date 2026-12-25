@@ -84,21 +84,82 @@ public class UiText : UiElement
         var textManager = Resolve<ITextManager>();
 
         var line = new UiTextLine(_isScrollable ? extents : null);
-        foreach (var block in textManager.SplitBlocksToSingleWords(blocks))
+        foreach (var word in textManager.SplitBlocksToSingleWords(blocks))
         {
+            var block = word;
             var size = textManager.Measure(block);
             bool forceNewLine = (block.ArrangementFlags & TextArrangementFlags.ForceNewLine) != 0;
-            if (forceNewLine || line.Width > 0 && line.Width + size.X > extents.Width)
+            if (forceNewLine)
             {
-                if (!forceNewLine && string.IsNullOrWhiteSpace(block.Text))
-                    continue;
                 yield return line;
                 line = new UiTextLine(_isScrollable ? extents : null);
             }
 
-            line.Add(block, size);
+            while ((line.Width > 0 || block.Text.Length > 1) && line.Width + size.X > extents.Width)
+            {
+                if (!forceNewLine && string.IsNullOrWhiteSpace(block.Text))
+                    break;
+
+                var parts = SplitWord(textManager, block, extents.Width - line.Width);
+                if (parts == null && line.Width == 0) // Wherever it is, there is no room for it
+                    break;
+
+                if (parts is var (first, rest))
+                {
+                    line.Add(first, textManager.Measure(first));
+                    block = rest;
+                    size = textManager.Measure(block);
+                }
+
+                yield return line;
+                line = new UiTextLine(_isScrollable ? extents : null);
+            }
+
+            if (line.Width > 0 && line.Width + size.X > extents.Width) // A space at the end
+                continue;
+
+            line.Add(WithoutSoftHyphens(block), size);
         }
         yield return line;
+    }
+
+    static TextBlock WithText(TextBlock block, string text) => new(block.BlockId, text)
+    {
+        Alignment = block.Alignment,
+        InkId = block.InkId,
+        Style = block.Style,
+        ArrangementFlags = block.ArrangementFlags & ~TextArrangementFlags.ForceNewLine
+    };
+
+    static TextBlock WithoutSoftHyphens(TextBlock block)
+    {
+        if (block.Text.Contains(Tokeniser.SoftHyphen, StringComparison.Ordinal))
+            block.Text = block.Text.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal);
+        return block;
+    }
+
+    /// <summary>
+    /// As much of a word as there is room for in the line, and the rest of it. As in the original a word can be broken behind its own
+    /// hyphens and slashes and wherever the text has a place for a new one. We don't tear numbers apart.
+    /// </summary>
+    static (TextBlock First, TextBlock Others)? SplitWord(ITextManager textManager, TextBlock block, int width)
+    {
+        if ((block.ArrangementFlags & TextArrangementFlags.NoWrap) != 0)
+            return null;
+
+        var text = block.Text;
+        for (int i = text.Length - 2; i > 0; i--)
+        {
+            bool isSoft = text[i] == Tokeniser.SoftHyphen;
+            if (!isSoft && !(text[i] is '-' or '/' && char.IsLetter(text[i - 1]) && char.IsLetter(text[i + 1])))
+                continue;
+
+            var first = WithoutSoftHyphens(WithText(block, isSoft ? text[..i] + "-" : text[..(i + 1)]));
+            if (textManager.Measure(first).X <= width)
+                return (first, WithText(block, text[(i + 1)..]));
+        }
+
+        return null;
     }
 
     void Rebuild(Rectangle extents)

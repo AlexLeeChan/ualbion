@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UAlbion.Formats.Ids;
 
@@ -7,6 +8,9 @@ namespace UAlbion.Game.Text;
 
 public static class Tokeniser
 {
+    /// <summary>Here a line can end within a word, and gets a hyphen then. The original writes it as '|'. It can't be seen anywhere else</summary>
+    public const char SoftHyphen = '\u00ad';
+
     enum TokeniserState
     {
         Neutral,
@@ -55,6 +59,11 @@ public static class Tokeniser
                             }
 
                             yield return (Token.NewLine, null);
+                            break;
+
+                        case '|':
+                        case '~': // Once in the German edition, in between two others. The original takes it for the end of the text
+                            sb.Append(SoftHyphen);
                             break;
 
                         default:
@@ -128,6 +137,7 @@ public static class Tokeniser
     {
         { "HE",  Token.He },
         { "HIM", Token.Him },
+        { "HIM2", Token.HimDative },
         { "HIS", Token.His },
         { "ME",  Token.Me },
         { "CLAS", Token.Class },
@@ -180,6 +190,12 @@ public static class Tokeniser
             var word = inner[4..];
             return (Token.Word, word);
         }
+
+        // Slips of the German and the French edition: "{WORTx}" and "{x}" for "{WORDx}". If there is no such word nothing happens
+        if (inner.StartsWith("WORT", StringComparison.Ordinal))
+            return (Token.Word, inner[4..]);
+        if (inner.Any(char.IsLower))
+            return (Token.Word, inner);
 
         return null;
     }

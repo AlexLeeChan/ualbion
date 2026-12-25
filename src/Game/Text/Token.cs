@@ -14,6 +14,7 @@ public enum Token
     He, // Pronoun
     High, // Formatting
     Him, // Pronoun
+    HimDative, // Pronoun. The original has it for German
     His, // Pronoun
     Ink, // Formatting
     Inventory, // Context

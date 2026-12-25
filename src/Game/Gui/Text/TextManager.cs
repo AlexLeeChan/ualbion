@@ -28,6 +28,9 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
         return font;
     }
 
+    // Nothing but the end of a line shows these. Usually they are gone before, but not every text is broken into lines
+    static string WithoutSoftHyphens(string text) => text?.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal);
+
     // Big letters are the same ones twice as large
     static int ScaleOf(TextBlock block) => block.Style == TextStyle.Big ? 2 : 1;
 
@@ -40,11 +43,12 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
             return Vector2.Zero;
 
         int scale = ScaleOf(block);
-        for (var index = 0; index < block.Text.Length; index++)
+        var text = WithoutSoftHyphens(block.Text);
+        for (var index = 0; index < text.Length; index++)
         {
-            var c = block.Text[index];
+            var c = text[index];
             int nextIndex = index + 1;
-            var nextChar = nextIndex < block.Text.Length ? block.Text[nextIndex] : ' ';
+            var nextChar = nextIndex < text.Length ? text[nextIndex] : ' ';
             offset += font.GetAdvance(c, nextChar) * scale;
             if (block.Style is TextStyle.Fat or TextStyle.FatAndHigh)
                 offset++;
@@ -61,7 +65,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
 
         var font = ResolveFont(block)
                    ?? throw new AssetNotFoundException("Could not load the base White font — broken game data");
-        var text = block.Text ?? "";
+        var text = WithoutSoftHyphens(block.Text) ?? "";
         var isFat = block.Style is TextStyle.Fat or TextStyle.FatAndHigh;
 
         int offset = 0, scale = ScaleOf(block);
@@ -86,7 +90,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
             {
                 var c = text[index];
                 int nextIndex = index + 1;
-                var nextChar = nextIndex < block.Text.Length ? block.Text[nextIndex] : ' ';
+                var nextChar = nextIndex < text.Length ? text[nextIndex] : ' ';
 
                 if (!font.SupportsCharacter(c))
                 {
