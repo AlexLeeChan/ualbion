@@ -787,6 +787,8 @@ public sealed class HarnessHttpServer : Component, IDisposable
             sb.Append($"\"id\":{JsonString(npc.Id.ToString())},");
             sb.Append($"\"x\":{npc.X},\"y\":{npc.Y},");
             sb.Append($"\"movement\":{JsonString(npc.MovementType.ToString())}");
+            if (state.IsNpcDisabled(state.MapId, (byte)i))
+                sb.Append(",\"off\":true"); // Nobody can see him
             sb.Append('}');
         }
         sb.Append("]}");
