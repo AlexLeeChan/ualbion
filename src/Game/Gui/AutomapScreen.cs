@@ -73,7 +73,7 @@ public class AutomapScreen : Dialog
         var (x, y) = automapper.PartyTile;
         var (left, top) = _map.CentreOn(x, y);
         _scroll = new Vector2(left, top);
-        _mouse = null; // Wherever it is, it hasn't been moved to an edge yet
+        _mouse = null; // Known with the next picture. If it is at an edge the map scrolls at once, without a movement of the mouse, as in the original (Touched_Automap_object)
         _drawn = null;
         _described = default;
         _cursor = 4;
@@ -150,7 +150,7 @@ public class AutomapScreen : Dialog
         ArgumentNullException.ThrowIfNull(context);
         if (extents.Contains((int)context.UiPosition.X, (int)context.UiPosition.Y))
         {
-            _mouse = context.UiPosition; // A click comes before the news that the mouse has moved
+            _mouse = context.UiPosition; // With every picture, also when the mouse rests. A click comes before the news that it has moved
             context.AddHit(order, this);
         }
 

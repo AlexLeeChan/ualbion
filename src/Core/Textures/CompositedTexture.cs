@@ -20,6 +20,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     /// <summary>Pixels with palette entries from here on get an alpha value of 254 instead of 255, see DepthShading</summary>
     public int FirstLuminousIndex { get; set; } = 256;
     ArrayTexture<uint> _texture;
+    int _formerVersions;
     int _width;
     int _height;
 
@@ -40,7 +41,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     public int Height { get { Rebuild(); return _height; } private set => _height = value; }
     public int ArrayLayers => Texture.ArrayLayers;
     public int SizeInBytes => Texture.SizeInBytes;
-    public int Version => Texture.Version;
+    public int Version => Texture.Version + _formerVersions; // Always grows, also when the picture was replaced by one of another size
 
     public IReadOnlyList<Region> Regions => Texture.Regions;
     public ReadOnlySpan<uint> PixelData => Texture.PixelData;
@@ -145,7 +146,10 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         RebuildLayout();
 
         if (_texture == null || _texture.Width != Width || _texture.Height != Height || _texture.ArrayLayers != _layerSizes.Count)
+        {
+            _formerVersions += _texture == null ? 0 : _texture.Version + 1;
             _texture = new ArrayTexture<uint>(Id, Name, Width, Height, _layerSizes.Count);
+        }
 
         foreach (var lsi in _logicalSubImages)
         {

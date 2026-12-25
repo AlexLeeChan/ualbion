@@ -11,6 +11,10 @@ using static System.FormattableString;
 
 namespace UAlbion.Core.Veldrid.Textures;
 
+/// <summary>
+/// The pictures on the graphics card. Whoever shows one asks for its holder once and keeps it, so nobody else would notice that a picture has changed while
+/// it is shown (the map of a dungeon, a film). Therefore all of them are asked for their version before every frame.
+/// </summary>
 sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 {
     record struct CacheEntry(WeakReference<T> Holder, Texture Texture, int Version);
@@ -21,6 +25,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
     readonly HashSet<ITexture> _dirtySet = [];
     readonly T _defaultHolder;
     bool _allDirty = true;
+    long _uploads;
 
     enum CacheAction { ForceCleanup, Cleanup, Update }
 
@@ -35,12 +40,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
         _cache[defaultTexture] = new CacheEntry(new WeakReference<T>(_defaultHolder), null, 0);
         _dirtySet.Add(defaultTexture);
 
-        On<TextureDirtyEvent>(e =>
-        {
-            lock (_syncRoot)
-                if (_cache.ContainsKey(e.Texture))
-                    Dirty(e.Texture);
-        });
+        On<PrepareFrameResourcesEvent>(e => Refresh(e.Device));
         On<DeviceCreatedEvent>(_ =>
         {
             lock (_syncRoot)
@@ -101,7 +101,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                 totalSize += entry.Key.SizeInBytes;
                 // TODO: Actual estimation of VRAM usage
             }
-            sb.AppendLine(Invariant($"    Total Simple: {_cache.Count:N0} entries, {totalSize:N0} bytes"));
+            sb.AppendLine(Invariant($"    Total Simple: {_cache.Count:N0} entries, {totalSize:N0} bytes, sent {_uploads:N0} times"));
         }
     }
 
@@ -119,12 +119,20 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             _dirtySet.Add(texture);
         }
+    }
 
-        On<PrepareFrameResourcesEvent>(e =>
+    void Refresh(GraphicsDevice device)
+    {
+        lock (_syncRoot)
         {
-            Update(CacheAction.Update, e.Device);
-            Off<PrepareFrameResourcesEvent>();
-        });
+            if (!_allDirty)
+                foreach (var (texture, entry) in _cache)
+                    if (texture.Version != entry.Version)
+                        _dirtySet.Add(texture);
+
+            if (_allDirty || _dirtySet.Count > 0)
+                Update(CacheAction.Update, device);
+        }
     }
 
     public void Cleanup() => Update(CacheAction.Cleanup, null);
@@ -147,9 +155,11 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                     {
                         if (texture == null) // Texture hasn't been built yet? Create it
                         {
+                            version = key.Version;
                             texture = _textureFactory(device, key);
                             holder.DeviceTexture = texture;
                             _cache[key] = new(holderRef, texture, version);
+                            _uploads++;
                         }
                         else if (key.Version != version) // Texture out of date? Refresh it
                         {
@@ -157,6 +167,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                             texture = _textureFactory(device, key); // TODO: More efficient updates, partial updates etc
                             holder.DeviceTexture = texture;
                             _cache[key] = new(holderRef, texture, key.Version);
+                            _uploads++;
                         }
                     }
                     else if (texture != null && action == CacheAction.ForceCleanup) // Gfx subsystem shutting down? Dispose all

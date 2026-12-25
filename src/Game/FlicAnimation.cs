@@ -29,7 +29,6 @@ public class FlicAnimation : GameComponent
     FlicPlayer _player;
     Rectangle _visible; // Within the animation
     SimpleTexture<byte> _texture;
-    TextureDirtyEvent _dirtyEvent;
     PaletteId _previousPalette;
     bool _isPaletteChanged;
     int _left;
@@ -72,7 +71,6 @@ public class FlicAnimation : GameComponent
         _visible = new Rectangle(left, top, width, height);
         var size = new Vector2(width, height);
         _texture = new SimpleTexture<byte>(_id, $"V:{_id}", width, height, [new Region(Vector2.Zero, size, size, 0)]);
-        _dirtyEvent = new TextureDirtyEvent(_texture);
         AttachChild(new ScreenPicture(
             new Sprite(SpriteId.None, _layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => _texture),
             new Rectangle(_x + left, _y + top, width, height)));
@@ -141,7 +139,6 @@ public class FlicAnimation : GameComponent
         var target = _texture.GetMutableLayerBuffer(0).Buffer;
         for (int y = 0; y < _visible.Height; y++)
             _player.Pixels.AsSpan((_visible.Y + y) * _player.Width + _visible.X, _visible.Width).CopyTo(target[(y * _visible.Width)..]);
-        Raise(_dirtyEvent);
     }
 
     void UpdatePalette()

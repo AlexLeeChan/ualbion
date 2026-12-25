@@ -31,7 +31,6 @@ public class Film : GameComponent
     SmackerFile _film;
     SmackerPlayer _player;
     SimpleTexture<uint> _texture;
-    TextureDirtyEvent _dirtyEvent;
     Sprite _picture;
     ISoundOutput _output;
     ISoundChannel _sound;
@@ -73,7 +72,6 @@ public class Film : GameComponent
         }
 
         _texture = Build(_film.Width, _film.Height);
-        _dirtyEvent = new TextureDirtyEvent(_texture);
         var background = Build(1, 1);
         background.MutablePixelData[0] = 0xff000000;
         AttachChild(new ScreenPicture(BuildSprite(background, DrawLayer.InterfaceOverlay + 0x10), null));
@@ -163,7 +161,6 @@ public class Film : GameComponent
         var target = _texture.GetMutableLayerBuffer(0).Buffer;
         for (int i = 0; i < target.Length; i++)
             target[i] = _player.Palette[_player.Pixels[i]];
-        Raise(_dirtyEvent);
     }
 
     public static ISample BuildSound(SmackerFile film)
