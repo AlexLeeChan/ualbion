@@ -142,6 +142,19 @@ public class PeopleSizeTests
                 }
             }
 
+            // Two pixels beside him, or above his hair, it isn't he any more, unless it is one of his squares
+            for (float y = 0.5f; y < area.Y; y += 2)
+                foreach (var x in (float[])[-area.X / 2 - 2, area.X / 2 + 2])
+                    IsNobody(feet + new Vector2(x, -y));
+
+            IsNobody(feet - new Vector2(0, area.Y + 2));
+            void IsNobody(Vector2 point)
+            {
+                var (tileX, tileY) = ((int)(point.X / 16), (int)(point.Y / 16));
+                if (manager.FindPerson(tileX, tileY, point) == person)
+                    Assert.True(person.Covers(tileX, tileY), $"{person} at {point - feet}");
+            }
+
             var above = feet - new Vector2(0, MathF.Max(area.Y, 48) + 20);
             var (aboveX, aboveY) = ((int)(above.X / 16), (int)(above.Y / 16));
             if (!people.Any(x => x != person && x.Covers(aboveX, aboveY) || x.Covers(above)))
