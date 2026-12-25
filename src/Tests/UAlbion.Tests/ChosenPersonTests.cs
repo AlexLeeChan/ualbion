@@ -39,6 +39,28 @@ public class ChosenPersonTests
         Assert.Contains(his, Read(Harbour()));
     }
 
+    /// <summary>
+    /// What the Colonel says when Tom comes back has a name in the middle without choosing anybody: like the original, whoever was chosen
+    /// last. The mark itself could be read there
+    /// </summary>
+    [GameDataFact]
+    public void ANameWithoutAPersonIsWhoeverWasChosenLast()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Do("add_party_member PartyMember.Sira 0 0");
+        var tf = game.Exchange.Resolve<ITextFormatter>();
+        EventSetId colonel = Base.EventSet.ColonelPriver2;
+        IText Text() => tf.Format(new StringId(colonel.ToEventText(), 8));
+        Assert.Contains("Tom", Read(Text())); // Nobody has been named yet, so it is the leader
+
+        game.Do("set_party_leader PartyMember.Sira 0 0");
+        Assert.Contains("Sira", Read(tf.Format("{LEAD}{NAME}")));
+        game.Do("set_party_leader PartyMember.Tom 0 0");
+        Assert.Contains("Sira", Read(Text()));
+        Assert.DoesNotContain("{", Read(Text()));
+    }
+
     /// <summary>Light that intoxicates Tom, and Rainer is lucky a moment later: the message at the bottom changed to "Rainer is intoxicated!"</summary>
     [GameDataFact]
     public void AMessageKeepsItsPerson()
