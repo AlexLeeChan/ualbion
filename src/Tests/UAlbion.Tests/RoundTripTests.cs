@@ -97,6 +97,28 @@ public class RoundTripTests(ITestOutputHelper output)
         Assert.Empty(game.Observer.Errors);
     }
 
+    /// <summary>
+    /// On map 157 three of them come to the ends of their ways at the same time, and the same chain sends each one back who sets it off. Measured in the
+    /// original: all three begin again with every sixth step. Before, only the first one was ever sent back
+    /// </summary>
+    [GameDataFact]
+    public void WhoeverSetsOffTheChainIsSentBack()
+    {
+        var (game, watcher) = Play("Map.157 33 16");
+        var ways = new List<int>();
+        int last = watcher.Steps;
+        Go(game, 26 * SecondsPerStep, () =>
+        {
+            var entries = new[] { 17, 18, 19 }.Select(i => (int)game.State.Npcs[i].WaypointIndex).ToList();
+            Assert.Single(entries.Distinct());
+            if (watcher.Steps != last) // With the first picture of the step
+                ways.Add(entries[0]);
+            last = watcher.Steps;
+        });
+
+        Assert.Equal(Enumerable.Range(0, 24).Select(i => 1 + i % 6), ways.Take(24));
+    }
+
     /// <summary>All of them that the data has on 3D maps, without the events of the squares: they are always between two entries of their plan</summary>
     [GameDataFact]
     public void NobodyLeavesHisWay()
@@ -152,6 +174,33 @@ public class RoundTripTests(ITestOutputHelper output)
     }
 
     static (int FromX, int FromY, int ToX, int ToY, int Entry) Way(NpcState x) => (x.OldX, x.OldY, x.MoveToX, x.MoveToY, x.WaypointIndex);
+
+    /// <summary>The same question on 2D maps, on nearly all squares of the shores of Umajo: whoever comes there disappears, and nobody else</summary>
+    [GameDataTheory]
+    [InlineData(216)]
+    [InlineData(217)]
+    [InlineData(218)]
+    [InlineData(219)]
+    public void WhoeverSetsOffTheChainDisappears(int map)
+    {
+        var (game, _) = Play($"Map.{map} 5 5");
+        var data = Data(game);
+        var question = data.Events.Select(x => x.Event).OfType<QueryNpcActiveEvent>().Select(x => (byte)x.NpcNum).Distinct().ToList();
+        var zone = Enumerable.Range(0, data.Width * data.Height).Select(i => data.GetZone(i))
+            .First(z => z?.Node != null && (z.Trigger & TriggerTypes.Npc) != 0 && z.Node.Event is QueryVerbEvent);
+        Assert.True(question.Count > 20);
+        foreach (var i in question)
+            game.Do($"npc_on {i}");
+
+        foreach (var number in new[] { question[^1], question[3], question[0] })
+        {
+            game.Exchange.Raise(new NpcEnteredTileEvent(number, zone.X, zone.Y), null);
+            Assert.Equal([number], question.Where(i => game.State.IsNpcDisabled(MapId.None, i)));
+            game.Do($"npc_on {number}");
+        }
+
+        Assert.Empty(game.Observer.Errors);
+    }
 
     static bool IsBetween(NpcWaypoint a, NpcWaypoint b, Vector2 at)
     {

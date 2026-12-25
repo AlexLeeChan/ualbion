@@ -58,9 +58,10 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
             ChangeUsedItem(e);
             return TryResolve<IGiftManager>()?.Tell() ?? AlbionTask.CompletedTask;
         });
-        // SCRIPT-02: "active" = NOT disabled (was un-negated), and key on the NPC index q.NpcNum
-        // (was q.Immediate, the comparison byte, so it always tested NPC 0). Mirrors line ~109.
-        OnQuery<      QueryNpcActiveEvent, bool>(q => !Resolve<IGameState>().IsNpcDisabled(MapId.None, (byte)q.NpcNum));
+        // Not what it was named after either: it asks whether it was this person who has come to the square (TRIGGERING_NPC). One chain stands on
+        // many squares and does something to whoever sets it off, e.g. sends one of three balls of fire back. Seen in the original on map 157.
+        // The original compares numbers only, so the party counts as person 0. Events that don't belong to a map say no
+        OnQuery<      QueryNpcActiveEvent, bool>(q => Context is EventContext { Source: { } source, EventSet.Id.Type: AssetType.Map } && source.NpcNumber == q.NpcNum);
         // Not what it was named after: it asks whether the party is waiting or sleeping (Waiting_flag). With it the feast in Jirinaar, the call
         // for the launch, the sun of the deserts and Khunag's offer leave the party in peace until it's awake. Seen in the original: the timer of
         // the feast goes on in the night, but the call comes with the first hour after it

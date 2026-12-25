@@ -234,7 +234,7 @@ public class FlatMap : GameComponent, IMap
         if ((zone.Trigger & TriggerTypes.Npc) == 0)
             return;
 
-        var source = new EventSource(_mapData.Id, TriggerType.Npc, zone.X, zone.Y);
+        var source = new EventSource(_mapData.Id, TriggerType.Npc, zone.X, zone.Y) { NpcNumber = e.NpcNum };
         Raise(new TriggerChainEvent(_logicalMap.EventSet, zone.EventIndex, source));
     }
 

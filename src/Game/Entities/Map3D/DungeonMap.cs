@@ -152,7 +152,7 @@ public class DungeonMap : GameComponent, IMap
     {
         var zone = _logicalMap?.GetOffsetZone(e.X, e.Y);
         if (zone?.Node != null && (zone.Trigger & TriggerTypes.Npc) != 0)
-            Raise(new TriggerChainEvent(_mapData, zone.EventIndex, new EventSource(_mapData.Id, TriggerType.Npc, zone.X, zone.Y)));
+            Raise(new TriggerChainEvent(_mapData, zone.EventIndex, new EventSource(_mapData.Id, TriggerType.Npc, zone.X, zone.Y) { NpcNumber = e.NpcNum }));
     }
 
     // Tile-scoped Normal-trigger event chain. Somebody who stands there comes first
