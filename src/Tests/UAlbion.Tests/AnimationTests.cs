@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
@@ -93,6 +94,25 @@ public class AnimationTests(ITestOutputHelper output)
 
         Raise(new StartAnimEvent(17, 0, 0, 1, 3)); // The same size, but this one stays above the status bar
         Assert.False(video.HidesStatusBar);
+    }
+
+    /// <summary>
+    /// Three maps are read in the backpack. Their pictures were behind it and nobody could see them. On the map the windows are above the pictures
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(SceneId.World2D, false)]
+    [InlineData(SceneId.Inventory, true)]
+    public void PicturesOfThingsLieAboveTheBackpackTest(SceneId scene, bool isAbove)
+    {
+        var (game, _) = SoundTestGame.Start("Map.TorontoBegin 31 76");
+        game.Exchange.Raise(new SetSceneEvent(scene), null);
+        game.Exchange.Raise(new ShowPicEvent(Base.Picture.ColouredPlateMap, 0, 0), null);
+
+        var layers = ConversationPlayer.Descendants((VideoManager)game.Exchange.Resolve<IVideoManager>()).OfType<Sprite>().Select(x => x.Layer).ToList();
+        Assert.Equal(2, layers.Count); // Black, and the picture on it
+        Assert.True(layers[0] < layers[1]);
+        Assert.All(layers, x => Assert.Equal(isAbove, x > DrawLayer.Interface));
+        Assert.All(layers, x => Assert.True(x < DrawLayer.InterfaceOverlay));
     }
 
     [GameDataFact]

@@ -14,6 +14,8 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
+using UAlbion.Game.Scenes;
+using UAlbion.Game.State;
 
 namespace UAlbion.Game;
 
@@ -48,6 +50,7 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
     const int MapHeight = 192; // The status bar is below
     const int MaxLayers = 12;
     const DrawLayer FirstLayer = (DrawLayer)0x2F0; // Above the map, below the interface. See BattleView.BackdropLayer
+    const DrawLayer FirstLayerAboveBackpack = DrawLayer.InterfaceOverlay - MaxLayers - 1; // Above all windows
     const DrawLayer BelowPeople = DrawLayer.Overlay;
 
     static readonly Rectangle Screen = new(0, 0, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height);
@@ -219,7 +222,10 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
     {
         if (_layers.Count >= MaxLayers) // Nothing in the game comes near to it
             Clear();
-        return FirstLayer + (ushort)_layers.Count;
+
+        // Maps are read in the backpack. It fills the screen, so their pictures have to be above it
+        bool isInBackpack = TryResolve<ISceneManager>()?.ActiveSceneId == SceneId.Inventory;
+        return (isInBackpack ? FirstLayerAboveBackpack : FirstLayer) + (ushort)_layers.Count;
     }
 
     void Add(IComponent layer)
