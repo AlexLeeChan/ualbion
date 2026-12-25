@@ -19,7 +19,9 @@ public class SettingsManager : GameComponent, ISettings
     const int ConfigVersion = 1;
     const string VarSetName = "Settings";
     const string UserPath = "$(CONFIG)/settings.json";
+    const string FormerOriginalFaults = "User.Gameplay.OriginalFaults"; // There was such a choice until December 2026. Whoever had made it gets the repaired game too
     VarSet _set = new(VarSetName);
+    object _originalFaults; // As long as this program runs, it is never read from the file or written there
     bool _dirty;
     string _languageOfThisRun; // Instead of the one in the settings, see CheckLanguage
 
@@ -77,7 +79,7 @@ public class SettingsManager : GameComponent, ISettings
                 if (!v.Key.Contains(name, StringComparison.InvariantCultureIgnoreCase))
                     continue;
 
-                if (!_set.TryGetValue(v.Key, out var value))
+                if (!TryGetValue(v.Key, out var value))
                     value = v.DefaultValueUntyped;
 
                 Info($"{v.Key} {value} [default: {v.DefaultValueUntyped}]");
@@ -198,6 +200,9 @@ public class SettingsManager : GameComponent, ISettings
             }
             else
                 _set.ClearValue(V.Game.Version.Key);
+
+            _set.ClearValue(FormerOriginalFaults);
+            _set.ClearValue(V.User.Debug.OriginalFaults.Key);
         }
 
         // The global mapping may be empty for unit tests that construct the asset system statically 
@@ -246,6 +251,12 @@ public class SettingsManager : GameComponent, ISettings
 
     public bool TryGetValue(string key, out object value)
     {
+        if (key == V.User.Debug.OriginalFaults.Key)
+        {
+            value = _originalFaults;
+            return value != null;
+        }
+
         if (_languageOfThisRun == null || key != V.User.Gameplay.Language.Key)
             return _set.TryGetValue(key, out value);
 
@@ -255,6 +266,12 @@ public class SettingsManager : GameComponent, ISettings
 
     public void SetValue(string key, object value)
     {
+        if (key == V.User.Debug.OriginalFaults.Key)
+        {
+            _originalFaults = value;
+            return;
+        }
+
         if (key == V.User.Gameplay.Language.Key) // Somebody has chosen anew
             _languageOfThisRun = null;
         _set.SetValue(key, value);
@@ -263,6 +280,8 @@ public class SettingsManager : GameComponent, ISettings
 
     public void ClearValue(string key)
     {
+        if (key == V.User.Debug.OriginalFaults.Key)
+            _originalFaults = null;
         _set.ClearValue(key);
         _dirty = true;
     }

@@ -132,7 +132,7 @@ public class MapTimeTests(ITestOutputHelper output)
     public void NobodyHoldsTheParty(bool originalFaults)
     {
         var game = Play("Map.110 45 40");
-        game.Do($"set User.Gameplay.OriginalFaults {originalFaults}");
+        game.Do($"set User.Debug.OriginalFaults {originalFaults}");
         var entrances = DungeonTests.FindEntrances(game.Assets);
         var problems = new List<string>();
         int places = 0, inBodies = 0;

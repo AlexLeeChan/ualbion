@@ -325,7 +325,7 @@ public class SheetApplier : Component
         skill.Apply(skillEvent.Operation, amount);
 
         // Somebody who is exhausted gets his old values back when he sleeps. In the original he forgets what he learned.
-        if (skill.Backup > 0 && skillEvent.Operation == NumericOperation.AddAmount && !ReadVar(V.User.Gameplay.OriginalFaults))
+        if (skill.Backup > 0 && skillEvent.Operation == NumericOperation.AddAmount && !ReadVar(V.User.Debug.OriginalFaults))
             skill.Backup = (ushort)Math.Min(skill.Max, skill.Backup + amount);
 
         Raise(new SkillChangedEvent(sheet.Id, skillEvent.Skill));

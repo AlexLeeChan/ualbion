@@ -47,7 +47,7 @@ public class PlaceActionManager : GameServiceComponent<IPlaceActionManager>, IPl
     IParty Party => Resolve<IParty>();
     PartyMemberId Leader => Party.Leader.Id;
     ICharacterSheet Sheet(PartyMemberId id) => Resolve<IGameState>().GetSheet(id.ToSheet());
-    bool HasOriginalFaults => ReadVar(V.User.Gameplay.OriginalFaults);
+    bool HasOriginalFaults => ReadVar(V.User.Debug.OriginalFaults);
 
     async AlbionTask OnPlaceAction(PlaceActionEvent e)
     {

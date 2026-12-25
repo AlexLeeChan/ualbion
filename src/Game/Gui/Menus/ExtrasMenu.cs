@@ -63,7 +63,6 @@ public class ExtrasMenu : ModalDialog
             ToggleRow(Base.UAlbionString.Minimap3D, V.Game.Graphics.Minimap),
             ToggleRow(Base.UAlbionString.ContextMenuReachLimit, V.Game.Ui.ContextMenuReachLimit),
             ToggleRow(Base.UAlbionString.ClassicMainMenu, V.Game.Ui.ClassicMainMenu),
-            ToggleRow(Base.UAlbionString.OriginalFaults, V.User.Gameplay.OriginalFaults),
             new Spacing(0, 3),
 
             new UiTextBuilder(Base.UAlbionString.Gamma).Center(),

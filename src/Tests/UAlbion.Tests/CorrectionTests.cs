@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Settings;
 using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
@@ -29,6 +30,7 @@ public sealed class CorrectionTests : IDisposable
     public void Dispose()
     {
         HeadlessGame.Mods = ["Albion"];
+        HeadlessGame.Settings = null;
         foreach (var mod in new[] { TestMod, TranslationMod })
             if (GameDataFactAttribute.BasePath != null && Directory.Exists(Folder(mod)))
                 Directory.Delete(Folder(mod), true);
@@ -163,6 +165,37 @@ public sealed class CorrectionTests : IDisposable
             Assert.Equal(name, assets.LoadCharacterName(assets.LoadSheet(new SheetId(AssetType.NpcSheet, 17))));
             Assert.Single(_log, x => x.Contains("[Language]", StringComparison.Ordinal) && x.Contains("SystemStrings", StringComparison.Ordinal)); // What the translation hasn't got, once
         }
+    }
+
+    /// <summary>
+    /// There was a choice to play with the known faults of the original. Whoever had it on gets the repaired game as well. For comparisons with
+    /// the original there is a variable that lasts as long as the program runs.
+    /// </summary>
+    [GameDataFact]
+    public void OriginalFaultsAreNoSettingTest()
+    {
+        const string former = "User.Gameplay.OriginalFaults", variable = "User.Debug.OriginalFaults";
+        var settings = HeadlessGame.Settings = new TestSettings { Text = $"{{ \"ConfigVersion\": 1, \"{former}\": true, \"{variable}\": true, \"User.Audio.MusicVolume\": 33 }}" };
+        var exchange = Load();
+        bool HasFaults() => V.User.Debug.OriginalFaults.Read(exchange.Resolve<ISettings>());
+        Assert.False(HasFaults());
+        Assert.Equal(33, V.User.Audio.MusicVolume.Read(exchange.Resolve<ISettings>()));
+        Assert.DoesNotContain(_log, x => x.Contains("OriginalFaults", StringComparison.Ordinal));
+        Assert.Contains("\"User.Audio.MusicVolume\"", settings.Text, StringComparison.Ordinal);
+
+        exchange.Raise(new SetVarEvent(variable, "true"), null);
+        Assert.True(HasFaults());
+        exchange.Raise(new SetMusicVolumeEvent(77), null);
+        exchange.Raise(new SaveSettingsEvent(), null);
+        Assert.Contains("77", settings.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("OriginalFaults", settings.Text, StringComparison.Ordinal);
+        ((Game.Settings.SettingsManager)exchange.Resolve<ISettings>()).Reload(); // As after a change of the configuration
+        Assert.True(HasFaults());
+
+        exchange.Raise(new ResetVarEvent(variable), null);
+        Assert.False(HasFaults());
+        exchange = Load();
+        Assert.False(HasFaults());
     }
 
     /// <summary>The German and the French edition have names and words of their own</summary>

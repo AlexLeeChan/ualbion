@@ -166,7 +166,7 @@ public class InventoryScreenManager : Component
 
     // Fault of the original: the chests that never were locked have their text in the wrong place, so nobody ever saw it
     byte GetTextOfOpenOne(ILockedInventoryEvent e) =>
-        e is ChestEvent { PickDifficulty: 0, UnlockedText: 255, OpenedText: not 255 } && !ReadVar(V.User.Gameplay.OriginalFaults)
+        e is ChestEvent { PickDifficulty: 0, UnlockedText: 255, OpenedText: not 255 } && !ReadVar(V.User.Debug.OriginalFaults)
         && _context?.EventSet is { } set && Resolve<IAssetManager>().IsStringDefined(new UAlbion.Formats.Assets.StringId(set.StringSetId, e.OpenedText), null)
             ? e.OpenedText
             : e.UnlockedText;

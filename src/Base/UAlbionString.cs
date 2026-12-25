@@ -18,8 +18,7 @@ public enum UAlbionString
     Minimap3D = 13,
     ContextMenuReachLimit = 14,
     ClassicMainMenu = 15,
-    OriginalFaults = 16,
-    Gamma = 17,
+    Gamma = 17, // 16 was a choice that is gone
     On = 18,
     Off = 19,
     Audio = 20,

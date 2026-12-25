@@ -268,5 +268,5 @@ sealed class TestFight
 
     public CombatResult? Result => Shown.OfType<EndCombatEvent>().LastOrDefault()?.Result;
     public IEnumerable<int> Damages => Shown.OfType<CombatHitEvent>().Select(x => x.Amount);
-    public void UseOriginalFaults() => V.User.Gameplay.OriginalFaults.Write(Game.Exchange.Resolve<ISettings>(), true);
+    public void UseOriginalFaults() => V.User.Debug.OriginalFaults.Write(Game.Exchange.Resolve<ISettings>(), true);
 }

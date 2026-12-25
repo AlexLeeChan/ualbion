@@ -447,7 +447,7 @@ public class Npc2D : GameComponent
             if (TakeStep(wish))
             {
                 // The original forgets the way around as soon as somebody has moved at all, so he goes to and fro in a corner
-                if (ReadVar(V.User.Gameplay.OriginalFaults))
+                if (ReadVar(V.User.Debug.OriginalFaults))
                     state = ChaseState.Hunting;
                 else if (isDetour)
                     _state.StrollLength--;
@@ -459,7 +459,7 @@ public class Npc2D : GameComponent
                     ChaseState.Hunting => (ChaseState.AroundRight, (ushort)DetourLength),
                     ChaseState.AroundRight => (ChaseState.AroundLeft, (ushort)DetourLength),
                     ChaseState.AroundLeft => (ChaseState.Backwards, (ushort)RetreatLength),
-                    _ when ReadVar(V.User.Gameplay.OriginalFaults) => (state, _state.StrollLength),
+                    _ when ReadVar(V.User.Debug.OriginalFaults) => (state, _state.StrollLength),
                     _ => (ChaseState.Hunting, (ushort)0)
                 };
             }

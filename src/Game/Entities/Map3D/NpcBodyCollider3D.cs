@@ -42,7 +42,7 @@ public class NpcBodyCollider3D(
     }
 
     public bool Hits(ObjectGroup group, Vector2 position, Vector2 from, Vector2 goal, int collisionClass) =>
-        group != null && Hits(group, _labyrinth, position, from, goal, collisionClass, ReadVar(V.User.Gameplay.OriginalFaults));
+        group != null && Hits(group, _labyrinth, position, from, goal, collisionClass, ReadVar(V.User.Debug.OriginalFaults));
 
     public bool IsOccupied(int fromX, int fromY, int toX, int toY) => false;
     public bool IsTileBlocked(int tileX, int tileY, int collisionClass) => false;
@@ -50,7 +50,7 @@ public class NpcBodyCollider3D(
     public bool HitsObjectAt(float posX, float posZ, int collisionClass) => IsInTheWay(float.NaN, float.NaN, posX, posZ, collisionClass);
     public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass)
     {
-        bool original = ReadVar(V.User.Gameplay.OriginalFaults);
+        bool original = ReadVar(V.User.Debug.OriginalFaults);
         foreach (var npc in _npcs.Values)
             if (npc != Mover && npc.IsPresent && npc.Group is { } group && Hits(group, _labyrinth, npc.Position, new Vector2(fromX, fromZ), new Vector2(toX, toZ), collisionClass, original))
                 return true;

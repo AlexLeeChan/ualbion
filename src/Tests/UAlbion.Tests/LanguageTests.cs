@@ -546,11 +546,10 @@ public sealed class LanguageTests : IDisposable
         string Fat() => string.Concat(game.Exchange.Resolve<ITextFormatter>().Format(threat).GetBlocks().Where(x => x.Style == TextStyle.Fat).Select(x => x.Text));
         Assert.Equal("killed", Fat()); // Neither a name nor the rest of the text
 
-        game.Do("set User.Gameplay.OriginalFaults true");
-        Assert.Equal("{CNTR}{INK 066}", Codes(sign));
-        Assert.Equal("{FAT }{NAME}{INK 001}", Codes(threat));
-        Assert.NotEqual("killed", Fat());
-        game.Do("set User.Gameplay.OriginalFaults false");
+        game.Do("set User.Debug.OriginalFaults true"); // That is for the rules only
+        Assert.Equal("{CNTR}{INK 006}", Codes(sign));
+        Assert.Equal("killed", Fat());
+        game.Do("set User.Debug.OriginalFaults false");
     }
 
     /// <summary>The window of a thing and the character screen call a class by the same text. In English two of them are the same word, in other languages they aren't</summary>

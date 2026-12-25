@@ -122,7 +122,7 @@ public class PartyRulesTests
         foreach (bool original in new[] { false, true })
         {
             var game = NewGame();
-            game.Do($"set User.Gameplay.OriginalFaults {original}");
+            game.Do($"set User.Debug.OriginalFaults {original}");
             game.Do("change_status PartyMember.Tom Exhausted SetToMaximum"); // 35 -> 17
             game.Do("change_skill PartyMember.Tom Melee AddAmount 5");
             Assert.Equal(22, Sheet(game, "Tom").Skills.CloseCombat.Current);

@@ -20,6 +20,12 @@ public class UserVars
         // Playthrough Test Cockpit combat toggles (in-memory only — not persisted to disk).
         public BoolVar GodMode { get; } = new(Library, "User.Debug.GodMode", false);
         public BoolVar OneShotKill { get; } = new(Library, "User.Debug.OneShotKill", false);
+
+        /// <summary>
+        /// Known faults of the original are repaired. This brings them back to compare the rules with the original program. It is in no menu, and
+        /// never in the file with the settings (see <see cref="SettingsManager"/>). It goes away with its branches after the last comparison.
+        /// </summary>
+        public BoolVar OriginalFaults { get; } = new(Library, "User.Debug.OriginalFaults", false);
     }
 
     public AudioVars Audio { get; } = new();
@@ -41,10 +47,6 @@ public class UserVars
         /// </summary>
         public IntVar CombatDetail { get; } = new(Library, "User.Gameplay.Combat.Detail", 3);
 
-        /// <summary>
-        /// Known faults of the original are repaired. This brings them back, for those who want to play it exactly as it was.
-        /// </summary>
-        public BoolVar OriginalFaults { get; } = new(Library, "User.Gameplay.OriginalFaults", false);
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);
 
         public CustomVar<List<string>, string> ActiveMods { get; } = new(

@@ -100,7 +100,7 @@ public class AssetManager : Component, IAssetManager
             _ => null
         };
 
-        return ReadVar(V.User.Gameplay.OriginalFaults) ? text : OriginalTextFaults.Correct(id, text);
+        return OriginalTextFaults.Correct(id, text);
     }
     public bool IsStringDefined(TextId id, string language) => LoadStringCore(new StringId(id), language, false) != null;
     public bool IsStringDefined(StringId id, string language) => LoadStringCore(id, language, false) != null;

@@ -20,7 +20,6 @@ public class ModernOptionsMenu : NativeMenuDialog
         AddHeader(Heading(Base.UAlbionString.Gameplay));
         AddSlider(Text(Base.SystemText.Options_CombatTextDelay), () => ReadVar(V.User.Gameplay.CombatDelay), x => Raise(new SetCombatDelayEvent(x)), 1, 50);
         AddSlider(Text(Base.SystemText.Options_CombatDetailLevel), () => ReadVar(V.User.Gameplay.CombatDetail), x => V.User.Gameplay.CombatDetail.Write(Resolve<ISettings>(), x), 1, 5);
-        AddToggle(Text(Base.UAlbionString.OriginalFaults), () => ReadVar(V.User.Gameplay.OriginalFaults), x => V.User.Gameplay.OriginalFaults.Write(Resolve<ISettings>(), x));
 
         // Only those whose texts are there. With one of them there is nothing to choose
         var languages = Resolve<IModApplier>().AvailableLanguages.ToList();

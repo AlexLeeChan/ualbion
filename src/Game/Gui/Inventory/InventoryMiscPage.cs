@@ -81,7 +81,7 @@ public class InventoryMiscPage : UiElement
         if (state == null)
             yield break;
 
-        bool isFaulty = ReadVar(V.User.Gameplay.OriginalFaults);
+        bool isFaulty = ReadVar(V.User.Debug.OriginalFaults);
         for (int type = 0; type < 3; type++)
         {
             int percent = state.GetActiveSpellPct(_activeCharacter, type);

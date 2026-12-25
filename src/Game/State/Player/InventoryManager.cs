@@ -383,7 +383,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     public TextId WhyNotBuy(InventorySlotId id)
     {
         var item = _getItem(GetSlot(id).Item);
-        bool isFull = ReadVar(V.User.Gameplay.OriginalFaults)
+        bool isFull = ReadVar(V.User.Debug.OriginalFaults)
             ? _getInventory(Buyer).BackpackSlots.All(x => !x.Item.IsNone) // Doesn't look at what fits onto a heap
             : GetRoomInBackpack(Buyer, item) == 0;
 
@@ -1240,7 +1240,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         Raise(new LearnSpellEvent(target.Id.ToSheet(), item.Spell));
 
         // The original forgets to take the scroll away, so it could be sold again
-        if (!ReadVar(V.User.Gameplay.OriginalFaults))
+        if (!ReadVar(V.User.Debug.OriginalFaults))
         {
             Remove(slot, 1);
             Update(e.SlotId.Id);

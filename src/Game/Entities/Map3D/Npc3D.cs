@@ -248,7 +248,7 @@ public class Npc3D : GameComponent
             // The original starts all over as soon as somebody has moved at all, so it hardly gets anywhere
             if (Walk(way, seconds))
             {
-                if (ReadVar(V.User.Gameplay.OriginalFaults))
+                if (ReadVar(V.User.Debug.OriginalFaults))
                     state = ChaseState.Hunting;
             }
             else if (state != ChaseState.Backwards)

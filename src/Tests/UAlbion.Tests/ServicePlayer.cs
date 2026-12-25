@@ -73,7 +73,7 @@ class ServicePlayer : Component
     public int Life(string name) => this[name].Combat.LifePoints.Current;
     public void SetLife(string name, int amount) => Game.Do($"change PartyMember.{name} Health SetAmount {amount}");
     public void Afflict(string name, PlayerCondition condition) => Game.Do($"change_status PartyMember.{name} {condition} SetToMaximum");
-    public void UseOriginalFaults() => Game.Do("set User.Gameplay.OriginalFaults true");
+    public void UseOriginalFaults() => Game.Do("set User.Debug.OriginalFaults true");
 
     public void Clear()
     {

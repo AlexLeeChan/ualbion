@@ -211,7 +211,7 @@ public class LockTests
         foreach (bool isOriginal in new[] { false, true })
         {
             GoTo(Base.Map.HunterClan, 24, 64);
-            _game.Do($"set User.Gameplay.OriginalFaults {isOriginal}");
+            _game.Do($"set User.Debug.OriginalFaults {isOriginal}");
             Visit(x => x is ChestEvent { PickDifficulty: 0, OpenedText: 210 });
             Assert.Equal(isOriginal ? 0 : 1, _game.Observer.Texts.Count(x => x.StartsWith("text 210", StringComparison.Ordinal)));
             Assert.True(Has<InventoryChestPane>());
@@ -220,7 +220,7 @@ public class LockTests
             _game.Run(1);
         }
 
-        _game.Do("set User.Gameplay.OriginalFaults false");
+        _game.Do("set User.Debug.OriginalFaults false");
     }
 
     [GameDataFact]

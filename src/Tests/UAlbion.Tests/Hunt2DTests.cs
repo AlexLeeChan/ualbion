@@ -275,7 +275,7 @@ public class Hunt2DTests(ITestOutputHelper output)
     {
         // Monsters with something between them and the party
         var game = Play("Map.Nakiridaani 20 20");
-        game.Do($"set User.Gameplay.OriginalFaults {originalFaults}");
+        game.Do($"set User.Debug.OriginalFaults {originalFaults}");
         var data = Data(game);
         var ground = game.Exchange.Resolve<IGround2D>();
         bool isSolid(int x, int y) => (ground.GetFlags(x, y) & TileFlags.Solid) != 0;

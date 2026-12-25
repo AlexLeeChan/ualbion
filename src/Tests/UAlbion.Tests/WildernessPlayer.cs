@@ -96,5 +96,5 @@ sealed class WildernessPlayer
     void Finish() { for (int i = 0; i < 5; i++) Game.Do(new DismissMessageEvent()); }
     public List<string> Messages => Game.Observer.Seen.OfType<ShowMessageEvent>().Select(x => x.Text?.ToString() ?? x.TextId.ToString()).ToList();
     public int CountMessages(Base.SystemText text) => Game.Observer.Seen.OfType<ShowMessageEvent>().Count(x => x.TextId == (TextId)text);
-    public void UseOriginalFaults() => V.User.Gameplay.OriginalFaults.Write(Game.Exchange.Resolve<ISettings>(), true);
+    public void UseOriginalFaults() => V.User.Debug.OriginalFaults.Write(Game.Exchange.Resolve<ISettings>(), true);
 }

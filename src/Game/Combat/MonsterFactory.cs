@@ -15,7 +15,7 @@ public class MonsterFactory : ServiceComponent<IMonsterFactory>, IMonsterFactory
 
         // No two monsters are quite the same. In the original only the life points really vary: the attributes and
         // skills should as well, but a mistake in keeping them within their limits puts them back to the maximum.
-        bool onlyLifePoints = ReadVar(V.User.Gameplay.OriginalFaults);
+        bool onlyLifePoints = ReadVar(V.User.Debug.OriginalFaults);
         foreach (var attribute in sheet.Attributes.Enumerate())
             Vary(attribute, onlyLifePoints, true);
 

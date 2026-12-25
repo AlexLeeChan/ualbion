@@ -81,7 +81,7 @@ public partial class Battle : GameComponent, IReadOnlyBattle
     IRandom Random => Resolve<IRandom>();
 
     /// <summary>The faults of the original are repaired, unless the player wants them back.</summary>
-    bool OriginalFaults => ReadVar(V.User.Gameplay.OriginalFaults);
+    bool OriginalFaults => ReadVar(V.User.Debug.OriginalFaults);
 
     IEnumerable<Combatant> Present => _combatants.Where(x => !x.IsGone);
     IEnumerable<Combatant> Monsters => Present.Where(x => !x.IsParty);

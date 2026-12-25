@@ -109,7 +109,7 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
     bool IsInside(int x, int y) => x >= 1 && y >= 1 && x < _map.Width && y < _map.Height;
 
     // The original never notes the last column and the last row of a map
-    bool CanBeKnown(int x, int y) => IsInside(x, y) && (x < _map.Width - 1 && y < _map.Height - 1 || !ReadVar(V.User.Gameplay.OriginalFaults));
+    bool CanBeKnown(int x, int y) => IsInside(x, y) && (x < _map.Width - 1 && y < _map.Height - 1 || !ReadVar(V.User.Debug.OriginalFaults));
     bool IsKnown(int x, int y) => CanBeKnown(x, y) && _known[x, y];
 
     /// <summary>Is there a wall that one can't look through (Vision_blocked)?</summary>
@@ -188,7 +188,7 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
         var symbol = (AutomapSymbol)_mapData.AutomapGraphics[chain];
 
         // Only magic finds traps. The original means to do the same, but shows all of them
-        return symbol != AutomapSymbol.Trap || _isMagic || ReadVar(V.User.Gameplay.OriginalFaults) ? symbol : AutomapSymbol.None;
+        return symbol != AutomapSymbol.Trap || _isMagic || ReadVar(V.User.Debug.OriginalFaults) ? symbol : AutomapSymbol.None;
     }
 
     void AddPeople(AutomapPicture picture)

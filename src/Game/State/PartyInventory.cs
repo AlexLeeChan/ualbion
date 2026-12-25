@@ -97,7 +97,7 @@ public class PartyInventory : Component
         var result = ServiceRules.Share(
             slots.Select(x => (int)x.Amount).ToArray(),
             amount,
-            ReadVar(V.User.Gameplay.OriginalFaults),
+            ReadVar(V.User.Debug.OriginalFaults),
             isFood ? members.Length + conscious : 0);
 
         for (int i = 0; i < slots.Length; i++)
