@@ -128,6 +128,22 @@ public sealed class CorrectionTests : IDisposable
         Assert.Equal([[600], [718]], Meanings(words, 600));
     }
 
+    /// <summary>A translation that says nothing about names falls back to English, so it gets the corrected ones</summary>
+    [GameDataFact]
+    public void NamesOfATranslationWithoutAnyTest()
+    {
+        BuildMods();
+        Copy("Czech", TranslationMod, x => x
+            .Replace("\"Texts/names.json\": { \"Language\": \"CZECH\" }", "\"Texts/names.json\": { \"Language\": \"NOBODY\" }", StringComparison.Ordinal)
+            .Replace("CZECH", "LATIN", StringComparison.Ordinal));
+        Write("system.json", new Dictionary<int, string> { [702] = "aa" }, TranslationMod);
+        Write("names.json", new Dictionary<string, string> { ["NpcSheet.17"] = "ee" });
+        HeadlessGame.Mods = ["Albion", TestMod, TranslationMod];
+        var assets = Load("LATIN").Resolve<IAssetManager>();
+        Assert.Equal("aa", assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame));
+        Assert.Equal("ee", assets.LoadCharacterName(assets.LoadSheet(new SheetId(AssetType.NpcSheet, 17))));
+    }
+
     /// <summary>What the player finds in the list of words</summary>
     [GameDataFact]
     public void CorrectedWordIsInTheListTest()
