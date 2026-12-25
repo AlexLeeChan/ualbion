@@ -9,6 +9,8 @@ using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
@@ -244,6 +246,74 @@ public class QuestionKeyTests
         Assert.Equal([(PartyMemberId)Base.PartyMember.Tom], _answers);
     }
 
+    /// <summary>
+    /// The loot of a fight is still there after a look at the things of the party, which is the usual way to make room. The screen that came back took
+    /// the keys away from it, and Escape opened the main menu above it
+    /// </summary>
+    [GameDataFact]
+    public void TheLootKeepsItsKeysAfterTheCharacterScreen()
+    {
+        Begin();
+        Raise(new PushSceneEvent(SceneId.Combat));
+        var done = _game.Exchange.RaiseA(new ShowBattleLootEvent([new ItemSlot(default).Set(Base.Item.Knife, 1)], 0, 0), null);
+        for (int i = 0; i < 2; i++)
+        {
+            Raise(new InventoryOpenEvent(Base.PartyMember.Tom)); // The button "character screen"
+            Assert.Equal((SceneId.Inventory, InputMode.Inventory), (_game.Scene, _input.InputMode));
+            Press(Key.Escape);
+            Assert.Equal((SceneId.Combat, InputMode.Question), (_game.Scene, _input.InputMode));
+        }
+
+        Press(Key.Escape);
+        Assert.Equal((0, SceneId.Combat), (_menus, _game.Scene));
+        Assert.IsType<YesNoMessageBox>(Questions.MaxBy(x => x.Depth));
+        Press(Digit(1));
+        Assert.True(done.IsCompleted);
+        Assert.Equal(InputMode.Combat, _input.InputMode);
+        Raise(new PopSceneEvent());
+        Assert.Equal(InputMode.World2D, _input.InputMode);
+    }
+
+    /// <summary>Every window with keys of its own, in every screen that can come back after another one</summary>
+    [GameDataTheory]
+    [InlineData(SceneId.World2D)]
+    [InlineData(SceneId.World3D)]
+    [InlineData(SceneId.Combat)]
+    [InlineData(SceneId.Inventory)]
+    [InlineData(SceneId.Automap)]
+    public void WindowsKeepTheirKeysAfterAnotherScreen(SceneId screen)
+    {
+        Begin(InputMode.World2D);
+        if (screen != SceneId.World2D)
+            Raise(new PushSceneEvent(screen));
+        var mode = _input.InputMode;
+        var other = screen == SceneId.Inventory ? SceneId.Combat : SceneId.Inventory;
+        foreach (var kind in new[] { "yes or no", "how many things", "number", "person", "list", "thing", "spell", "map", "text", "loot" })
+        {
+            _answers.Clear();
+            switch (kind)
+            {
+                case "map": Raise(new LoadMapPromptEvent()); break;
+                case "text": Ask(new TextPromptEvent()); break;
+                case "loot": _ = _game.Exchange.RaiseA(new ShowBattleLootEvent([], 0, 0), null); break;
+                default: Ask(kind); break;
+            }
+
+            var own = kind == "text" ? InputMode.TextEntry : InputMode.Question;
+            Assert.Equal(own, _input.InputMode);
+            Raise(new PushSceneEvent(other));
+            Assert.NotEqual(own, _input.InputMode);
+            Raise(new PopSceneEvent());
+            Assert.True(own == _input.InputMode, $"{kind} on {screen}: {_input.InputMode}");
+            if (kind == "text")
+                Raise(new TextEntryAbortEvent()); // It reads the keyboard itself
+            else
+                Press(Key.Escape);
+            Assert.False(_game.Windows.OfType<ModalDialog>().Any(), $"{kind} on {screen}");
+            Assert.Equal((mode, screen, 0), (_input.InputMode, _game.Scene, _menus));
+        }
+    }
+
     /// <summary>"Really rest?" and "wait how many hours?" from the menu of the map</summary>
     [GameDataTheory]
     [InlineData("camp")]
@@ -255,7 +325,7 @@ public class QuestionKeyTests
         _game.Run(0.2f);
         Raise(new DismissMessageEvent());
         for (byte i = 0; i < 96; i++)
-            Raise(new Formats.ScriptEvents.NpcOffEvent(i));
+            Raise(new NpcOffEvent(i));
         for (int i = 0; i < 4; i++)
             Raise(new HourElapsedEvent());
         Raise(new DismissMessageEvent());

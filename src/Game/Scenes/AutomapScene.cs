@@ -18,6 +18,13 @@ public class AutomapScene : Container, IAutoMapScene
         Camera = AttachChild(new OrthographicCamera());
     }
 
+    // Before the children: a window that comes back with this screen has its keys on top, see FlatScene
+    protected override void Subscribing()
+    {
+        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
+        Raise(new PushInputModeEvent(InputMode.Automap));
+    }
+
     protected override void Subscribed()
     {
         // Time stands still while the party looks at the map
@@ -26,8 +33,6 @@ public class AutomapScene : Container, IAutoMapScene
             Raise(new StopClockEvent());
 
         Raise(new SetClearColourEvent(0, 0, 0, 1)); // Beside the parchment. The map in 3D brings its own again
-        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
-        Raise(new PushInputModeEvent(InputMode.Automap));
     }
 
     protected override void Unsubscribed()

@@ -41,14 +41,18 @@ public class MenuScene : Container, IScene
         });
     }
 
+    // Before the children: a window that comes back with this screen has its keys on top, see FlatScene
+    protected override void Subscribing()
+    {
+        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
+        Raise(new PushInputModeEvent(InputMode.MainMenu));
+    }
+
     protected override void Subscribed()
     {
         _clockWasRunning = Resolve<IClock>().IsRunning;
         if (_clockWasRunning)
             Raise(new StopClockEvent());
-
-        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
-        Raise(new PushInputModeEvent(InputMode.MainMenu));
 
         Raise(new Audio.PauseSoundEvent(true)); // Nothing is heard while the menu is open (Main_menu_ModInit)
 

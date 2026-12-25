@@ -18,6 +18,13 @@ public class CombatScene : Container, IScene
         Camera = AttachChild(new PerspectiveCamera());
     }
 
+    // Before the children: a window that comes back with this screen has its keys on top, see FlatScene
+    protected override void Subscribing()
+    {
+        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
+        Raise(new PushInputModeEvent(InputMode.Combat));
+    }
+
     protected override void Subscribed()
     {
         _clockWasRunning = Resolve<IClock>().IsRunning;
@@ -27,8 +34,6 @@ public class CombatScene : Container, IScene
         // Note: the world keeps rendering during combat; the painted backdrop covers it
         // (a NoDepthTest sprite in Battle, like the combat UI). ShowMapEvent(false/true)
         // hides the map but does NOT restore it cleanly on re-show, so it stays unused.
-        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
-        Raise(new PushInputModeEvent(InputMode.Combat));
     }
 
     protected override void Unsubscribed()
