@@ -469,6 +469,20 @@ public sealed class EditionTests : IDisposable
         Assert.NotEqual(Ask(language, first), Ask(language, second));
     }
 
+    /// <summary>A game saved in one language goes on in another: the same numbers stand for the words that have been talked about</summary>
+    [EditionTheory]
+    [InlineData("GERMAN")]
+    [InlineData("FRENCH")]
+    public void SavedGamesFitAllLanguagesTest(string language)
+    {
+        var exchange = Load("ENGLISH");
+        var words = exchange.Resolve<IWordLookup>();
+        var numbers = AllWords(exchange.Resolve<IAssetManager>()).Select(x => (x, words.GetMergedIndex(Word(x)))).ToList();
+        Assert.True(numbers.Count > 500);
+        exchange.Raise(new SetLanguageEvent(language), null);
+        Assert.Equal(numbers, numbers.Select(x => (x.x, words.GetMergedIndex(Word(x.x)))));
+    }
+
     /// <summary>Whatever anybody has an answer to can be typed in the language</summary>
     [EditionTheory]
     [InlineData("GERMAN")]
