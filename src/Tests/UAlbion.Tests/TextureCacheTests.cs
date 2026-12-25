@@ -5,7 +5,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
+using UAlbion.Core.Veldrid;
 using UAlbion.Core.Veldrid.Events;
+using UAlbion.Core.Veldrid.Skybox;
 using UAlbion.Core.Veldrid.Textures;
 using Veldrid;
 using Xunit;
@@ -111,6 +113,49 @@ public class TextureCacheTests(ITestOutputHelper output)
         Assert.False(holder.DeviceTexture.IsDisposed);
         Assert.False(otherHolder.DeviceTexture.IsDisposed);
         GC.KeepAlive(newHolder);
+    }
+
+    /// <summary>
+    /// The parchment of the map was missing after the second change of the graphics device: it was sent, but whoever shows it still had the first one,
+    /// which had been given back long ago
+    /// </summary>
+    [CardFact]
+    public void WhoeverShowsAPictureHearsOfItAfterEveryChangeOfTheDevice()
+    {
+        var cache = new TextureCache<Texture2DHolder>(x => new Texture2DHolder(x.Name),
+            static (device, x) => VeldridTexture.Create(device, TextureUsage.Sampled, (IReadOnlyTexture<byte>)x), Picture("default"));
+        var shown = Picture("shown");
+        var uniform = new SingleBuffer<SkyboxUniformInfo>(new SkyboxUniformInfo(), BufferUsage.UniformBuffer);
+        var sampler = new SamplerHolder();
+        _exchange.Attach(new ResourceLayoutSource()).Attach(cache).Attach(uniform).Attach(sampler);
+        var set = new SkyboxResourceSet { Name = "set", Texture = cache.GetTextureHolder(shown), Sampler = sampler, Uniform = uniform };
+        _exchange.Attach(set);
+
+        for (int i = 0; i < 4; i++)
+        {
+            using var card = Card();
+            using var commands = card.ResourceFactory.CreateCommandList();
+            void frame()
+            {
+                commands.Begin();
+                _exchange.Raise(new PrepareFrameResourcesEvent { Device = card, CommandList = commands }, null);
+                _exchange.Raise(new PrepareFrameResourceSetsEvent { Device = card, CommandList = commands }, null);
+                commands.End();
+            }
+
+            _exchange.Raise(new DeviceCreatedEvent(card), null);
+            frame();
+            var before = set.ResourceSet;
+            Assert.NotNull(before);
+            frame();
+            Assert.Same(before, set.ResourceSet);
+
+            shown.MutablePixelData[0]++;
+            frame();
+            Assert.True(before.IsDisposed, $"after {i} changes of the device");
+            Assert.False(set.ResourceSet.IsDisposed);
+            _exchange.Raise(new DestroyDeviceObjectsEvent(), null);
+        }
     }
 
     /// <summary>It has changed, and before the next frame nobody shows it any more and its place is cleaned up. Then there is nothing to send</summary>

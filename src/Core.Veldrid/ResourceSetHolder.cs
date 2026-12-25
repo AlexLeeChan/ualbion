@@ -16,7 +16,11 @@ public abstract class ResourceSetHolder : Component, IResourceSetHolder
     protected ResourceSetHolder()
     {
         On<DeviceCreatedEvent>(_ => Dirty());
-        On<DestroyDeviceObjectsEvent>(_ => Dispose());
+        On<DestroyDeviceObjectsEvent>(_ =>
+        {
+            Dispose(); // Also stops listening to the pictures
+            Resubscribe();
+        });
     }
 
     public ResourceSet ResourceSet => _resourceSet;
