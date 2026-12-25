@@ -67,7 +67,8 @@ public class VisualCombatTile : UiElement
 
         var layers = new LayerStacker(stack, _order, _hpText, _frame, _damage);
 
-        _button = new Button(layers) { Margin = 0 }
+        // No room between the border and what is inside: figure, frame and signs begin in the corner of the square
+        _button = new Button(layers) { Margin = 0, Padding = -1 }
             .OnHover(() => Hover?.Invoke())
             .OnBlur(() => Blur?.Invoke())
             .OnClick(() => Click?.Invoke())
