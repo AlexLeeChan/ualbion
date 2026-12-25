@@ -13,7 +13,11 @@ public class ModernOptionsMenu : NativeMenuDialog
 {
     protected override string Title => Text(Base.SystemText.MainMenu_Options);
 
-    public ModernOptionsMenu() => On<FullscreenChangedEvent>(_ => Rebuild()); // Also by the keys
+    public ModernOptionsMenu()
+    {
+        DisappearWithScreen(Close);
+        On<FullscreenChangedEvent>(_ => Rebuild()); // Also by the keys
+    }
 
     protected override void BuildWidgets()
     {

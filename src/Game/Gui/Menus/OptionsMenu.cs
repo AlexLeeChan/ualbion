@@ -23,6 +23,7 @@ public class OptionsMenu : ModalDialog
 
     public OptionsMenu() : base(DialogPositioning.Center)
     {
+        DisappearWithScreen(Close);
         On<LanguageChangedEvent>(_ => Build());
         On<FullscreenChangedEvent>(_ => Build()); // Also by the keys
     }
@@ -94,7 +95,11 @@ public class OptionsMenu : ModalDialog
         V.User.Gameplay.MapSize.Write(settings, (int)_mapSize);
         V.User.Gameplay.PeopleSize.Write(settings, (int)_peopleSize);
         settings.Save();
+        Close();
+    }
 
+    void Close()
+    {
         Closed?.Invoke(this, EventArgs.Empty);
         Remove();
     }

@@ -60,6 +60,7 @@ public class ModernSaveMenu : Dialog
     public ModernSaveMenu(bool saveMode) : base(DialogPositioning.Center)
     {
         _saveMode = saveMode;
+        DisappearWithScreen(() => Close(null));
         On<BackendChangedEvent>(_ => _dirty = true);
         On<GameWindowResizedEvent>(_ => _dirty = true);
         On<UiLeftClickEvent>(OnPress);

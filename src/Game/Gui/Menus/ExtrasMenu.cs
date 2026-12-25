@@ -35,6 +35,7 @@ public class ExtrasMenu : ModalDialog
 
     public ExtrasMenu() : base(DialogPositioning.Center)
     {
+        DisappearWithScreen(Cancel);
         On<UiRightClickEvent>(e => { Cancel(); e.Propagating = false; });
         On<CloseWindowEvent>(e => { Cancel(); e.Propagating = false; });
     }

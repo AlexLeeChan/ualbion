@@ -7,6 +7,7 @@ namespace UAlbion.Game.Gui.Menus;
 /// applied live and persisted on OK. Mirrors ExtrasMenu but in the high-res UI.</summary>
 public class ModernExtrasMenu : NativeMenuDialog
 {
+    public ModernExtrasMenu() => DisappearWithScreen(Close);
     protected override string Title => Text(Base.UAlbionString.Extras);
 
     bool Get(BoolVar v) => ReadVar(v);

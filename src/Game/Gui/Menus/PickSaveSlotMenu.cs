@@ -27,16 +27,15 @@ public class PickSaveSlotMenu : ModalDialog
     public PickSaveSlotMenu(bool showEmptySlots, TextId textId, int depth) : this(showEmptySlots, new StringId(textId), depth) { }
     public PickSaveSlotMenu(bool showEmptySlots, StringId stringId, int depth) : base(DialogPositioning.Center, depth)
     {
+        DisappearWithScreen(Cancel);
         On<UiRightClickEvent>(e =>
         {
-            Remove();
-            Closed?.Invoke(this, null);
+            Cancel();
             e.Propagating = false;
         });
         On<CloseWindowEvent>(e =>
         {
-            Remove();
-            Closed?.Invoke(this, null);
+            Cancel();
             e.Propagating = false;
         });
 
@@ -45,6 +44,12 @@ public class PickSaveSlotMenu : ModalDialog
     }
 
     public event EventHandler<ushort?> Closed;
+
+    void Cancel()
+    {
+        Remove();
+        Closed?.Invoke(this, null);
+    }
 
     void PickSlot(ushort slotNumber)
     {
