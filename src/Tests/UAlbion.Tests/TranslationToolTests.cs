@@ -227,6 +227,7 @@ public class TranslationToolTests
         try
         {
             var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+            var original = LoadedTexts.Load(assets);
             var texts = new GameTexts(assets);
             Assert.Equal(texts.Texts.Count, texts.Texts.Select(x => x.Key).Distinct().Count());
             Assert.True(texts.Texts.Count(x => x.IsUsed) > 15000);
@@ -281,6 +282,13 @@ public class TranslationToolTests
                 if (text != expected)
                     wrong.Add($"{key}: {text}");
             }
+
+            // What a walk through all that is loaded finds in the language of the original
+            const string left = "map.110.41";
+            Assert.Empty(LoadedTexts.FindSame(original, LoadedTexts.Load(assets)).Except(["system.0"]));
+            ModWriter.Write(Path.Combine(folder, "Texts"), ModWriter.Build(blocks.Where(x => !x.Keys.Contains(left))));
+            exchange.Raise(new SetLanguageEvent("CZECH"), null);
+            Assert.Contains(left, LoadedTexts.FindSame(original, LoadedTexts.Load(assets)));
 
             Assert.True(wrong.Count == 0, $"{wrong.Count}: {string.Join(Environment.NewLine, wrong.Take(20))}");
         }

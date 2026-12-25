@@ -4,8 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using UAlbion.Api;
+using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Game.Events;
 using UAlbion.Game.Text;
 
 namespace UAlbion.Tools.Translation;
@@ -22,6 +24,7 @@ static class Program
         Translation plan FOLDER                 writes plan.tsv: people and maps in the order of the story, with sizes and the first keywords,
                                                 and people.tsv: who has which portrait and which texts
         Translation check FOLDER [REPORT]       looks for mistakes
+        Translation loaded REPORT MOD           from the root of a copy of the game: what is the same in the language of the mod, although it can be read
         Translation import FOLDER MODFOLDER     checks, then writes the folder Texts of the mod. Texts with errors are left out
         """;
 
@@ -43,6 +46,9 @@ static class Program
         }
 
         AssetSystem.LoadEvents();
+        if (args[0] == "loaded" && args.Length > 2)
+            return Loaded(folder, args[2]);
+
         var exchange = AssetSystem.SetupSimple(new FileSystem(Directory.GetCurrentDirectory()), AssetMapping.Global, "Albion");
         var assets = exchange.Resolve<IAssetManager>();
         var texts = new GameTexts(assets);
@@ -69,6 +75,31 @@ static class Program
             }
             default: Console.WriteLine(Usage); return 2;
         }
+    }
+
+    static int Loaded(string report, string mod)
+    {
+        var folder = Directory.GetCurrentDirectory(); // And not that of the program
+        EventExchange Setup(params string[] mods) =>
+            AssetSystem.Setup(folder, "Translation", AssetMapping.Global, new FileSystem(folder), new FormatJsonUtil(), mods);
+
+        var exchange = Setup("Albion");
+        exchange.Raise(new SetLanguageEvent(Base.Language.English), null);
+        var assets = exchange.Resolve<IAssetManager>();
+        var original = LoadedTexts.Load(assets);
+        var parts = new GameTexts(assets).Texts.ToDictionary(x => x.Key, x => x.Part);
+
+        exchange = Setup("Albion", mod);
+        var language = exchange.Resolve<IModApplier>().AvailableLanguages.First(x => x.Id is not (Base.Language.English or Base.Language.German or Base.Language.French)).Id;
+        exchange.Raise(new SetLanguageEvent(language), null);
+        var translation = LoadedTexts.Load(exchange.Resolve<IAssetManager>());
+
+        var same = LoadedTexts.FindSame(original, translation).ToList();
+        File.WriteAllLines(report, same.Select(x => $"{parts.GetValueOrDefault(x, "nowhere")}\t{x}\t{original[x]}"));
+        Console.WriteLine($"{original.Count} texts in {language}, the same as in English: {same.Count}");
+        foreach (var group in same.GroupBy(x => parts.GetValueOrDefault(x, "nowhere")).OrderBy(x => x.Key, StringComparer.Ordinal))
+            Console.WriteLine($"  {group.Key}: {group.Count()}");
+        return 0;
     }
 
     static bool IsInRepository(string folder)
