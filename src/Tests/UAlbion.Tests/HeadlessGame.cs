@@ -212,7 +212,7 @@ sealed class HeadlessGame
 /// <summary>Any events as one chain</summary>
 class TestEventSet(StringSetId texts, params EventNode[] nodes) : IEventSet
 {
-    public AssetId Id => new EventSetId(AssetType.EventSet, 999);
+    public AssetId Id { get; init; } = new EventSetId(AssetType.EventSet, 999);
     public StringSetId StringSetId => texts;
     public IList<EventNode> Events => nodes;
     public IList<ushort> Chains => [0];

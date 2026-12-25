@@ -346,6 +346,58 @@ public class RoundTripTests(ITestOutputHelper output)
         });
     }
 
+    /// <summary>
+    /// The original only cleans the plans of those who arrive. After loading a game a ball without an event at the end of its way flies on to 255, 255,
+    /// and a game saved there has it on its way. Here it begins again
+    /// </summary>
+    [GameDataFact]
+    public void ABallThatIsFlyingAwayBeginsAgain()
+    {
+        const int ball = 9;
+        var (game, _) = Play("Map.155 5 5");
+        game.Do($"npc_on {ball}");
+        var state = game.State.Npcs[ball];
+        (state.OldX, state.OldY, state.MoveToX, state.MoveToY, state.WaypointIndex) = (72, 11, 255, 255, 7);
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+            game.Exchange.FlushQueuedEvents();
+            game.Run(1 / 60.0f);
+            Assert.Equal((72, 28, 72, 28, 0), Way(game.State.Npcs[ball]));
+        });
+    }
+
+    /// <summary>Nobody goes on with his trip while the party sleeps</summary>
+    [GameDataTheory]
+    [InlineData(147, 4)]
+    [InlineData(219, 30)]
+    public void ANightIsOneStepAtMost(int map, int number)
+    {
+        var (game, _) = Play($"Map.{map} 5 5");
+        game.Do($"npc_on {number}");
+        Go(game, 0.2f);
+        int before = game.State.Npcs[number].WaypointIndex;
+        game.Do(new SetTimeEvent { Time = game.State.Time.AddHours(8).AddMinutes(1) });
+        Go(game, 0.04f);
+        Assert.InRange(game.State.Npcs[number].WaypointIndex - before, 0, 2);
+    }
+
+    /// <summary>In a conversation nobody has come to a square, not even person 0</summary>
+    [GameDataTheory]
+    [InlineData(true, 0, true)] // The party counts as person 0, the original only compares numbers
+    [InlineData(true, 4, false)]
+    [InlineData(false, 0, false)]
+    public void OnlyChainsOfTheMapKnowWhoHasSetThemOff(bool isOnMap, int number, bool isExpected)
+    {
+        var (game, _) = Play("Map.147 5 5");
+        var yes = new EventNode(1, new NpcOffEvent(5));
+        var question = new BranchNode(0, new QueryNpcActiveEvent((ushort)number, QueryOperation.NonZero, 0)) { Next = yes };
+        game.Do("npc_on 5");
+        var set = new TestEventSet(default, question, yes) { Id = isOnMap ? (AssetId)new MapId(147) : new EventSetId(AssetType.EventSet, 999) };
+        game.Do(new TriggerChainEvent(set, 0, new EventSource(new MapId(147), TriggerType.Normal, 5, 5)));
+        Assert.Equal(isExpected, game.State.IsNpcDisabled(MapId.None, 5));
+    }
+
     /// <summary>Everybody moves before anybody does something. In the shaft of map 147 two balls never burn in the same picture</summary>
     [GameDataFact]
     public void TheBallsOfTheShaftComeOneAfterTheOther()
