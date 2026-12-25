@@ -11,6 +11,7 @@ using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Text;
+using UAlbion.Tools.Translation;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -196,6 +197,52 @@ public sealed class CorrectionTests : IDisposable
         Assert.False(HasFaults());
         exchange = Load();
         Assert.False(HasFaults());
+    }
+
+    /// <summary>
+    /// Every text of the other languages, before and after, with the real corrections if they are there (each text of the English edition corrected
+    /// otherwise). Only what a language doesn't have can change, because that comes in English.
+    /// </summary>
+    [GameDataFact]
+    public void EveryTextOfTheOtherLanguagesStaysTest()
+    {
+        static bool Has(string mod) => File.Exists(Path.Combine(Folder(mod), "Texts", "system.json"));
+        string[] mods = Has("Czech") ? ["Albion", "Czech"] : ["Albion"];
+        HeadlessGame.Mods = mods;
+        var languages = Load().Resolve<IModApplier>().AvailableLanguages.Select(x => x.Id).ToList();
+        Dictionary<string, string> All(string language)
+        {
+            var exchange = Load(language);
+            var result = LoadedTexts.Load(exchange.Resolve<IAssetManager>());
+            for (int i = 500; i < 1300; i++)
+                result[$"shown.{i}"] = exchange.Resolve<IWordLookup>().GetShownText(Word(i));
+            return result;
+        }
+
+        var before = languages.ToDictionary(x => x, All);
+        var english = before[English];
+        var corrections = "English";
+        if (!Has(corrections))
+        {
+            corrections = TestMod;
+            Copy("English", TestMod);
+            var numbers = english.Keys.Select(x => x.Split('.')).ToList();
+            Write("system.json", numbers.Where(x => x[0] == "system").ToDictionary(x => x[1], _ => "aa"));
+            foreach (var (kind, folder) in new[] { ("talk", "EventText"), ("map", "MapText") })
+                foreach (var set in numbers.Where(x => x[0] == kind).GroupBy(x => x[1]))
+                    Write($"{folder}/{int.Parse(set.Key):D3}.json", set.ToDictionary(x => x[2], _ => "aa"));
+            Write("word_corrections.json", Enumerable.Range(500, 800).ToDictionary(x => x, x => $"a{x}"));
+        }
+
+        HeadlessGame.Mods = [.. mods, corrections];
+        var after = languages.ToDictionary(x => x, All);
+        Assert.True(english.Count(x => after[English][x.Key] != x.Value) > 400);
+        foreach (var language in languages.Where(x => x != English))
+        {
+            var changed = before[language].Where(x => after[language][x.Key] != x.Value).Select(x => x.Key).ToList();
+            Assert.All(changed, x => Assert.Equal(english[x], before[language][x]));
+            Assert.InRange(changed.Count, 0, before[language].Count / 20);
+        }
     }
 
     /// <summary>The German and the French edition have names and words of their own</summary>

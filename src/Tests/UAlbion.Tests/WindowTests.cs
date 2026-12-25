@@ -29,12 +29,13 @@ public sealed class WindowTests : IDisposable
     const int MapHeight = 192; // The status bar is below
     public void Dispose() => HeadlessGame.Mods = ["Albion"];
 
-    static bool HasCzech => File.Exists(Path.Combine(GameDataFactAttribute.BasePath, "mods", "Czech", "Texts", "system.json"));
+    static string[] LanguageMods => // Those whose texts are there: a translation, and what is corrected in English
+        [.. new[] { "Czech", "English" }.Where(x => File.Exists(Path.Combine(GameDataFactAttribute.BasePath, "mods", x, "Texts", "system.json")))];
     static readonly string Report = Environment.GetEnvironmentVariable("WINDOW_REPORT"); // A folder for lists with sentences of the game
 
     static IEnumerable<HeadlessGame> Languages()
     {
-        HeadlessGame.Mods = HasCzech ? ["Albion", "Czech"] : ["Albion"];
+        HeadlessGame.Mods = ["Albion", .. LanguageMods];
         var ids = HeadlessGame.LoadAssets().Resolve<IModApplier>().AvailableLanguages.Select(x => x.Id).ToList();
         foreach (var id in ids)
         {
