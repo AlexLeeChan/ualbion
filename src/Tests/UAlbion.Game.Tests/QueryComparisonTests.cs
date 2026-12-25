@@ -26,6 +26,22 @@ public class QueryComparisonTests
     public void Compare_RelationalOps(QueryOperation op, int value, int immediate, bool expected)
         => Assert.Equal(expected, FormatUtil.Compare(op, value, immediate));
 
+    /// <summary>
+    /// The numbers in the data. The first two were the wrong way round. In the original the countdown of the glowing floor in the old building of
+    /// the Formers, 0, is found to be "2" 0 (seen in its memory), and a shop that opens at 8, as its sign says, is closed at hours "1" 8
+    /// </summary>
+    [Theory]
+    [InlineData(1, true, false, false)] // <
+    [InlineData(2, true, true, false)] // At most
+    [InlineData(3, false, true, false)]
+    [InlineData(4, false, true, true)]
+    [InlineData(5, false, false, true)]
+    public void Compare_NumbersOfTheData(byte number, bool below, bool equal, bool above)
+    {
+        var results = (FormatUtil.Compare((QueryOperation)number, 4, 5), FormatUtil.Compare((QueryOperation)number, 5, 5), FormatUtil.Compare((QueryOperation)number, 6, 5));
+        Assert.Equal((below, equal, above), results);
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, true)]
