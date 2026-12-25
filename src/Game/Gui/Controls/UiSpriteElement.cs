@@ -6,6 +6,7 @@ using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Gui.Controls;
 
@@ -24,6 +25,7 @@ public class UiSpriteElement : UiElement
     public UiSpriteElement(SpriteId id)
     {
         On<BackendChangedEvent>(_ => _dirty = true);
+        On<LanguageChangedEvent>(_ => _dirty = true); // It may have letters
         Id = id;
     }
 
