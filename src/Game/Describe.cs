@@ -12,13 +12,13 @@ public static class Describe // Helper for converting enums to game text
         {
             PlayerClass.Pilot => Base.SystemText.Class_Pilot,
             PlayerClass.Scientist => Base.SystemText.Class_Scientist,
-            PlayerClass.IskaiWarrior => Base.SystemText.Class_Warrior2,
+            PlayerClass.IskaiWarrior => Base.SystemText.Class_Warrior,
             PlayerClass.DjiKasMage => Base.SystemText.Class_DjiKasMage,
             PlayerClass.Druid => Base.SystemText.Class_Druid,
             PlayerClass.EnlightenedOne => Base.SystemText.Class_EnlightenedOne,
             PlayerClass.Technician => Base.SystemText.Class_Technician,
             PlayerClass.OquloKamulos => Base.SystemText.Class_OquloKamulos,
-            PlayerClass.Warrior => Base.SystemText.Class_Warrior,
+            PlayerClass.Warrior => Base.SystemText.Class_Warrior2, // The same word in English, that of a woman in German
             _ => throw new ArgumentOutOfRangeException(nameof(playerClass), playerClass, $"Unhandled item type \"{playerClass}\"")
         };
 

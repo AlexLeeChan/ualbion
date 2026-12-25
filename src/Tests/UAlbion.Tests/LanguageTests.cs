@@ -553,6 +553,28 @@ public sealed class LanguageTests : IDisposable
         game.Do("set User.Gameplay.OriginalFaults false");
     }
 
+    /// <summary>The window of a thing and the character screen call a class by the same text. In English two of them are the same word, in other languages they aren't</summary>
+    [GameDataFact]
+    public void ClassNamesTest()
+    {
+        BuildMod();
+        Write("system.json", new Dictionary<int, string> { [97] = "Válečník", [98] = "Magička", [100] = "Osvícená", [104] = "Válečnice" });
+        var game = new HeadlessGame();
+        game.Exchange.Raise(new SetLanguageEvent(Czech), null);
+        foreach (var (who, expected) in new[] { (Base.PartySheet.Drirr, "Válečník"), (Base.PartySheet.Siobhan, "Válečnice"), (Base.PartySheet.Sira, "Magička"), (Base.PartySheet.Harriet, "Osvícená") })
+        {
+            var sheet = game.Assets.LoadSheet(who);
+            Assert.Equal(expected, game.Assets.LoadStringSafe(Game.Describe.DescribePlayerClass(sheet.PlayerClass)));
+            var line = string.Concat(game.Exchange.Resolve<ITextFormatter>().Format("{SUBJ}{CLAS}", [(Token.Subject, sheet)]).GetBlocks().Select(x => x.Text));
+            Assert.Equal(expected, line);
+        }
+
+        // Nobody else who can join has a class with the name of a woman
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.PartySheet))
+            if (game.Assets.LoadSheet(id) is { } sheet && sheet.PlayerClass is PlayerClass.DjiKasMage or PlayerClass.EnlightenedOne or PlayerClass.Warrior)
+                Assert.Equal((id, Gender.Female), (id, sheet.Gender));
+    }
+
     /// <summary>A page of a conversation ends between two lines, also after empty ones, and nothing is left out between two pages</summary>
     [GameDataFact]
     public void PagesOfLongTalksTest()
