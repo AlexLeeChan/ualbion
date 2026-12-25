@@ -19,6 +19,8 @@ static class Program
     const string Usage = """
         Translation inventory FOLDER            counts everything there is to translate
         Translation export FOLDER               writes one file per part of the game, keeps what is translated in them
+        Translation plan FOLDER                 writes plan.tsv: people and maps in the order of the story, with sizes and the first keywords,
+                                                and people.tsv: who has which portrait and which texts
         Translation check FOLDER [REPORT]       looks for mistakes
         Translation import FOLDER MODFOLDER     checks, then writes the folder Texts of the mod. Texts with errors are left out
         """;
@@ -48,6 +50,7 @@ static class Program
         {
             case "inventory": Inventory(texts, folder, assets); return 0;
             case "export": Export(texts, folder); return 0;
+            case "plan": Plan(texts, folder); People(assets, folder); return 0;
             case "check": return Report(Check(Load(folder), texts, folder, assets), args.Length > 2 ? args[2] : null);
             case "import" when args.Length > 2:
             {
@@ -102,6 +105,37 @@ static class Program
             Console.WriteLine($"The game has no text {key}, it was removed");
     }
 
+    static int CountWords(string text) => GameTexts.Plain(text).Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(x => x.Any(char.IsLetterOrDigit));
+
+    static void Plan(GameTexts texts, string folder)
+    {
+        var translated = Load(folder).Where(x => x.Translation.Length > 0).SelectMany(x => x.Keys).ToHashSet();
+        var seen = new HashSet<string>();
+        var words = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var w = new StreamWriter(Path.Combine(folder, "plan.tsv"));
+        w.WriteLine("file\tkeys\twho or where\ttexts\tnew texts\tnew words\ttranslated\tkeywords that come first here");
+        foreach (var group in texts.Texts.Where(x => x.IsUsed).GroupBy(x => (x.Part, Keys: x.Key[..x.Key.LastIndexOf('.')])).OrderBy(x => x.Key.Part, StringComparer.Ordinal))
+        {
+            var fresh = group.Where(x => seen.Add(x.Original)).ToList();
+            var keywords = group.Key.Keys.Split('.')[0] is "talk" or "map"
+                ? group.SelectMany(x => Tokeniser.Tokenise(x.Original)).Where(x => x.Token == Token.Word).Select(x => ((string)x.Argument).Trim()).Where(words.Add).ToList()
+                : [];
+            w.WriteLine(string.Join('\t', group.Key.Part, group.Key.Keys, group.Key.Keys.Contains('.', StringComparison.Ordinal) ? group.First().Context[0] : "", group.Count(), fresh.Count,
+                fresh.Sum(x => CountWords(x.Original)), group.Count(x => translated.Contains(x.Key)), string.Join(", ", keywords)));
+        }
+    }
+
+    // The sheets call nearly everybody a man. The portrait tells more
+    static void People(IAssetManager assets, string folder)
+    {
+        using var w = new StreamWriter(Path.Combine(folder, "people.tsv"));
+        w.WriteLine("key\tname\trace\tgender in the data\tportrait\ttexts");
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.PartySheet).Concat(AssetMapping.Global.EnumerateAssetsOfType(AssetType.NpcSheet)))
+            if (assets.LoadSheet(id) is { EventSetId.IsNone: false } sheet)
+                w.WriteLine(string.Join('\t', $"name.{(id.Type == AssetType.PartySheet ? "PartySheet" : "NpcSheet")}.{id.Id}", sheet.GetName(Base.Language.English), sheet.Race, sheet.Gender, sheet.PortraitId.Id,
+                    string.Join(' ', new[] { sheet.EventSetId, sheet.WordSetId }.Where(x => !x.IsNone).Select(x => $"talk.{x.Id}"))));
+    }
+
     static CheckerSettings GetSettings(string folder, IAssetManager assets)
     {
         var fonts = new[] { Base.Font.Regular, Base.Font.Bold }.Select(x => assets.LoadFont(x, Base.Ink.White)).ToList();
@@ -117,7 +151,7 @@ static class Program
     static List<Problem> Check(List<TranslationBlock> blocks, GameTexts texts, string folder, IAssetManager assets)
     {
         var checker = new Checker(GetSettings(folder, assets));
-        var problems = blocks.SelectMany(checker.Check).Concat(Checker.CheckWords(blocks, texts.WordsWithAnswer)).ToList();
+        var problems = blocks.SelectMany(checker.Check).Concat(Checker.CheckWords(blocks, texts.Answers, texts.TypedWords)).ToList();
         var known = texts.Texts.ToDictionary(x => x.Key, x => x);
         foreach (var block in blocks)
             foreach (var key in block.Keys)
@@ -134,7 +168,7 @@ static class Program
 
     static int Report(List<Problem> problems, string path)
     {
-        foreach (var x in problems.Where(x => x.Rule != "missing").OrderBy(x => x.Severity).Take(60))
+        foreach (var x in problems.Where(x => x.Rule != "missing" && x.Severity != Severity.Note && !x.Message.EndsWith("only the English word is understood", StringComparison.Ordinal)).OrderBy(x => x.Severity).Take(60))
             Console.WriteLine(x);
         foreach (var x in problems.GroupBy(x => (x.Severity, x.Rule)).OrderBy(x => x.Key))
             Console.WriteLine($"{x.Key.Severity} {x.Key.Rule}: {x.Count()}");
@@ -145,7 +179,6 @@ static class Program
 
     static void Inventory(GameTexts texts, string folder, IAssetManager assets)
     {
-        static int Words(string text) => GameTexts.Plain(text).Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(x => x.Any(char.IsLetterOrDigit));
         var width = GetSettings(folder, assets).Width;
         Directory.CreateDirectory(folder);
         using var w = new StreamWriter(Path.Combine(folder, "inventory.tsv"));
@@ -161,14 +194,14 @@ static class Program
         {
             var different = group.Select(x => x.Original).Distinct().ToList();
             var codes = different.SelectMany(Tokeniser.Tokenise).ToList();
-            Line(group.Key.Part, group.Key.Kind, group.Count(), different.Count, group.Sum(x => Words(x.Original)), different.Sum(Words),
+            Line(group.Key.Part, group.Key.Kind, group.Count(), different.Count, group.Sum(x => CountWords(x.Original)), different.Sum(CountWords),
                 different.Max(x => GameTexts.Plain(x).Length), different.Max(x => width(GameTexts.Plain(x))),
                 codes.Count(x => x.Token == Token.Word), codes.Count(x => x.Token is not (Token.Text or Token.Word or Token.Parameter or Token.NewLine)), codes.Count(x => x.Token == Token.Parameter));
         }
 
         var used = texts.Texts.Where(x => x.IsUsed).Select(x => x.Original).Distinct().ToList();
-        Line("all that is used", "", texts.Texts.Count(x => x.IsUsed), used.Count, texts.Texts.Where(x => x.IsUsed).Sum(x => Words(x.Original)), used.Sum(Words));
-        Line("not used", "", texts.Texts.Count(x => !x.IsUsed), "", texts.Texts.Where(x => !x.IsUsed).Sum(x => Words(x.Original)));
+        Line("all that is used", "", texts.Texts.Count(x => x.IsUsed), used.Count, texts.Texts.Where(x => x.IsUsed).Sum(x => CountWords(x.Original)), used.Sum(CountWords));
+        Line("not used", "", texts.Texts.Count(x => !x.IsUsed), "", texts.Texts.Where(x => !x.IsUsed).Sum(x => CountWords(x.Original)));
         Line("codes", "", string.Join(", ", used.SelectMany(Tokeniser.Tokenise).Where(x => x.Token is not (Token.Text or Token.Word)).GroupBy(x => x.Token).OrderByDescending(x => x.Count()).Select(x => $"{x.Key} {x.Count()}")));
     }
 }

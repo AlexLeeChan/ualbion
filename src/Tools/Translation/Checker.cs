@@ -11,7 +11,9 @@ public enum Severity
 {
     /// <summary>Such a text would do harm, so it stays in the original language</summary>
     Error,
-    Warning
+    Warning,
+    /// <summary>Good to know, nothing to repair</summary>
+    Note
 }
 
 public record Problem(string Key, Severity Severity, string Rule, string Message)
@@ -62,28 +64,118 @@ public partial class Checker(CheckerSettings settings)
         return result.Distinct().Order(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>The largest width that such a text can have, or null if it is broken into lines</summary>
-    public static int? GetRoom(string key)
+    const int StatusBar = 177;
+
+    /// <summary>The room for a text in points and lines. Null if there is as much as it needs</summary>
+    /// <param name="key">The key of the text</param>
+    /// <param name="context">Where it is shown</param>
+    public static (int Width, int Lines)? GetRoom(string key, IEnumerable<string> context = null)
     {
         ArgumentNullException.ThrowIfNull(key);
         var parts = key.Split('.');
         int number = int.TryParse(parts[^1], CultureInfo.InvariantCulture, out var x) ? x : 0;
         return parts[0] switch
         {
-            "system" when number is 57 or 58 or 59 => 16,
-            "system" when number is >= 649 and <= 660 => 22, // STR, INT...
-            "system" when number is 60 or 61 or 64 or 683 or 687 => 44, // Buttons
-            "system" when number is >= 23 and <= 44 or >= 609 and <= 620 or >= 84 and <= 86 => 75, // Kinds of things, conditions
-            "system" when number is >= 633 and <= 646 => 62, // Attributes and skills, with a bar behind them
-            "system" when number is >= 203 and <= 356 => 118, // Spells
-            "system" when number is >= 1 and <= 21 or 54 or 55 or 56 or >= 70 and <= 74 or 130 or 131 or >= 696 and <= 709 or 723 => 110, // Menus
-            "item" => 118,
-            "word" => 150,
-            "name" => 110,
-            "ui" when number is 2 or 3 or 4 or 26 => null,
-            "ui" => 150,
-            _ => null
+            "system" => GetSystemRoom((Base.SystemText)number),
+            "item" => (118, 1),
+            "word" => (150, 1),
+            "name" => (110, 1),
+            "ui" when number is 2 or 3 or 4 or 26 => (StatusBar, 3),
+            "ui" => (150, 1),
+            _ when context?.Any(x => x.StartsWith("QuickInfo", StringComparison.Ordinal)) == true => (StatusBar, 3),
+            _ => null // Windows that grow or can be scrolled
         };
+    }
+
+    // Measured in the layouts of src/Game/Gui. The names of the texts tell the place
+    static (int Width, int Lines)? GetSystemRoom(Base.SystemText id)
+    {
+        var name = id.ToString();
+        bool Is(string prefix) => name.StartsWith(prefix, StringComparison.Ordinal);
+        return id switch
+        {
+            Base.SystemText.Inv_I or Base.SystemText.Inv_II or Base.SystemText.Inv_III => (16, 1),
+            >= Base.SystemText.Attrib_STR and <= Base.SystemText.Skill_LP => (22, 1), // In front of the bars
+            Base.SystemText.Inv_WeightNKg => (65, 1),
+            Base.SystemText.Inv1_LifePoints or Base.SystemText.Inv1_SpellPoints or Base.SystemText.Inv1_ExperiencePoints or Base.SystemText.Inv1_TrainingPoints => (79, 1),
+            Base.SystemText.Inv1_NYearsOldRaceClassLevelN => (125, 4),
+            Base.SystemText.Inv_Backpack or Base.SystemText.Shop_Merchant or Base.SystemText.Chest_Chest or Base.SystemText.Shop_GoldAll => (60, 1),
+            Base.SystemText.MsgBox_Yes or Base.SystemText.MsgBox_No or Base.SystemText.MsgBox_OK or Base.SystemText.Examine1_More => (44, 1),
+            Base.SystemText.MainMenu_PleaseEnterANameForThisSavedGame => (170, 1),
+            Base.SystemText.MainMenu_WhichSavedGameDoYouWantToLoad or Base.SystemText.MainMenu_SaveOnWhichPosition or Base.SystemText.MainMenu_EmptyPosition => (240, 1),
+            Base.SystemText.MainMenu_DoYouReallyWantToQuit or Base.SystemText.MainMenu_DoYouReallyWantToOverwriteThisSavedGame or Base.SystemText.MainMenu_DoYouReallyWantToStartANewGame => (231, 3),
+            _ when number(id) is 417 or 734 or 748 or 749 or 761 => null, // Windows of their own
+            _ when Is("Attrib_") || Is("Skill_") => (125, 1), // In the status bar with two numbers behind them
+            _ when number(id) is >= 203 and <= 356 => (118, 1), // Spells in their list
+            _ when Is("ItemType_") || Is("Class_") || Is("Race_") || Is("Lang_") || Is("Automap_") => (75, 1),
+            _ when Is("Condition_") => name.Contains("_X", StringComparison.Ordinal) ? (StatusBar, 3) : (75, 1),
+            _ when Is("Inv2_") || Is("Inv3_") || Is("SpellClass_") => (125, 1),
+            _ when Is("Options_") => (156, 1),
+            Base.SystemText.MainMenu_NoSavedGamesFound or Base.SystemText.MainMenu_NotEnoughRoomOnYourHardDrive => (StatusBar, 3),
+            _ when Is("MainMenu_") || Is("InvPopup_") && !name.Contains("_X", StringComparison.Ordinal) && !name.Contains("Not", StringComparison.Ordinal) => (110, 1),
+            Base.SystemText.PartyPopup_TalkTo or Base.SystemText.PartyPopup_MakeLeader or Base.SystemText.PartyPopup_UseMagic or Base.SystemText.PartyPopup_CharacterScreen => (110, 1),
+            _ when Is("Examine") => (110, 1),
+            // One line under the mouse
+            _ when Is("SpellSelect_") || Is("Item_") || Is("Combat_Exit") || Is("Chest_Exit") || Is("Door_Exit") || Is("Shop_Exit") || Is("Misc_Exit") || Is("PartyPortrait_") || Is("PartyPopup_") || Is("Inv_") => (StatusBar, 1),
+            _ when Is("Meta_") => (60, 1),
+            _ when Is("Dialog_") => null,
+            _ => (StatusBar, 3) // Messages in the status bar. The windows with questions are wider
+        };
+
+        static int number(Base.SystemText x) => (int)x;
+    }
+
+    // Values count as a short number, words are not broken
+    int CountLines(string text, int width)
+    {
+        int lines = 1, used = 0;
+        foreach (var token in Tokeniser.Tokenise(text))
+        {
+            if (token.Token == Token.NewLine) { lines++; used = 0; }
+            var part = token.Token switch
+            {
+                Token.Text => (string)token.Argument,
+                Token.Gender => ((string)token.Argument).Split('|').MaxBy(x => x.Length),
+                Token.Parameter or Token.Damage or Token.Price => "00",
+                Token.Name or Token.Weapon => "Mellthas",
+                _ => ""
+            };
+
+            foreach (var word in part!.Split(' ').SelectMany((x, i) => i == 0 ? new[] { x } : [" ", x]).Where(x => x.Length > 0))
+            {
+                int size = settings.Width(word);
+                if (used + size > width && used > 0 && word != " ")
+                {
+                    lines += 1;
+                    used = 0;
+                }
+
+                used += size;
+                if (used > width && used == size) // A single word that is too long
+                    return int.MaxValue;
+            }
+        }
+
+        return lines;
+    }
+
+    // Who is meant where a name or an ending comes: the last person named before it
+    static (List<string> Named, bool HasEndingWithoutPerson, List<string> Endings) GetPeople(string text)
+    {
+        string who = null;
+        bool isLost = false;
+        var named = new List<string>();
+        var endings = new List<string>();
+        foreach (var x in Tokeniser.Tokenise(text))
+        {
+            if (x.Token is Token.Combatant or Token.Inventory or Token.Leader or Token.Subject or Token.Victim) who = x.Token.ToString();
+            if (x.Token == Token.Name) named.Add(who ?? "nobody");
+            if (x.Token != Token.Gender) continue;
+            isLost |= who == null;
+            endings.Add((string)x.Argument);
+        }
+
+        return (named, isLost, endings);
     }
 
     public IEnumerable<Problem> Check(TranslationBlock block)
@@ -92,6 +184,7 @@ public partial class Checker(CheckerSettings settings)
         var key = block.Keys[0];
         Problem Error(string rule, string message) => new(key, Severity.Error, rule, message);
         Problem Warn(string rule, string message) => new(key, Severity.Warning, rule, message);
+        bool HasNote(string word) => block.Notes.Any(x => x.StartsWith(word, StringComparison.OrdinalIgnoreCase));
 
         var (original, translation) = (block.Original, block.Translation);
         if (string.IsNullOrWhiteSpace(translation))
@@ -117,6 +210,18 @@ public partial class Checker(CheckerSettings settings)
             else if (!WordsByBlock(original).SequenceEqual(WordsByBlock(translation)))
                 yield return Error("keywords", "the words are not in the same blocks as in the original");
 
+            var (people, before) = (GetPeople(translation), GetPeople(original));
+            if (people.Named.Contains("nobody") && !before.Named.Contains("nobody"))
+                yield return Error("people", "{NAME} stands before the code that tells whose name it is");
+            else if (!people.Named.SequenceEqual(before.Named) && people.Named.Order().SequenceEqual(before.Named.Order()) && !HasNote("order"))
+                yield return Error("people", $"{string.Join(", ", before.Named)} became {string.Join(", ", people.Named)}: is it still clear who does it to whom? If so, add a note that begins with \"order\"");
+            if (people.HasEndingWithoutPerson)
+                yield return Error("gender", "{GEND} without a person before it always takes the first form. A value like %s is no person");
+            if (people.Endings.Find(x => x.Split('|').Length != 3) is { } wrong)
+                yield return Error("gender", $"{{GEND {wrong}}} needs three forms: man|woman|thing");
+            if (people.Named.Count > 0 && !HasNote("gender") && FindMasculine(translation) is { } verb)
+                yield return Warn("gender", $"\"{verb}\" looks like a form for men only, although anybody can be meant: {{GEND ...}}, or a note that begins with \"gender\"");
+
             if (CountUnknown(original) != CountUnknown(translation))
                 yield return Error("codes", "a code that nobody knows");
         }
@@ -140,9 +245,9 @@ public partial class Checker(CheckerSettings settings)
         if (isWrong || isOpen && plain.Count(x => x == '„') == original.Count(x => x == '"') / 2)
             yield return Warn("quotes", "„ and “ don't belong together");
 
-        var shown = key.StartsWith("word.", StringComparison.Ordinal) ? MainForm(plain) : plain;
-        if (GetRoom(key) is { } room && settings.Width(shown) is var width && width > Math.Max(room, settings.Width(GameTexts.Plain(original))))
-            yield return Warn("too long", $"{width} points, there is room for {room}: {shown}");
+        var shown = key.StartsWith("word.", StringComparison.Ordinal) ? MainForm(plain) : translation;
+        if (GetRoom(key, block.Context) is { } room && CountLines(shown, room.Width) is var lines && lines > Math.Max(room.Lines, CountLines(original, room.Width)))
+            yield return Warn("too long", $"{(lines == int.MaxValue ? "a word is wider" : $"{lines} lines")}, there is room for {room.Lines} with {room.Width} points: {plain}");
 
         // Spaces decide where codes and values touch the text
         // Those at the end of some originals have no purpose
@@ -156,7 +261,7 @@ public partial class Checker(CheckerSettings settings)
         // Forgotten words
         var words = WordPattern().Matches(plain).Select(x => x.Value).ToList();
         var originalPlain = GameTexts.Plain(original);
-        if (plain.Trim() == originalPlain.Trim() && !IsName(key) && !block.Notes.Any(x => x.StartsWith("same", StringComparison.Ordinal)))
+        if (plain.Trim() == originalPlain.Trim() && !IsName(key) && !HasNote("same"))
             yield return Warn("untranslated", plain.Trim());
         else if (words.Where(EnglishWords.Contains).ToList() is { Count: > 0 } english)
             yield return Warn("untranslated", $"English words: {string.Join(", ", english.Distinct())}");
@@ -164,6 +269,26 @@ public partial class Checker(CheckerSettings settings)
         foreach (var (term, allowed) in settings.Glossary)
             if (Regex.IsMatch(originalPlain, $@"\b{Regex.Escape(term)}\b", RegexOptions.IgnoreCase) && !allowed.Split('|').Any(x => plain.Contains(x, StringComparison.OrdinalIgnoreCase)))
                 yield return Warn("glossary", $"{term} = {allowed}");
+    }
+
+    [GeneratedRegex(@"(?<![\p{L}|])(\p{L}{2,}l( (jsem|jsi|se|si))?(?!\p{L})|(?<=\b(je|není|byl) )\p{L}{3,}(ý|án|en)(?!\p{L}))")] private static partial Regex MasculinePattern();
+    static readonly HashSet<string> NoVerbs = new(StringComparer.OrdinalIgnoreCase) { "cíl", "díl", "úkol", "stůl", "půl", "důl", "král", "sil", "kouzel", "hotel", "popel", "uhel", "úhel", "zel", "cel", "styl", "rozdíl", "podíl", "jil", "jen", "den" };
+
+    // After the first name. Endings that depend on the gender are not in there
+    static string FindMasculine(string text)
+    {
+        bool isNamed = false;
+        foreach (var x in Tokeniser.Tokenise(text))
+        {
+            isNamed |= x.Token == Token.Name;
+            if (!isNamed || x.Token != Token.Text)
+                continue;
+
+            if (MasculinePattern().Matches((string)x.Argument).Select(y => y.Value).FirstOrDefault(y => !NoVerbs.Contains(y.Split(' ')[0])) is { } found)
+                return found;
+        }
+
+        return null;
     }
 
     // Something is there in the place of a name or a number
@@ -187,17 +312,49 @@ public partial class Checker(CheckerSettings settings)
         return result;
     }
 
-    /// <summary>Words of conversations with the same translation are one word from then on: whoever asks gets the first answer that somebody has</summary>
-    public static IEnumerable<Problem> CheckWords(IEnumerable<TranslationBlock> blocks, IReadOnlySet<int> wordsWithAnswer)
+    /// <summary>
+    /// Words of conversations. If several of them get the same translation, the game gives all the answers one after the other. The translator
+    /// should know it, above all if one person has an answer to each.
+    /// </summary>
+    /// <param name="blocks">All blocks</param>
+    /// <param name="answers">Who has an answer to the number of a word</param>
+    /// <param name="typedWords">Words that the player can only type</param>
+    public static IEnumerable<Problem> CheckWords(IReadOnlyCollection<TranslationBlock> blocks, IReadOnlyDictionary<int, HashSet<string>> answers, IReadOnlySet<int> typedWords)
     {
         ArgumentNullException.ThrowIfNull(blocks);
-        ArgumentNullException.ThrowIfNull(wordsWithAnswer);
+        ArgumentNullException.ThrowIfNull(answers);
+        ArgumentNullException.ThrowIfNull(typedWords);
+        static IEnumerable<int> Numbers(TranslationBlock block) => block.Keys.Select(x => int.Parse(x.Split('.')[1], CultureInfo.InvariantCulture));
         var words = blocks.Where(x => x.Keys[0].StartsWith("word.", StringComparison.Ordinal)).ToList();
         foreach (var group in words.Where(x => !string.IsNullOrWhiteSpace(x.Translation)).GroupBy(x => MainForm(x.Translation).ToUpperInvariant()).Where(x => x.Count() > 1))
         {
-            var answered = group.Count(x => x.Keys.Any(y => wordsWithAnswer.Contains(int.Parse(y.Split('.')[1], CultureInfo.InvariantCulture))));
+            var both = group
+                .SelectMany(x => Numbers(x).SelectMany(y => answers.GetValueOrDefault(y) ?? []).Distinct())
+                .GroupBy(x => x)
+                .Where(x => x.Count() > 1)
+                .Select(x => x.Key)
+                .Order(StringComparer.Ordinal)
+                .ToList();
             yield return new Problem(group.First().Keys[0], Severity.Warning, "keywords",
-                $"\"{MainForm(group.First().Translation)}\" stands for {string.Join(" and ", group.Select(x => $"\"{x.Original}\""))}{(answered > 1 ? $", {answered} of them have answers" : "")}");
+                $"\"{MainForm(group.First().Translation)}\" stands for {string.Join(" and ", group.Select(x => $"\"{x.Original}\" [{x.Keys[0]}]"))}. {(both.Count == 0
+                    ? "Nobody has an answer to both"
+                    : $"Both answers come one after the other from {string.Join(", ", both.Take(8))}{(both.Count > 8 ? $" and {both.Count - 8} more" : "")}")}");
+        }
+
+        // What can only be typed has to be found in what people say
+        var texts = blocks.Where(x => x.Keys[0].Split('.')[0] is "talk" or "map" && !string.IsNullOrWhiteSpace(x.Translation)).ToList();
+        foreach (var block in words.Where(x => Numbers(x).Any(typedWords.Contains)))
+        {
+            if (string.IsNullOrWhiteSpace(block.Translation))
+            {
+                yield return new Problem(block.Keys[0], Severity.Warning, "only typed", $"\"{block.Original}\" is on no list and not translated: only the English word is understood");
+                continue;
+            }
+
+            var forms = block.Translation.Split('|').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            yield return new Problem(block.Keys[0], Severity.Note, "only typed", $"\"{block.Original}\" is on no list. Understood: {string.Join(", ", forms)}, all without accents too, and \"{block.Original}\"");
+            foreach (var text in texts.Where(x => GameTexts.Contains(x.Original, block.Original) && !forms.Exists(y => GameTexts.Contains(x.Translation, y))))
+                yield return new Problem(text.Keys[0], Severity.Warning, "only typed", $"the original says \"{block.Original}\", which can only be typed. None of the forms of [{block.Keys[0]}] is in the translation: {string.Join(", ", forms)}");
         }
 
         // Whoever types a form of one word must not get another one. The main forms win, also over those without accents

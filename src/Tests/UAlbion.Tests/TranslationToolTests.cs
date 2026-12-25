@@ -87,12 +87,29 @@ public class TranslationToolTests
     [InlineData("A door.", "Dveře.", "")]
     [InlineData("A door.", " ", "missing")]
     [InlineData("{INK 001}A {NAME} door", "{INK 001}Dveře {NAME}", "")]
+    [InlineData("{INK 001}A {SUBJ}{NAME} door", "{INK 001}Dveře {SUBJ}{NAME}", "")]
     [InlineData("{INK 001}A door", "Dveře", "!codes")]
     [InlineData("A door", "{INK 001}Dveře", "!codes")]
     [InlineData("{INK 001}A door", "{INK 002}Dveře", "!codes")]
     [InlineData("{INK 001}A door", "{INK 001Dveře", "!codes")]
     [InlineData("{INK 001}A door", "}Dveře{", "!codes")]
-    [InlineData("{SUBJ}{NAME} and {HIS } door", "{SUBJ}{NAME} a {GEND jeho|její} dveře", "")] // The pronoun can go
+    [InlineData("{SUBJ}{NAME} and {HIS } door", "{SUBJ}{NAME} a {GEND jeho|její|jeho} dveře", "")] // The pronoun can go
+    // Genders and who is who
+    [InlineData("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} to {GEND otevřel}", "!gender")]
+    [InlineData("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} to {GEND otevřel|otevřela}", "!gender")]
+    [InlineData("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} to {GEND otevřel|otevřela|otevřelo|x}", "!gender")]
+    [InlineData("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} to {GENDotevřel|otevřela|otevřelo}", "!codes")]
+    [InlineData("{SUBJ}{NAME} opened it", "{GEND Otevřel|Otevřela|Otevřelo} to {SUBJ}{NAME}", "!gender")]
+    [InlineData("%s opened it", "%s to {GEND otevřel|otevřela|otevřelo}", "!gender")]
+    [InlineData("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} to otevřel", "gender")]
+    [InlineData("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} to otevřel.", "gender")]
+    [InlineData("{SUBJ}{NAME} is tired", "{SUBJ}{NAME} je unavený!", "gender")]
+    [InlineData("{SUBJ}{NAME} is tired", "{SUBJ}{NAME} má cíl a je {GEND unavený|unavená|unavené}!", "")]
+    [InlineData("Tom opened it", "Tom to otevřel", "")] // Everybody knows who he is
+    [InlineData("He came to {SUBJ}{NAME}", "Přišel k: {SUBJ}{NAME}", "")]
+    [InlineData("{COMB}{NAME} hits {VICT}{NAME}", "{NAME}{COMB} míří na {VICT}{NAME}", "!people")]
+    [InlineData("{COMB}{NAME} hits {VICT}{NAME}", "{VICT}{NAME} míří na {COMB}{NAME}", "!people")]
+    [InlineData("{COMB}{NAME} hits {VICT}{NAME}", "{COMB}{NAME} míří, cíl: {VICT}{NAME}", "")]
     [InlineData("%s has %d doors", "%s má %d dveří", "")]
     [InlineData("%s has %d doors", "%d dveří má %s", "!codes")]
     [InlineData("%s has %d doors", "%s má dveře", "!codes")]
@@ -130,7 +147,21 @@ public class TranslationToolTests
         Assert.Equal("", Rules("STR", "SÍL", "system.649"));
         Assert.Equal("too long", Rules("STR", "SÍLA!", "system.649"));
         Assert.Equal("", Rules("STRONG", "SÍLA!!", "system.649")); // The original doesn't fit either
-        Assert.Equal("", Rules("STR", new string('a', 500))); // Broken into lines
+        Assert.Equal("", Rules("STR", new string('a', 500))); // Can be scrolled
+        string Lines(string text, string context) => string.Join(' ', Checker.Check(new TranslationBlock { Keys = ["map.300.1"], Context = [context], Original = "A door", Translation = text }).Select(x => x.Rule));
+        var words = string.Join(' ', Enumerable.Repeat("dveře", 19)); // Six of them in a line
+        Assert.Equal("", Lines(words[..(6 * 18 - 1)], "QuickInfo | Examine 1,2"));
+        Assert.Equal("too long", Lines(words, "QuickInfo | Examine 1,2"));
+        Assert.Equal("", Lines(words, "NoPortrait | Examine 1,2"));
+        foreach (var (key, original) in new[] { ("system.667", "Experience points"), ("system.679", "Weight : %d Kg"), ("system.521", "Exit door screen"), ("system.700", "Main menu"), ("system.609", "Unconscious"), ("system.62", "Really?") })
+        {
+            Assert.Equal("", Rules(original, original[..3].ToUpperInvariant() + (original.Contains('%', StringComparison.Ordinal) ? "%d" : ""), key));
+            Assert.Equal("too long", Rules(original, new string('č', key == "system.62" ? 26 * 4 : 40) + (original.Contains('%', StringComparison.Ordinal) ? "%d" : ""), key));
+        }
+
+        // Every text of the original program has a place. The values and names in it count
+        Assert.Equal("", Rules("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} " + new string('č', 34) + " " + new string('č', 34), "system.190"));
+        Assert.Equal("too long", Rules("{SUBJ}{NAME} opened it", "{SUBJ}{NAME} " + new string('č', 34) + " " + new string('č', 34) + " " + new string('č', 10), "system.190"));
         Assert.Equal("", Rules("Tom", "Tom", "name.PartySheet.1"));
         Assert.Equal("", Rules("door", "dveře|" + new string('a', 40), "word.7")); // Only the first form is shown
         Assert.Equal("too long", Rules("door", new string('a', 40) + "|dveře", "word.7"));
@@ -149,15 +180,24 @@ public class TranslationToolTests
             Block("map.1.1", "cave", "jeskyně")
         ];
 
-        var problems = Checker.CheckWords(blocks, new HashSet<int> { 700, 501 }).ToList();
+        static List<Problem> Words(TranslationBlock[] blocks, params int[] typed) => Checker.CheckWords(blocks, new Dictionary<int, HashSet<string>> { [700] = ["Ada", "Eva"], [501] = ["Eva", "Ota"] }, typed.ToHashSet()).ToList();
+        var problems = Words(blocks);
         Assert.Equal(["word.500", "word.503"], problems.Select(x => x.Key));
-        Assert.Contains("2 of them", problems[0].Message, StringComparison.Ordinal);
+        Assert.Contains("\"cave\" [word.500] and \"caves\" [word.501]", problems[0].Message, StringComparison.Ordinal);
+        Assert.EndsWith("from Eva", problems[0].Message, StringComparison.Ordinal);
         Assert.Equal(Severity.Error, problems[1].Severity);
+        Assert.EndsWith("Nobody has an answer to both", Words([Block("word.1", "a", "x"), Block("word.2", "b", "X")])[0].Message, StringComparison.Ordinal);
 
         // A form that belongs to two words, once only because the accents don't count
-        problems = Checker.CheckWords([Block("word.1", "a", "krab|kraba"), Block("word.2", "b", "had|hada|KRÁB"), Block("word.3", "c", "kravka|HADA")], new HashSet<int>()).ToList();
+        problems = Words([Block("word.1", "a", "krab|kraba"), Block("word.2", "b", "had|hada|KRÁB"), Block("word.3", "c", "kravka|HADA")]);
         Assert.Equal(["word.2", "word.3"], problems.Select(x => x.Key));
         Assert.All(problems, x => Assert.Equal(Severity.Warning, x.Severity));
+
+        // Words that are on no list
+        problems = Words([Block("word.1", "crab", "krab|kraba"), Block("word.2", "snake", ""), Block("word.3", "cow", "kráva"),
+            Block("talk.1.1", "a crab!", "Vidím kraba!"), Block("talk.1.2", "The Crab", "korýš"), Block("talk.1.3", "crabs", "korýši"), Block("map.1.4", "a crab", ""), Block("talk.1.5", "a cow", "skot")], 1, 2);
+        Assert.Equal(["Note word.1", "Warning talk.1.2", "Warning word.2"], problems.Select(x => $"{x.Severity} {x.Key}"));
+        Assert.Contains("krab, kraba", problems[0].Message, StringComparison.Ordinal);
 
         var files = ModWriter.Build([.. blocks.Take(3), Block("item.1", "a", "b"), Block("item.2", "a", " "), Block("map.7.12", "a", "c"), Block("name.NpcSheet.4", "a", "d")]);
         Assert.Equal(["MapText/001.json", "MapText/007.json", "items.json", "names.json", "word_forms.json", "words2.json"], files.Keys.Union(["MapText/001.json"]).Order(StringComparer.Ordinal));
@@ -183,6 +223,17 @@ public class TranslationToolTests
             var texts = new GameTexts(assets);
             Assert.Equal(texts.Texts.Count, texts.Texts.Select(x => x.Key).Distinct().Count());
             Assert.True(texts.Texts.Count(x => x.IsUsed) > 15000);
+
+            // What the export tells about words that can only be typed
+            Assert.InRange(texts.TypedWords.Count, 60, 120);
+            foreach (var word in texts.Texts.Where(x => x.Key.StartsWith("word.", StringComparison.Ordinal)))
+                Assert.True(!texts.TypedWords.Contains(int.Parse(word.Key.Split('.')[1], CultureInfo.InvariantCulture)) || word.Context.Any(x => x.StartsWith("ONLY TYPED", StringComparison.Ordinal)));
+            Assert.All(texts.TypedWords, x => Assert.NotEmpty(texts.Answers[x]));
+
+            // Christine is met before the texts of the ship
+            var toronto = texts.Texts.Where(x => x.Part == "20_toronto").ToList();
+            Assert.InRange(toronto.FindIndex(x => x.Key.StartsWith("talk.183.", StringComparison.Ordinal)), 0, toronto.FindIndex(x => x.Key.StartsWith("map.300.", StringComparison.Ordinal)));
+            Assert.Contains("Christine", toronto.Find(x => x.Key == "map.300.63")!.Context[1], StringComparison.Ordinal);
 
             var blocks = texts.Texts.GroupBy(x => x.Part).SelectMany(x => TranslationFile.Merge(x, [])).ToList();
             for (int i = 0; i < blocks.Count; i++)

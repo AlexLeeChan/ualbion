@@ -50,20 +50,25 @@ public class GameTexts
     readonly IAssetManager _assets;
     readonly List<GameText> _texts = [];
     readonly Dictionary<string, List<string>> _uses = [];
-    readonly HashSet<int> _usedWords = [];
+    readonly Dictionary<int, HashSet<string>> _answers = [];
+    readonly Dictionary<int, List<string>> _people = []; // Who has an event set
+    readonly HashSet<int> _typedWords = [];
 
     public IReadOnlyList<GameText> Texts => _texts;
 
-    /// <summary>Words that somebody in the game reacts to</summary>
-    public IReadOnlySet<int> WordsWithAnswer => _usedWords;
+    /// <summary>Who has an answer to a word, by its number</summary>
+    public IReadOnlyDictionary<int, HashSet<string>> Answers => _answers;
+
+    /// <summary>Words with an answer that no text puts on the list. The player has to type them after he has read them somewhere</summary>
+    public IReadOnlySet<int> TypedWords => _typedWords;
 
     public GameTexts(IAssetManager assets)
     {
         _assets = assets ?? throw new ArgumentNullException(nameof(assets));
         AddSystemTexts();
-        AddWords();
         AddNames();
         AddTalksAndMaps();
+        AddWords(); // They depend on the texts
     }
 
     static IEnumerable<AssetId> All(AssetType type) => AssetMapping.Global.EnumerateAssetsOfType(type).OrderBy(x => x.Id);
@@ -114,7 +119,14 @@ public class GameTexts
             .GroupBy(x => x.Item2.Argument.Id)
             .ToDictionary(x => x.Key, x => x.Select(y => y.x.ToString().Split('.')[^1]).Distinct().ToList());
 
-        _usedWords.UnionWith(askers.Keys);
+        foreach (var word in sets
+                     .SelectMany(x => x.Set.Events.Select(y => (x.x.Id, y.Event as ActionEvent)))
+                     .Where(x => x.Item2?.ActionType == ActionType.Word)
+                     .GroupBy(x => x.Item2.Argument.Id, x => x.Id))
+            _answers[word.Key] = word.SelectMany(x => _people.GetValueOrDefault(x) ?? []).Select(x => x.Split(" (")[0]).ToHashSet();
+
+        var talks = _texts.Where(x => x.IsUsed && x.Key.Split('.')[0] is "talk" or "map").ToList();
+        var marked = talks.SelectMany(x => Tokeniser.Tokenise(x.Original)).Where(x => x.Token == Token.Word).Select(x => ((string)x.Argument).Trim().ToUpperInvariant()).ToHashSet();
 
         // The spelling in the original decides what is one word, so all of its numbers need the same translation
         foreach (var group in All(AssetType.Word)
@@ -123,11 +135,22 @@ public class GameTexts
                      .GroupBy(x => x.Text.ToUpperInvariant()))
         {
             var who = group.SelectMany(x => askers.GetValueOrDefault(x.Id) ?? []).Distinct().ToList();
-            var context = who.Count == 0 ? "nobody has an answer to it" : $"{who.Count} answers: {string.Join(", ", who.Take(6))}";
+            var context = new List<string> { who.Count == 0 ? "nobody has an answer to it" : $"{who.Count} answers: {string.Join(", ", who.Take(6))}" };
+            if (!marked.Contains(group.Key) && group.Any(x => _answers.GetValueOrDefault(x.Id) is { Count: > 0 }))
+            {
+                _typedWords.UnionWith(group.Select(x => x.Id).Where(x => _answers.GetValueOrDefault(x) is { Count: > 0 }));
+                var places = talks.Where(x => Contains(x.Original, group.First().Text)).DistinctBy(x => x.Original).Select(x => x.Key).ToList();
+                context.Add($"ONLY TYPED, no text puts it on the list. Give the forms that are in the sentences: {(places.Count == 0 ? "it is in no text" : string.Join(' ', places.Take(12)) + (places.Count > 12 ? $" and {places.Count - 12} more" : ""))}");
+            }
+
             foreach (var (id, _) in group)
-                _texts.Add(new GameText($"word.{id}", "04_words", group.First().Text, [context], true));
+                _texts.Add(new GameText($"word.{id}", "04_words", group.First().Text, context, true));
         }
     }
+
+    /// <summary>Is the word in what can be read of a text?</summary>
+    public static bool Contains(string text, string word) =>
+        System.Text.RegularExpressions.Regex.IsMatch(Plain(text), $@"(?<![\p{{L}}\p{{N}}]){System.Text.RegularExpressions.Regex.Escape(word.Trim())}(?![\p{{L}}\p{{N}}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     void AddNames()
     {
@@ -155,7 +178,8 @@ public class GameTexts
         return text.Length > 70 ? text[..67] + "..." : text;
     }
 
-    string NameOf(SheetId id) => id.IsNone || _assets.LoadSheet(id) is not { } sheet ? null : sheet.GetName(Base.Language.English);
+    string NameOf(SheetId id) => id.IsNone || _assets.LoadSheet(id) is not { } sheet ? null : Name(sheet);
+    static string Name(CharacterSheet sheet) => sheet.GetName(Base.Language.English) + sheet.Gender switch { Gender.Female => " (f)", _ => "" }; // Czech verbs need it. Not everybody who is a man there really is one
 
     // Everything that an event refers to in the texts of its own map or conversation
     static IEnumerable<(int Number, string How, SheetId Speaker)> TextsOf(IEvent e)
@@ -228,13 +252,14 @@ public class GameTexts
 
         // Who is met where decides about the file of a conversation. The parts are in order
         var partOfSet = new Dictionary<int, string>();
-        var people = new Dictionary<int, List<string>>();
+        var people = _people;
+        var firstMap = new Dictionary<int, int>(); // Where the owner of a set is met first
         void Meet(SheetId id, string part, string place)
         {
             if (_assets.LoadSheet(id) is not { } sheet)
                 return;
 
-            var who = sheet.GetName(Base.Language.English) + (place == null ? "" : $" ({place})");
+            var who = Name(sheet) + (place == null ? "" : $" ({place})");
             MeetSet(sheet.EventSetId, part, who);
             MeetSet(sheet.WordSetId, part, who);
         }
@@ -259,8 +284,11 @@ public class GameTexts
         foreach (var id in All(AssetType.PartySheet))
             Meet(id, "10_party", null);
 
-        foreach (var (number, map) in maps.Where(x => PartOf(x.Key) != Unused))
+        var order = Parts.SelectMany(x => x.Maps).Concat(maps.Keys).Distinct().Where(maps.ContainsKey).ToList(); // Of the story
+        foreach (var number in order.Where(x => PartOf(x) != Unused))
         {
+            var map = maps[number];
+            var before = partOfSet.Keys.ToHashSet();
             var place = map.Id.ToString().Split('.')[^1];
             foreach (var npc in map.Npcs)
             {
@@ -272,6 +300,9 @@ public class GameTexts
 
             foreach (var e in map.Events.Select(x => x.Event))
                 Change(e, PartOf(number), place);
+
+            foreach (var set in partOfSet.Keys.Where(x => !before.Contains(x)))
+                firstMap[set] = number;
             foreach (var e in map.Events.Select(x => x.Event).OfType<StartDialogueEvent>())
                 Meet(e.NpcId, PartOf(number), place);
         }
@@ -289,12 +320,19 @@ public class GameTexts
             foreach (var node in _assets.LoadEventSet(id)?.Events ?? [])
                 Change(node.Event, partOfSet[id.Id], id.ToString());
 
-        foreach (var id in All(AssetType.EventSet))
-            AddTalk(id, partOfSet.GetValueOrDefault(id.Id), people.GetValueOrDefault(id.Id) ?? []);
+        // In the order of the story: those who are met on a map, then the map itself
+        void AddTalks(IEnumerable<AssetId> ids)
+        {
+            foreach (var id in ids)
+                AddTalk(id, partOfSet.GetValueOrDefault(id.Id), people.GetValueOrDefault(id.Id) ?? []);
+        }
 
-        var order = Parts.SelectMany(x => x.Maps).Concat(maps.Keys).Distinct();
-        foreach (var number in order.Where(maps.ContainsKey))
+        AddTalks(All(AssetType.EventSet).Where(x => !firstMap.ContainsKey(x.Id)));
+        foreach (var number in order)
+        {
+            AddTalks(All(AssetType.EventSet).Where(x => firstMap.TryGetValue(x.Id, out var map) && map == number));
             AddMap(maps[number], PartOf(number));
+        }
     }
 
     HashSet<int> FindReachableMaps(Dictionary<int, BaseMapData> maps)
