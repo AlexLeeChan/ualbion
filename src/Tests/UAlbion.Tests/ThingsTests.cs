@@ -200,6 +200,42 @@ public class ThingsTests
         Assert.False(IsOpen());
     }
 
+    /// <summary>"It's too dangerous here!" stayed on the screen for hours, on the next maps as well</summary>
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReasonDisappearsWithItsMenuTest(bool byAnotherChoice)
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        IText shown = null;
+        var menu = new ContextMenu();
+        _game.Exchange.Attach(new HoverListener(x => shown = x)).Attach(menu);
+        Raise(new ContextMenuEvent(default, new LiteralText("Menu"),
+        [
+            new ContextMenuOption(new LiteralText("Not now"), new HoverTextEvent(new LiteralText("Why")), ContextMenuGroup.Actions, true),
+            new ContextMenuOption(new LiteralText("Now"), null, ContextMenuGroup.Actions)
+        ]));
+
+        void Click(int number)
+        {
+            var button = ConversationPlayer.Descendants(menu).OfType<Button>().ElementAt(number);
+            button.Receive(new HoverEvent(), null);
+            button.Receive(new UiLeftClickEvent(), null);
+            button.Receive(new UiLeftReleaseEvent(), null);
+        }
+
+        Click(0);
+        Assert.NotNull(shown);
+        if (byAnotherChoice)
+            Click(1);
+        else
+            Raise(new CloseWindowEvent()); // Escape
+        Assert.Empty(ConversationPlayer.Descendants(menu));
+        Assert.Null(shown);
+    }
+
+    class HoverListener : Component { public HoverListener(Action<IText> action) => On<HoverTextEvent>(e => action(e.Source)); }
+
     /// <summary>Escape means the question, not the map behind it</summary>
     [GameDataFact]
     public void QuestionHasItsOwnKeysTest()

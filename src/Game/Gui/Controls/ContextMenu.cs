@@ -81,6 +81,7 @@ public class ContextMenu : Dialog
     {
         RemoveAllChildren();
         _event = null;
+        Raise(new HoverTextEvent(null)); // Why something was not possible, as with every window of the original (Exit_Window_object)
         Raise(new PopInputModeEvent());
         if (_wasClockRunning)
             Raise(StartClockEvent.Instance);
