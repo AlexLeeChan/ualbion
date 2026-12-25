@@ -52,26 +52,17 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         return _originals.TryGetValue(Normalise(s), out var ids) ? ids[0] : Parse(s);
     }
 
-    public IEnumerable<WordId> GetHomonyms(WordId word)
+    public IReadOnlyList<IReadOnlyList<WordId>> GetMeanings(WordId word)
     {
         EnsureReady();
-
-        // Both languages can have one word for several words of the other one
-        var result = new SortedSet<int>();
-        var open = new Stack<WordId>([word]);
-        while (open.TryPop(out var id))
-        {
-            if (!_reverse.TryGetValue(id, out var text) || !result.Add(id.Id))
-                continue;
-
-            foreach (var other in _lookup[text])
-                open.Push(other);
-
-            foreach (var other in _originals[_reverseOriginals[id]])
-                open.Push(other);
-        }
-
-        return result.Select(x => new WordId(AssetType.Word, x));
+        return _reverse.TryGetValue(word, out var text)
+            ? _lookup[text]
+                .Select(x => _reverseOriginals[x])
+                .Prepend(_reverseOriginals[word])
+                .Distinct()
+                .Select(IReadOnlyList<WordId> (x) => _originals[x])
+                .ToList()
+            : [];
     }
 
     public ushort? GetMergedIndex(WordId word)

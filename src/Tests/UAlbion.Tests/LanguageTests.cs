@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -16,6 +16,7 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
 using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Menus;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Text;
@@ -309,6 +310,7 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal("Sira x", Format("{SUBJ}{NAME} {GEND x}", Base.PartySheet.Sira)); // Too few
     }
 
+    static List<WordId> Numbers(IWordLookup words, WordId word) => words.GetMeanings(word).SelectMany(x => x).ToList();
     static bool IsMissing(string text) => string.IsNullOrWhiteSpace(text) || text.StartsWith('!');
 
     /// <summary>The spelling decides in the original what is one word. A translation can have less or more spellings, but it must not change what a word leads to.</summary>
@@ -328,8 +330,8 @@ public sealed class LanguageTests : IDisposable
         var english = numbers.Select(x => words.GetMergedIndex(x)).ToList();
         var markers = numbers.Select(x => exchange.Resolve<IAssetManager>().LoadStringSafe(x)).ToList();
         var meanings = markers.Select(x => IsMissing(x) ? WordId.None : words.ParseMarker(x)).ToList();
-        Assert.Equal(numbers.Where((_, i) => !IsMissing(markers[i])), numbers.Where((x, i) => !IsMissing(markers[i]) && words.GetHomonyms(meanings[i]).Contains(x)));
-        Assert.Equal([Word(1185)], words.GetHomonyms(Word(1185)));
+        Assert.Equal(numbers.Where((_, i) => !IsMissing(markers[i])), numbers.Where((x, i) => !IsMissing(markers[i]) && Numbers(words, meanings[i]).Contains(x)));
+        Assert.Equal([Word(1185)], Numbers(words, Word(1185)));
         Assert.Equal(WordId.None, words.Parse("Jirináru"));
         Assert.True(words.Parse("jirinaar") != WordId.None);
 
@@ -337,9 +339,11 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal(english, numbers.Select(x => words.GetMergedIndex(x))); // Saved games have these numbers
         Assert.Equal(meanings, markers.Select(x => IsMissing(x) ? WordId.None : words.ParseMarker(x))); // The markers stay as they are
 
-        Assert.Equal([Word(527), Word(639), Word(1164)], words.GetHomonyms(words.Parse("kouzla")));
-        Assert.Equal([Word(527), Word(639), Word(1164)], words.GetHomonyms(words.Parse("MAGIE")));
-        Assert.Equal([Word(1185), Word(1186)], words.GetHomonyms(words.ParseMarker(markers[1186 - 500])));
+        Assert.Equal([Word(527), Word(639), Word(1164)], Numbers(words, words.Parse("kouzla")));
+        Assert.Equal([Word(527), Word(639), Word(1164)], Numbers(words, words.Parse("MAGIE")));
+        Assert.Equal([Word(1186), Word(1185)], Numbers(words, words.ParseMarker(markers[1186 - 500]))); // Its own meaning first
+        Assert.Equal([Word(1185), Word(1186)], Numbers(words, words.Parse("jeskyně")));
+        Assert.Equal([Word(1186), Word(1185)], Numbers(words, words.Parse(markers[1186 - 500])));
         foreach (var typed in new[] { "Jirinár", "Jířínár", " JIRINÁR ", "jirinar", "Jirináru", "jirinarem", "Jirinaar" })
             Assert.Equal(Word(529), words.Parse(typed));
         Assert.Equal(Word(612), words.Parse("zúmi"));
@@ -373,6 +377,123 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal(unknown, Talk("Kočka"));
     }
 
+    /// <summary>Whoever answers two words of the original gives both answers when the translation has one word for them</summary>
+    [GameDataFact]
+    public void OneWordForTwoAnswersTest()
+    {
+        // The first ones have two answers at some people, the others one for both
+        var pairs = new[] { (570, 540), (639, 638), (509, 511), (727, 728), (736, 742), (1185, 1186), (1187, 1188), (1015, 1016), (503, 619), (1029, 1030) };
+        HeadlessGame StartGame(string language)
+        {
+            var game = new HeadlessGame();
+            game.Exchange.Raise(new SetLanguageEvent(language), null);
+            game.Do(new NewGameEvent(Base.Map.TorontoBegin, 20, 20));
+            return game;
+        }
+
+        var assets = Load(null).Resolve<IAssetManager>();
+        HashSet<int> Answered(SheetId id) => assets.LoadSheet(id) is not { } sheet ? [] : new[] { sheet.EventSetId, sheet.WordSetId }
+            .Where(x => !x.IsNone)
+            .SelectMany(x => assets.LoadEventSet(x)?.Events.Select(y => y.Event).OfType<ActionEvent>().Where(y => y.ActionType == ActionType.Word).Select(y => y.Argument.Id) ?? [])
+            .ToHashSet();
+        var people = AssetMapping.Global.EnumerateAssetsOfType(AssetType.NpcSheet)
+            .Select(x => (Id: (SheetId)x, Words: Answered(x)))
+            .SelectMany(x => pairs.Where(y => x.Words.Contains(y.Item1) && x.Words.Contains(y.Item2)).Select(y => (x.Id, First: y.Item1, Second: y.Item2)))
+            .ToList();
+        var spelling = people.Select(x => assets.LoadStringSafe(Word(x.Second))).ToList();
+        var words = Load(null).Resolve<IWordLookup>();
+        var translation = pairs // As the tool for translators does it: all numbers of a word have the same translation
+            .SelectMany(x => words.GetMeanings(Word(x.Item1))[0].Concat(words.GetMeanings(Word(x.Item2))[0]), (pair, word) => (Text: $"slovo {pair.Item1}", word.Id))
+            .ToList();
+
+        BuildMod();
+        Write("words2.json", translation.Where(x => x.Id < 1000).ToDictionary(x => x.Id, x => x.Text));
+        Write("words3.json", translation.Where(x => x.Id >= 1000).ToDictionary(x => x.Id, x => x.Text));
+        int different = 0, same = 0;
+        for (int i = 0; i < people.Count && (different < 4 || same < 4); i++)
+        {
+            var (id, first, second) = people[i];
+            List<string> Say(string language, string word) => EventCoverageTests.Talk(StartGame(language), id, BlockId.QueryWord, word);
+            var answers = (First: Say("ENGLISH", assets.LoadStringSafe(Word(first))), Second: Say("ENGLISH", spelling[i]));
+            if (!answers.First.SequenceEqual(answers.Second))
+                different++;
+            else if (same++ >= 3)
+                continue;
+
+            foreach (var typed in new[] { $"slovo {first}", spelling[i] }) // The word of the original still works too
+            {
+                var said = Say(Czech, typed);
+                var lost = answers.First.Concat(answers.Second).Except(said).ToList();
+                Assert.True(lost.Count == 0, $"{people[i]} \"{typed}\" lost: {string.Join(" | ", lost)}\nsaid: {string.Join(" | ", said)}");
+                Assert.Equal(said.Distinct().Count(), said.Count); // Two words with one answer: once is enough
+            }
+        }
+
+        Assert.True(different >= 4 && same >= 3, $"{different} {same}");
+    }
+
+    /// <summary>The first answer asks something back. So the second one has to wait until somebody asks again</summary>
+    [GameDataFact]
+    public void SecondAnswerAfterAQuestionTest()
+    {
+        BuildMod();
+        Write("words3.json", new Dictionary<int, string> { [1185] = "jeskyně", [1186] = "jeskyně" });
+        List<string> Ask(int times)
+        {
+            var game = new HeadlessGame();
+            game.Exchange.Raise(new SetLanguageEvent(Czech), null);
+            game.Do(new NewGameEvent(Base.Map.TorontoBegin, 20, 20));
+            var sheet = game.Assets.LoadSheet(Base.NpcSheet.Riko);
+            var set = game.Assets.LoadEventSet(sheet.EventSetId);
+            var texts = game.Assets.LoadStringSet(sheet.EventSetId.ToEventText(), null);
+            texts.SetString(new StringId(sheet.EventSetId.ToEventText(), 200), "Ptám se zpátky{BLOK010}Ano");
+            texts.SetString(new StringId(sheet.EventSetId.ToEventText(), 201), "Druhá odpověď");
+            foreach (var (word, text, location) in new[] { (1185, 200, TextLocation.ConversationQuery), (1186, 201, TextLocation.NoPortrait) })
+            {
+                set.Chains.Add((ushort)set.Events.Count);
+                var answer = new EventNode((ushort)(set.Events.Count + 1), new TextEvent((ushort)text, location, SheetId.None));
+                set.Events.Add(new EventNode((ushort)set.Events.Count, new ActionEvent(ActionType.Word, 0, Word(word), 1)) { Next = answer });
+                set.Events.Add(answer);
+            }
+
+            typeof(EventSet).GetMethod("BuildChainMapping", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(set, null);
+            return EventCoverageTests.Talk(game, Base.NpcSheet.Riko, BlockId.QueryWord, "jeskyně", times);
+        }
+
+        static bool Has(List<string> said, string text) => said.Exists(x => x.Contains(ConversationPlayer.Letters(text), StringComparison.Ordinal));
+        var once = Ask(1);
+        Assert.True(Has(once, "Ptám se zpátky"));
+        Assert.False(Has(once, "Druhá odpověď"));
+        var twice = Ask(2);
+        Assert.True(Has(twice, "Ptám se zpátky"));
+        Assert.True(Has(twice, "Druhá odpověď"));
+    }
+
+    /// <summary>The list of words has one entry for each word of the translation, whatever the original does</summary>
+    [GameDataFact]
+    public void OneEntryForOneWordTest()
+    {
+        BuildMod();
+        Write("words3.json", new Dictionary<int, string> { [1185] = "jeskyně", [1186] = "jeskyně" });
+        var game = new HeadlessGame();
+        List<string> Entries(string language, params (int Word, WordStatus Status)[] known)
+        {
+            game.Exchange.Raise(new SetLanguageEvent(language), null);
+            var window = new ConversationTopicWindow(1);
+            game.Exchange.Attach(window);
+            _ = window.GetWord(known.ToDictionary(x => Word(x.Word), x => x.Status));
+            window.GetSize();
+            var result = Texts(window);
+            window.Remove();
+            return result;
+        }
+
+        var entries = Entries(Czech, (1185, WordStatus.Discussed), (1186, WordStatus.Mentioned));
+        Assert.Single(entries, x => x == "jeskyně");
+        Assert.Equal(3, Entries("ENGLISH", (1185, WordStatus.Discussed), (1186, WordStatus.Mentioned)).Count); // And the entry to type one
+        Assert.Equal(2, entries.Count);
+    }
+
     [GameDataFact]
     public void EveryStoryWordCanBeReachedTest()
     {
@@ -396,8 +517,8 @@ public sealed class LanguageTests : IDisposable
                     continue;
 
                 count++;
-                Assert.Contains(word, words.GetHomonyms(words.Parse(Translate(word.Id)))); // Typed
-                Assert.Contains(word, words.GetHomonyms(words.ParseMarker(spelling))); // Chosen from the list, after a text had the marker
+                Assert.Contains(word, Numbers(words, words.Parse(Translate(word.Id)))); // Typed
+                Assert.Contains(word, Numbers(words, words.ParseMarker(spelling))); // Chosen from the list, after a text had the marker
             }
         }
 

@@ -41,6 +41,7 @@ public class Conversation : GameComponent
     readonly PartyMemberId _partyMemberId;
     readonly ICharacterSheet _npc;
     readonly Dictionary<WordId, WordStatus> _topics = [];
+    readonly HashSet<WordId> _heard = []; // Words of the original that this partner has answered
 
     ITextFormatter _tf;
     ConversationTextWindow _textWindow;
@@ -208,20 +209,8 @@ public class Conversation : GameComponent
                     }
                     else if (!wordId.IsNone)
                     {
-                        var lookup = Resolve<IWordLookup>();
-                        bool triggered = false;
-                        var last = wordId;
-                        foreach (var homonym in lookup.GetHomonyms(wordId))
-                        {
-                            last = homonym;
-                            if (await TriggerWordAction(homonym)) { triggered = true; break; }
-                        }
-                        // TXT-04: mark the CLICKED topic (its _topics key is wordId, the first
-                        // homonym from WordLookup.Parse) as discussed — not the homonym that owned
-                        // the chain, which may be a different id and leave the clicked row Mentioned.
-                        if (triggered)
-                            _topics[wordId] = WordStatus.Discussed;
-                        else if (!await TriggerAction(ActionType.AnyWord, 0, last))
+                        var numbers = Resolve<IWordLookup>().GetMeanings(wordId) is [var own, ..] ? own : null;
+                        if (!await AskAboutWord(wordId) && !await TriggerAction(ActionType.AnyWord, 0, numbers?[^1] ?? wordId))
                             await Say(IsPartnerInParty
                                 ? Base.SystemText.Dialog_ICantTellYouAnythingAboutThisTom
                                 : Base.SystemText.Dialog_ICannotSayAnythingAboutThis);
@@ -398,6 +387,96 @@ public class Conversation : GameComponent
             (int)ConversationPositionLeft.Y,
             null);
         Raise(transitionEvent);
+    }
+
+    /// <summary>
+    /// The original has one meaning for each word and one answer to it. If a translation has the same word for several of them, all the
+    /// answers are given one after the other, each of them once. An answer that asks something back or ends the talk comes before the
+    /// rest, so what has not been heard yet goes first the next time.
+    /// </summary>
+    async AlbionTask<bool> AskAboutWord(WordId wordId)
+    {
+        var meanings = Resolve<IWordLookup>().GetMeanings(wordId);
+        var answers = new List<IGrouping<string, IReadOnlyList<WordId>>>();
+        if (meanings.Count > 1)
+        {
+            answers = meanings
+                .GroupBy(DescribeAnswer)
+                .Where(x => x.Key != null)
+                .OrderBy(x => x.All(y => _heard.Contains(y[0])))
+                .ToList();
+        }
+
+        if (answers.Count == 0) // Then there is nothing but an answer to any word
+            return meanings.Count > 0 && await AskAboutMeaning(meanings[0]);
+
+        bool triggered = false;
+        foreach (var answer in answers)
+        {
+            if (!await AskAboutMeaning(answer.First()))
+                continue;
+
+            triggered = true;
+            foreach (var numbers in answer)
+                Hear(numbers);
+
+            if (_current != null || _done || !IsSubscribed)
+                break;
+        }
+
+        return triggered;
+    }
+
+    async AlbionTask<bool> AskAboutMeaning(IReadOnlyList<WordId> numbers)
+    {
+        foreach (var number in numbers)
+        {
+            if (!await TriggerWordAction(number))
+                continue;
+
+            Hear(numbers);
+            return true;
+        }
+
+        return false;
+    }
+
+    // TXT-04: mark the topic of the list, which is the first number of the word, and not the one that owned the chain
+    void Hear(IReadOnlyList<WordId> numbers)
+    {
+        _heard.Add(numbers[0]);
+        _topics[numbers[0]] = WordStatus.Discussed;
+    }
+
+    /// <summary>What the partner does when he hears a word: the same text for two words that lead to the same, null if he has nothing to say to this one</summary>
+    string DescribeAnswer(IReadOnlyList<WordId> numbers)
+    {
+        foreach (var number in numbers)
+        {
+            foreach (var setId in new[] { _npc.EventSetId, _npc.WordSetId })
+            {
+                var set = setId.IsNone ? null : Assets.LoadEventSet(setId);
+                if (new EventAction(ActionType.Word, 0, number).FindChain(set, ActionRelation.Self) is not { } index)
+                    continue;
+
+                if (((ActionEvent)set!.Events[index].Event).Argument.Id != number.Id) // An answer to any word
+                    break; // The second set isn't asked any more
+
+                var seen = new Dictionary<IEventNode, int>();
+                return $"{setId} {Describe(set.Events[index].Next)}";
+
+                string Describe(IEventNode node)
+                {
+                    if (node == null)
+                        return "";
+                    if (!seen.TryAdd(node, seen.Count))
+                        return $"#{seen[node]}";
+                    return $"{node.Event};{(node is IBranchNode branch ? $"({Describe(branch.NextIfFalse)})" : "")}{Describe(node.Next)}";
+                }
+            }
+        }
+
+        return null;
     }
 
     async AlbionTask<bool> TriggerWordAction(WordId wordId)

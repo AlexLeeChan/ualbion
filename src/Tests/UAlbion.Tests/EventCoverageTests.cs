@@ -466,10 +466,10 @@ public class EventCoverageTests
     static string WordText(HeadlessGame game, int number) => WordText(game, new WordId(AssetType.Word, number));
 
     // Start a conversation, pick one of the standard options, play on and say goodbye
-    internal static List<string> Talk(HeadlessGame game, SheetId partner, BlockId option = BlockId.MainText, string word = null)
+    internal static List<string> Talk(HeadlessGame game, SheetId partner, BlockId option = BlockId.MainText, string word = null, int times = 1)
     {
         Speak(game, Tom, game.Assets.LoadSheet(partner).Languages);
-        var player = new ConversationPlayer(option, word);
+        var player = new ConversationPlayer(option, word, times: times);
         game.Exchange.Attach(player);
         var task = game.Exchange.RaiseA(partner.Type == AssetType.PartySheet
             ? new StartPartyDialogueEvent(new PartyMemberId(AssetType.PartyMember, partner.Id))

@@ -34,13 +34,16 @@ class ConversationPlayer : Component
     readonly BlockId _wanted;
     readonly string _input;
     bool _wasAsked;
+    int _times;
     int _answersGiven;
 
     /// <param name="wanted">The standard option to pick, MainText to just leave</param>
     /// <param name="input">The word to enter, or the name of the item to show</param>
     /// <param name="firstAnswer">Which of its own answers it gives first, the next ones follow in turn</param>
-    public ConversationPlayer(BlockId wanted, string input, int firstAnswer = 0)
+    /// <param name="times">How often it picks the standard option</param>
+    public ConversationPlayer(BlockId wanted, string input, int firstAnswer = 0, int times = 1)
     {
+        _times = times;
         _answersGiven = firstAnswer;
         _wanted = wanted;
         _input = input;
@@ -122,11 +125,11 @@ class ConversationPlayer : Component
 
             var option = _wasAsked ? null : Pick(_wanted);
             if (option != null)
-                _wasAsked = true;
+                _wasAsked = --_times <= 0;
 
             // Say goodbye when it's done. Until then, or when that isn't possible, try one answer after the other
-            if (_wasAsked)
-                option ??= Pick(BlockId.Farewell);
+            if (option == null && _wasAsked)
+                option = Pick(BlockId.Farewell);
             var answers = options.Where(x => x.BlockId is >= (BlockId)10).ToList();
             option ??= answers.Count > 0 ? answers[_answersGiven++ % answers.Count] : Pick(BlockId.Farewell) ?? options[0];
             option.Trigger();

@@ -10,7 +10,12 @@ public interface IWordLookup
 
     /// <summary>The word of a marker in a text. The markers keep the words of the original language in all translations</summary>
     WordId ParseMarker(string s);
-    IEnumerable<WordId> GetHomonyms(WordId word);
+
+    /// <summary>
+    /// What somebody can mean who chose this word: the words of the original, each with all its numbers. The first one is that of the
+    /// word itself. In a translation there are more if several words of the original have the same one.
+    /// </summary>
+    IReadOnlyList<IReadOnlyList<WordId>> GetMeanings(WordId word);
 
     /// <summary>
     /// The number of the word when words with the same spelling are only counted once. Saved games use it
