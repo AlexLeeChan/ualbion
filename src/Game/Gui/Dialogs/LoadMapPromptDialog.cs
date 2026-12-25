@@ -6,14 +6,14 @@ using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Gui.Dialogs;
 
-public class LoadMapPromptDialog : ModalDialog // TODO: Use textbox
+public class LoadMapPromptDialog : QuestionDialog // TODO: Use textbox
 {
     public LoadMapPromptDialog(IText text, int min, int max, int depth = 0) : base(DialogPositioning.Center, depth)
     {
         On<CloseWindowEvent>(_ => Close());
 
         var textSection = new UiText(text);
-        var slider = new Slider(() => Value, x => Value = x, min, max);
+        var slider = new Slider(() => Value ?? min, x => Value = x, min, max);
         var button = new Button(Base.SystemText.MsgBox_OK).OnClick(Close);
         Value = min;
 
@@ -34,13 +34,12 @@ public class LoadMapPromptDialog : ModalDialog // TODO: Use textbox
         AttachChild(new DialogFrame(stack) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
     }
 
-    /*
-    void Respond(int response)
+    protected override void Respond(int number) { } // All of them have three digits
+    protected override void Cancel()
     {
-        Value = response;
+        Value = null;
         Close();
     }
-    */
 
     void Close()
     {
@@ -49,5 +48,6 @@ public class LoadMapPromptDialog : ModalDialog // TODO: Use textbox
     }
 
     public event EventHandler<EventArgs> Closed;
-    public int Value { get; private set; }
+    /// <summary>Null for no map</summary>
+    public int? Value { get; private set; }
 }

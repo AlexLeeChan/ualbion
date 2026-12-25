@@ -13,7 +13,7 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// Show a yes/no dialog box. These should only be created by DialogManager, if any code
 /// needs to prompt the player for a yes/no answer it should raise a YesNoPromptEvent.
 /// </summary>
-class YesNoMessageBox : ModalDialog
+class YesNoMessageBox : QuestionDialog
 {
     void OnButton(bool isYes)
     {
@@ -32,12 +32,6 @@ class YesNoMessageBox : ModalDialog
 
     public YesNoMessageBox(IText text, int depth, ITextFormatter textFormatter) : base(DialogPositioning.Center, depth)
     {
-        On<RespondEvent>(e =>
-        {
-            if (e.Option != 1 && e.Option != 2) return;
-            OnButton(e.Option == 1);
-        });
-
         var body = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };
 
         // Some questions of the maps and conversations bring their own answers, in the blocks 0 and 1 of the text. One alone doesn't count
@@ -69,6 +63,13 @@ class YesNoMessageBox : ModalDialog
         );
 
         AttachChild(new DialogFrame(horizontalPad));
+    }
+
+    protected override void Cancel() => OnButton(false);
+    protected override void Respond(int number)
+    {
+        if (number is 1 or 2)
+            OnButton(number == 1);
     }
 
     public event EventHandler Closed;

@@ -21,6 +21,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     int MaxLayer => Children.OfType<Dialog>().Select(x => (int?)x.Depth).Max() ?? 0;
 
     public bool HasDialogs => Children.OfType<Dialog>().Any();
+    public bool IsOnTop(IDialog dialog) => dialog?.Depth >= MaxLayer;
     public T AddDialog<T>(Func<int, T> constructor) where T : ModalDialog
     {
         ArgumentNullException.ThrowIfNull(constructor);
@@ -144,6 +145,10 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     void OnMapNumberPrompt(LoadMapPromptEvent _)
     {
         var dialog = AttachChild(new LoadMapPromptDialog(new LiteralText("Select map"), 100, 399));
-        dialog.Closed += (_, _) => Raise(new LoadMapEvent((Base.Map)dialog.Value)); // TODO: Include mod maps
+        dialog.Closed += (_, _) =>
+        {
+            if (dialog.Value is { } map)
+                Raise(new LoadMapEvent((Base.Map)map)); // TODO: Include mod maps
+        };
     }
 }

@@ -23,6 +23,7 @@ public class TextPromptDialog : ModalDialog
         On<TextEntryCompleteEvent>(_ => Close());
         On<CloseWindowEvent>(_ => { Value = null; Close(); });
         On<TextEntryAbortEvent>(_ => { Value = null; Close(); });
+        On<UiRightClickEvent>(e => { Value = null; Close(); e.Propagating = false; });
         On<IdleClockEvent>(IdleTick);
         On<TextEntryCharEvent>(e => Value += e.Character);
         On<TextEntryBackspaceEvent>(_ =>

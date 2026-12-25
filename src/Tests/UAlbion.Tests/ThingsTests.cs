@@ -214,9 +214,9 @@ public class ThingsTests
 
         var keys = File.ReadAllText(Path.Combine(GameDataFactAttribute.BasePath, "mods", "Common", "input.json"));
         var section = keys[keys.IndexOf("\"Question\"", StringComparison.Ordinal)..];
-        Assert.Matches("\"Question\": \\{\\s*\"Escape\": \"close_window\"", section);
+        Assert.Matches("\"Question\": \\{\\s*\"Escape\": \"cancel_question\"", section);
 
-        Raise(new CloseWindowEvent());
+        Raise(new CancelQuestionEvent());
         Assert.Empty(_game.Windows.OfType<ItemPromptDialog>());
         Assert.Equal(InputMode.World2D, input.InputMode);
     }
@@ -251,7 +251,7 @@ public class ThingsTests
 
         Assert.Single(_game.Windows.OfType<QuestionDialog>());
         Assert.Equal(InputMode.Question, input.InputMode);
-        Raise(new CloseWindowEvent());
+        Raise(new CancelQuestionEvent());
         Assert.Empty(_game.Windows.OfType<QuestionDialog>());
         Assert.Equal(InputMode.World3D, input.InputMode);
         Assert.True(isAnswered);

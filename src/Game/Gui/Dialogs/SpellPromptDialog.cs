@@ -41,11 +41,6 @@ public class SpellPromptDialog : QuestionDialog
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
         On<UiScrollEvent>(e => Scroll(-Math.Sign(e.Delta)));
-        On<RespondEvent>(e =>
-        {
-            if (e.Option >= 1 && e.Option <= _choices.Count)
-                Choose(e.Option - 1);
-        });
 
         int count = Math.Min(MaxRows, _choices.Count);
         IUiElement list = new GroupingFrame(new FixedSize(RowWidth, count * RowHeight, new VerticalStacker(Enumerable.Range(0, count).Select(BuildRow).ToArray())));
@@ -110,6 +105,13 @@ public class SpellPromptDialog : QuestionDialog
                 Close();
                 break;
         }
+    }
+
+    protected override void Cancel() => Close();
+    protected override void Respond(int number)
+    {
+        if (number >= 1 && number <= _choices.Count)
+            Choose(number - 1);
     }
 
     void Close()

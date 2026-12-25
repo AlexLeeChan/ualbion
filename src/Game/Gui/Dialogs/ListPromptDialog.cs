@@ -39,11 +39,6 @@ public class ListPromptDialog : QuestionDialog
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
         On<UiScrollEvent>(e => Scroll(-Math.Sign(e.Delta)));
-        On<RespondEvent>(e =>
-        {
-            if (e.Option >= 1 && e.Option <= _options.Count)
-                Choose(e.Option - 1);
-        });
 
         int count = Math.Min(MaxRows, _options.Count);
         var rows = Enumerable.Range(0, count).Select(BuildRow).ToArray();
@@ -100,6 +95,13 @@ public class ListPromptDialog : QuestionDialog
 
         Result = index;
         Close();
+    }
+
+    protected override void Cancel() => Close();
+    protected override void Respond(int number)
+    {
+        if (number >= 1 && number <= _options.Count)
+            Choose(number - 1);
     }
 
     void Close()

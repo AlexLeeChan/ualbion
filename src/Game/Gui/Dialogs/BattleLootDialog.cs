@@ -21,7 +21,7 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// carry. Whatever is still here when the window closes is lost, so it asks first, and vital things have to come along.
 /// If there is no room for them, the character screen is open to throw something else away.
 /// </summary>
-public class BattleLootDialog : ModalDialog
+public class BattleLootDialog : QuestionDialog
 {
     const int LinesPerPage = 7; // More don't fit between the experience and the status bar together with the buttons
     readonly List<ItemSlot> _slots;
@@ -154,6 +154,9 @@ public class BattleLootDialog : ModalDialog
         else
             Rebuild();
     }
+
+    protected override void Cancel() => _ = Close();
+    protected override void Respond(int number) { } // Taking something is done with the mouse
 
     async AlbionTask Close()
     {

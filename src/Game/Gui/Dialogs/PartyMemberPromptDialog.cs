@@ -15,33 +15,18 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// </summary>
 class PartyMemberPromptDialog : QuestionDialog
 {
+    readonly ITextFormatter _textFormatter;
+    readonly IReadOnlyList<IPlayer> _members;
+    readonly bool _isMandatory;
+    readonly IReadOnlyDictionary<PartyMemberId, TextId> _refusals;
+
     public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members, bool isMandatory = false, IReadOnlyDictionary<PartyMemberId, TextId> refusals = null)
         : base(DialogPositioning.Center, depth)
     {
-        void Choose(PartyMemberId id)
-        {
-            if (refusals != null && refusals.TryGetValue(id, out var refusal))
-                Raise(new HoverTextEvent(textFormatter.Format(refusal)));
-            else
-                OnButton(id);
-        }
-
-        void Cancel()
-        {
-            if (isMandatory)
-                Raise(new HoverTextEvent(textFormatter.Format(Base.SystemText.PartySelect_SomebodyMUSTLeadTheParty)));
-            else
-                Close();
-        }
-
+        (_textFormatter, _members, _isMandatory, _refusals) = (textFormatter, members, isMandatory, refusals);
         On<DismissMessageEvent>(_ => Cancel());
         On<UiRightClickEvent>(e => { Cancel(); e.Propagating = false; });
         On<CloseWindowEvent>(_ => Cancel());
-        On<RespondEvent>(e =>
-        {
-            if (e.Option >= 1 && e.Option <= members.Count)
-                Choose(members[e.Option - 1].Id);
-        });
 
         var text = textFormatter.Format(promptId);
         var prompt = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };
@@ -93,6 +78,28 @@ class PartyMemberPromptDialog : QuestionDialog
         );
 
         AttachChild(new DialogFrame(horizontalPad));
+    }
+
+    void Choose(PartyMemberId id)
+    {
+        if (_refusals != null && _refusals.TryGetValue(id, out var refusal))
+            Raise(new HoverTextEvent(_textFormatter.Format(refusal)));
+        else
+            OnButton(id);
+    }
+
+    protected override void Cancel()
+    {
+        if (_isMandatory)
+            Raise(new HoverTextEvent(_textFormatter.Format(Base.SystemText.PartySelect_SomebodyMUSTLeadTheParty)));
+        else
+            Close();
+    }
+
+    protected override void Respond(int number)
+    {
+        if (number >= 1 && number <= _members.Count)
+            Choose(_members[number - 1].Id);
     }
 
     void OnButton(PartyMemberId id)

@@ -8,8 +8,9 @@ using UAlbion.Game.Gui.Text;
 
 namespace UAlbion.Game.Gui.Inventory;
 
-public class ItemQuantityDialog : ModalDialog
+public class ItemQuantityDialog : QuestionDialog
 {
+    readonly int _max;
     int _quantity = 1;
 
     public event EventHandler<EventArgs> Closed;
@@ -30,7 +31,7 @@ public class ItemQuantityDialog : ModalDialog
         : base(DialogPositioning.Center, depth)
     {
         On<CloseWindowEvent>(_ => Close());
-        On<RespondEvent>(e => _quantity = Math.Clamp(e.Option, 0, max));
+        _max = max;
 
         IUiElement itemPic = new UiSpriteElement(id) { SubId = subId }; 
         var topStack = new HorizontalStacker(
@@ -58,6 +59,13 @@ public class ItemQuantityDialog : ModalDialog
 
     static string FormatTenths(int x) => $"{x / 10}.{x % 10}"; // todo: i18n
     static string FormatUnits(int x) => x.ToString(CultureInfo.InvariantCulture); // todo: i18n
+
+    protected override void Respond(int number) => _quantity = Math.Clamp(number, 0, _max);
+    protected override void Cancel()
+    {
+        _quantity = 0;
+        Close();
+    }
 
     void Close()
     {

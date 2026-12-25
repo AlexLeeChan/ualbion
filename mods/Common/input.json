@@ -190,7 +190,7 @@
     "Escape": "close_window"
   },
   "Question": {
-    "Escape": "close_window",
+    "Escape": "cancel_question",
     "1": "respond 1",
     "2": "respond 2",
     "3": "respond 3",

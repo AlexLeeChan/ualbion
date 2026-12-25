@@ -37,11 +37,6 @@ public class ItemPromptDialog : QuestionDialog
         On<DismissMessageEvent>(_ => Close());
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
-        On<RespondEvent>(e =>
-        {
-            if (e.Option >= 1 && e.Option <= _options.Count)
-                Choose(e.Option - 1);
-        });
 
         var rows = Enumerable.Range(0, Rows)
             .Select(y => (IUiElement)new HorizontalStacker(Enumerable.Range(y * Columns, Columns).Select(BuildSlot).ToArray()))
@@ -104,6 +99,13 @@ public class ItemPromptDialog : QuestionDialog
 
         Result = index;
         Close();
+    }
+
+    protected override void Cancel() => Close();
+    protected override void Respond(int number)
+    {
+        if (number >= 1 && number <= _options.Count)
+            Choose(number - 1);
     }
 
     void Close()
