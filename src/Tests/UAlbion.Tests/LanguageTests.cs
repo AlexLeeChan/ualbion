@@ -539,6 +539,41 @@ public sealed class LanguageTests : IDisposable
         Assert.Contains(_log, x => x.Contains("Nobody.7", StringComparison.Ordinal));
     }
 
+    /// <summary>What is typed stays in its box, one line with the end of it</summary>
+    [GameDataFact]
+    public void TypedTextStaysInItsBoxTest()
+    {
+        var game = new HeadlessGame();
+        var box = new TextPromptDialog(1);
+        game.Exchange.Attach(box);
+        const string name = "servisní paluba a ještě mnohem delší název uložené hry";
+        foreach (var length in new[] { 0, 9, 15, name.Length })
+        {
+            while (box.Value.Length < length)
+                game.Exchange.Raise(new TextEntryCharEvent(new System.Text.Rune(name[box.Value.Length])), null);
+
+            Measure();
+            var line = Assert.Single(ConversationPlayer.Descendants(box).OfType<UiTextLine>());
+            var shown = Assert.Single(Texts(box));
+            Assert.EndsWith(shown, name[..length], StringComparison.Ordinal);
+            Assert.Equal(length < 20, shown.Length == length);
+            Assert.InRange(line.Width, 0, 153);
+            Assert.Equal(name[..length], box.Value);
+        }
+
+        Assert.True(Texts(box)[0].Length > 25);
+        for (int i = 0; i < name.Length - 9; i++)
+            game.Exchange.Raise(new TextEntryBackspaceEvent(), null);
+        Measure();
+        Assert.Equal(["servisní "], Texts(box));
+
+        void Measure()
+        {
+            foreach (var text in ConversationPlayer.Descendants(box).OfType<UiText>().ToList())
+                text.GetSize();
+        }
+    }
+
     [GameDataFact]
     public void EveryStoryWordCanBeReachedTest()
     {

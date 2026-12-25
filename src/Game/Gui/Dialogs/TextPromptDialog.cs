@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Config;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
@@ -11,6 +12,8 @@ namespace UAlbion.Game.Gui.Dialogs;
 
 public class TextPromptDialog : ModalDialog
 {
+    const int Width = 162;
+    const int CursorWidth = 5;
     readonly DynamicText _textSource;
     readonly TextBlock _block;
     readonly UiRectangle _cursor;
@@ -33,14 +36,14 @@ public class TextPromptDialog : ModalDialog
         // Cursor: 5x8, white, period ~280ms
 
         _block = new TextBlock(value ?? "");
-        _textSource = new DynamicText( () => [new TextBlock(Value)]);
+        _textSource = new DynamicText(() => [new TextBlock(GetVisiblePart()) { ArrangementFlags = TextArrangementFlags.NoWrap }]);
         _cursor = new UiRectangle(CommonColor.Transparent)
         {
-            DrawSize = new Vector2(5, 8),
-            MeasureSize = new Vector2(5, 8),
+            DrawSize = new Vector2(CursorWidth, 8),
+            MeasureSize = new Vector2(CursorWidth, 8),
         };
 
-        IUiElement stack = new FixedSize(162, 13,
+        IUiElement stack = new FixedSize(Width, 13,
             new ButtonFrame(
                 new HorizontalStacker(
                     new NonGreedy(new UiText(_textSource)),
@@ -54,6 +57,17 @@ public class TextPromptDialog : ModalDialog
             stack = new VerticalStacker(new Spacing(0, 3), new UiText(title), new Spacing(0, 3), new HorizontalStacker(new Spacing(3, 0), stack, new Spacing(3, 0)), new Spacing(0, 3));
 
         AttachChild(new DialogFrame(stack) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
+    }
+
+    // One line, always with its end. What is too long goes out of sight at the beginning
+    string GetVisiblePart()
+    {
+        const int room = Width - 4 - CursorWidth; // Without the frame
+        var texts = TryResolve<ITextManager>();
+        var text = Value ?? "";
+        while (texts != null && text.Length > 0 && texts.Measure(new TextBlock(text)).X > room)
+            text = text[1..];
+        return text;
     }
 
     void IdleTick(IdleClockEvent obj)
