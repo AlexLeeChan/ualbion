@@ -15,7 +15,7 @@ public class TextEntryInputMode : Component
 
         foreach (var ke in e.KeyEvents)
         {
-            if (!ke.Down)
+            if (!ke.Down || InputBinder.IsForWindow(ke.Physical, ke.Modifiers))
                 continue;
 
             switch (ke.Physical)

@@ -96,6 +96,8 @@ public sealed class ScreenTests : IDisposable
         new Rectangle(Vars.WindowPosX.Read(Settings), Vars.WindowPosY.Read(Settings), Vars.WindowWidth.Read(Settings), Vars.WindowHeight.Read(Settings)),
         Vars.WindowMaximized.Read(Settings), Vars.Fullscreen.Read(Settings));
 
+    static bool OnDisk => System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(HeadlessGame.SettingsDir, "settings.json"))).RootElement.TryGetProperty("Core.UI.Fullscreen", out var x) && x.GetBoolean();
+
     // The keys
 
     void BeginKeys(InputMode mode = InputMode.World2D)
@@ -135,10 +137,93 @@ public sealed class ScreenTests : IDisposable
                 Press(key, modifiers, repeats);
                 Assert.Equal(!before, window.IsFullscreen);
                 Assert.Equal(window.IsFullscreen, Saved.IsFullscreen);
+                Assert.Equal(window.IsFullscreen, OnDisk); // At once. Who knows how the game ends
             }
         }
 
         Assert.Equal(6, window.Changes);
+    }
+
+    /// <summary>
+    /// While a text is typed no key does anything but write. AltGr+1 is a tilde on a Czech keyboard and set the language to English, as AltGr counts as Alt for
+    /// the full screen. All bindings are tried with every way to press them, but for Alt+Enter and Alt+F4 with a real Alt, which are for the window. They
+    /// don't end the text either.
+    /// </summary>
+    [GameDataFact]
+    public void KeysOnlyWriteWhileATextIsTyped()
+    {
+        var log = new Listener();
+        var exchange = new EventExchange(log);
+        exchange.Register<Formats.IAssetManager>(Game.Exchange.Resolve<Formats.IAssetManager>());
+        exchange.Attach(new InputManager()).Attach(new InputBinder()).Attach(new TextEntryInputMode());
+        exchange.Attach(new AdHocComponent("steps", x => { x.On<PartyMoveEvent>(e => log.Seen.Add(e)); x.On<PartyMove3DEvent>(e => log.Seen.Add(e)); })); // These aren't logged
+        string[] Type(Key key, ModifierKeys modifiers)
+        {
+            log.Seen.Clear();
+            foreach (var (isDown, isRepeated) in ((bool, bool)[])[(true, false), (true, true), (false, false)])
+                exchange.Raise(new KeyboardInputEvent { KeyEvents = [new KeyEvent(0, 0, isDown, isRepeated, key, default, modifiers)], InputEvents = [] }, null);
+            return log.Seen.Where(x => x is not KeyboardInputEvent).Select(x => x.ToString()).ToArray();
+        }
+
+        const ModifierKeys altGr = ModifierKeys.LeftControl | ModifierKeys.RightAlt;
+        ModifierKeys[] all =
+        [
+            ModifierKeys.None, ModifierKeys.LeftShift, ModifierKeys.LeftControl, ModifierKeys.RightControl, ModifierKeys.LeftAlt, ModifierKeys.RightAlt, altGr,
+            ModifierKeys.LeftControl | ModifierKeys.LeftAlt, ModifierKeys.LeftControl | ModifierKeys.LeftShift, altGr | ModifierKeys.LeftShift
+        ];
+
+        var keys = Enum.GetValues<Key>().Distinct().Where(x => x != Key.Unknown).ToList();
+        int Count() => keys.Sum(key => all.Count(m => Type(key, m).Length > 0));
+        Assert.True(Count() > 40); // On the map
+        Assert.Equal(["set_language \"ENGLISH\""], Type(KeyHelper.KeyForDigit(1), altGr));
+
+        exchange.Raise(new PushInputModeEvent(InputMode.TextEntry), null);
+        foreach (var key in keys)
+        {
+            foreach (var modifiers in all)
+            {
+                bool isAlt = modifiers is ModifierKeys.LeftAlt or ModifierKeys.RightAlt;
+                string[] expected = key switch
+                {
+                    Key.F4 when isAlt => ["quit"],
+                    Key.Return or Key.KeypadEnter when isAlt => ["e:toggle_fullscreen"],
+                    Key.Backspace => [new TextEntryBackspaceEvent().ToString(), new TextEntryBackspaceEvent().ToString()],
+                    Key.Escape => [new TextEntryAbortEvent().ToString(), new TextEntryAbortEvent().ToString()],
+                    Key.Return => [new TextEntryCompleteEvent().ToString(), new TextEntryCompleteEvent().ToString()],
+                    _ => []
+                };
+
+                var seen = Type(key, modifiers);
+                Assert.True(expected.SequenceEqual(seen), $"{modifiers} + {key}: {string.Join("; ", seen)}");
+            }
+        }
+
+        exchange.Raise(new PopInputModeEvent(), null);
+        Assert.Equal(["set_language \"ENGLISH\""], Type(KeyHelper.KeyForDigit(1), ModifierKeys.LeftAlt));
+    }
+
+    sealed class Listener : ILogExchange
+    {
+        public List<IEvent> Seen { get; } = [];
+        public void Attach(EventExchange exchange) { }
+        public void Remove() { }
+        public void Receive(IEvent e, object sender) => Seen.Add(e);
+        public bool IsActive { get; set; }
+        public bool IsSubscribed => true;
+        public int ComponentId => -1;
+        public void EnqueueEvent(IEvent e) { }
+        public event EventHandler<LogEventArgs> Log { add { } remove { } }
+    }
+
+    /// <summary>[ and ] and the like go on while they are held, only those with Shift, Ctrl or Alt don't</summary>
+    [GameDataFact]
+    public void AHeldKeyRepeats()
+    {
+        int steps = 0;
+        Game.Exchange.Attach(new AdHocComponent("steps", x => x.On<MagnifyEvent>(_ => steps++)));
+        BeginKeys();
+        Press(Key.RightBracket, ModifierKeys.None, 10);
+        Assert.Equal(11, steps);
     }
 
     /// <summary>The same for all other keys that need another one</summary>
@@ -207,6 +292,9 @@ public sealed class ScreenTests : IDisposable
         Assert.Equal((other, true, false), Saved);
         window.Restore();
         Assert.Equal((other, false, false), Saved);
+        window.IsMinimized = true;
+        Assert.Equal((other, false, false), Saved);
+        window.IsMinimized = false;
         Assert.Equal([true, false, true, true, false], _changes);
     }
 
@@ -352,7 +440,7 @@ public sealed class ScreenTests : IDisposable
         Assert.InRange(window.PictureScale.X / window.PictureScale.Y, 0.998f, 1.002f);
         Assert.True(window.PixelWidth >= width && window.PixelHeight >= height); // Nothing is drawn coarser than the window
 
-        Assert.True(window.PictureScale == Vector2.One || window.PictureScale.X >= 1.99f, $"{window.PictureScale}");
+        Assert.True(window.PictureScale == Vector2.One || window.PictureScale.X >= (scale < 5 ? 1.99f : 1), $"{window.PictureScale}");
 
         // In the middle, with the status bar at the lower edge
         Assert.InRange(toWindow(new Vector2(180, 240)).X, width / 2f - 1, width / 2f + 1);
@@ -367,12 +455,40 @@ public sealed class ScreenTests : IDisposable
             Assert.InRange(picture.Y, 0, window.PixelHeight);
         }
 
+        // The game can put the pointer somewhere as well
+        foreach (var picture in (Vector2[])[Vector2.Zero, window.Size, window.Size / 3])
+            Assert.InRange((WindowHolder.ToWindow(picture, window) - new Vector2(picture.X / window.PixelWidth * width, picture.Y / window.PixelHeight * height)).Length(), 0, 0.01f);
+
         foreach (var ui in (Vector2[])[new(0, 0), new(359, 0), new(0, 239), new(359, 239), new(180, 192)])
             Assert.InRange((toUi(toWindow(ui)) - ui).Length(), 0, 0.02f);
 
         // Every pixel of the original covers equally many of the picture
         for (int i = 0; i < 360; i++)
             Assert.Equal(window.GuiScale, window.UiToPixel(new Rectangle(i, 0, 1, 1)).Width);
+    }
+
+    /// <summary>In windows of any size: 8.999999 is 9</summary>
+    [Fact]
+    public void NothingIsCutOff()
+    {
+        var window = Open(720, 480);
+        for (int width = 720; width < 4000; width++)
+        {
+            window.Resize(width, width * 9 / 16);
+            var scale = window.GuiScale;
+            Assert.Equal((200 * scale, 77 * scale), (window.UiToPixel(new Rectangle(0, 0, 200, 77)).Width, window.UiToPixel(new Rectangle(0, 0, 200, 77)).Height));
+        }
+    }
+
+    /// <summary>A maximised window with 4K was drawn with 8K</summary>
+    [Fact]
+    public void LargeScreensAreNotDrawnTwiceAsLarge()
+    {
+        foreach (var (width, height) in ((int, int)[])[(3840, 2050), (3840, 2160), (3840, 1600), (3440, 1370), (2560, 1370), (2560, 1080), (1920, 1080), (1800, 1199), (5120, 2800)])
+        {
+            var window = Open(width, height);
+            Assert.InRange((long)window.PixelWidth * window.PixelHeight, (long)width * height, Math.Max(5120L * 2160, (long)width * height * 3 / 2));
+        }
     }
 
     /// <summary>The mouse of Windows hits what is seen there, up to the corners of the screen</summary>
@@ -407,6 +523,8 @@ public sealed class ScreenTests : IDisposable
     [InlineData(1366, 768, "4 5 7", "1.83 2.29 3.2")]
     [InlineData(2560, 1440, "3 4 6", "3 4 6")]
     [InlineData(3840, 2160, "4 6 9", "4 6 9")]
+    [InlineData(3840, 2050, "4 6 9", "3.8 5.69 8.54")]
+    [InlineData(2560, 1370, "3 4 6", "2.85 3.81 5.71")]
     public void TheMapHasThreeSizes(int width, int height, string drawn, string seen)
     {
         ((GameWindow)Game.Exchange.Resolve<IGameWindow>()).ResizeWindow(width, height);
@@ -415,12 +533,23 @@ public sealed class ScreenTests : IDisposable
         var window = Game.Exchange.Resolve<IGameWindow>();
         Vector2? middle = null;
         var camera = Game.Exchange.Resolve<ISceneManager>().ActiveScene.Camera;
+        Vector2 OnScreen(float x, float y)
+        {
+            camera.Viewport = window.Size; // Otherwise done when something is drawn
+            var norm = camera.ProjectWorldToNorm(new Vector3(x, y, 0));
+            return window.NormToPixel(new Vector2(norm.X, norm.Y)) / window.PictureScale;
+        }
         for (int size = 2; size >= 0; size--)
         {
             V.User.Gameplay.MapSize.Write(Settings, size);
             Game.Run(0.2f);
             Assert.Equal(float.Parse(drawn.Split(' ')[size], CultureInfo.InvariantCulture), camera.Magnification);
             Assert.Equal(float.Parse(seen.Split(' ')[size], CultureInfo.InvariantCulture), camera.Magnification / window.PictureScale.X, 0.01f);
+
+            // And so it is on the screen, not only in the numbers: squares are square and as large as that
+            var (corner, right, below) = (OnScreen(1900, 1900), OnScreen(1916, 1900), OnScreen(1900, 1916));
+            Assert.Equal(16 * camera.Magnification / window.PictureScale.X, right.X - corner.X, 0.1f);
+            Assert.Equal(16 * camera.Magnification / window.PictureScale.Y, Math.Abs(below.Y - corner.Y), 0.1f); // Which way is down depends on the card
 
             // The party stays where it was in the picture
             var seenMiddle = new Vector2(camera.Position.X, camera.Position.Y - 24 * window.GuiScale / camera.Magnification); // Above the status bar
@@ -437,6 +566,9 @@ public sealed class ScreenTests : IDisposable
         Assert.Equal(window.GuiScale, camera.Magnification, 0.001f);
         Raise(new ScriptEndedEvent());
         Assert.Equal(float.Parse(drawn.Split(' ')[1], CultureInfo.InvariantCulture), camera.Magnification);
+        Raise(new SceneViewEvent()); // And back, when nothing was changed
+        Raise(new ScriptEndedEvent());
+        Assert.Equal(float.Parse(drawn.Split(' ')[1], CultureInfo.InvariantCulture), camera.Magnification);
 
         // With the keys one can still look closer, until the window or the choice is another one
         Raise(new MagnifyEvent(1));
@@ -445,6 +577,29 @@ public sealed class ScreenTests : IDisposable
         V.User.Gameplay.MapSize.Write(Settings, 0);
         Game.Run(0.1f);
         Assert.Equal(float.Parse(drawn.Split(' ')[0], CultureInfo.InvariantCulture), camera.Magnification);
+    }
+
+    /// <summary>The window becomes the full screen during a scene, or the other way round: the map stays as large as the interface, and is right again afterwards</summary>
+    [GameDataFact]
+    public void AnotherWindowDuringAScene()
+    {
+        var window = (GameWindow)Game.Exchange.Resolve<IGameWindow>();
+        window.ResizeWindow(1440, 960);
+        Game.Do("new_game Map.Nakiridaani 120 120");
+        Game.Run(0.1f);
+        var camera = Game.Exchange.Resolve<ISceneManager>().ActiveScene.Camera;
+        Raise(new SceneViewEvent());
+        foreach (var (width, height, drawn) in ((int, int, int)[])[(1920, 1080, 9), (1440, 960, 4), (1366, 768, 7), (1920, 1080, 9)])
+        {
+            window.ResizeWindow(width, height);
+            Game.Run(0.1f);
+            Assert.Equal(drawn, window.GuiScale);
+            Assert.Equal(drawn, camera.Magnification, 0.001f);
+        }
+
+        Raise(new ScriptEndedEvent());
+        Game.Run(0.1f);
+        Assert.Equal(6, camera.Magnification);
     }
 
     /// <summary>Without a fraction nothing is resampled at all</summary>

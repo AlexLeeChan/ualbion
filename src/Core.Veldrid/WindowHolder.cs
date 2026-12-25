@@ -131,6 +131,10 @@ sealed class WindowHolder : Component, IDisposable
     }
 
     public void Dispose() => _window?.Close();
+
+    /// <summary>The game counts in pixels of its picture, Windows in those of the window. The other way round it is done by the InputRouter</summary>
+    internal static Vector2 ToWindow(Vector2 picture, IGameWindow window) => picture / (window?.PictureScale ?? Vector2.One);
+
     public void PumpEvents(double deltaSeconds)
     {
         SetTitle();
@@ -146,7 +150,7 @@ sealed class WindowHolder : Component, IDisposable
         {
             using (PerfTracker.FrameEvent("Warping mouse"))
             {
-                var position = _pendingCursorUpdate.Value / (TryResolve<IGameWindow>()?.PictureScale ?? Vector2.One);
+                var position = ToWindow(_pendingCursorUpdate.Value, TryResolve<IGameWindow>());
                 Sdl2Native.SDL_WarpMouseInWindow(_window.SdlWindowHandle, (int)position.X, (int)position.Y);
 
                 _pendingCursorUpdate = null;

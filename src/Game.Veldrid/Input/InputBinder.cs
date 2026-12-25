@@ -120,6 +120,16 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             _ => false
         };
 
+    /// <summary>
+    /// Whoever types a text wants letters, and with AltGr (Ctrl + Alt) there are many: on a Czech keyboard AltGr+1 is a tilde. Only Alt+Enter and Alt+F4 are
+    /// for the window and not for the text
+    /// </summary>
+    internal static bool IsForWindow(Key key, ModifierKeys modifiers) =>
+        key is Key.Return or Key.KeypadEnter or Key.F4 && (modifiers & Alt) != 0 && (modifiers & Ctrl) == 0;
+
+    const ModifierKeys Alt = ModifierKeys.LeftAlt | ModifierKeys.RightAlt;
+    const ModifierKeys Ctrl = ModifierKeys.LeftControl | ModifierKeys.RightControl;
+
     string FindAction(InputMode mode, Key key, ModifierKeys modifiers)
     {
         var binding = new KeyBinding(key, modifiers);
@@ -151,10 +161,10 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             if (IsModifier(keyEvent.Physical))
                 continue;
 
-            var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
-            if (mode == InputMode.TextEntry)
+            if (inputManager.InputMode == InputMode.TextEntry && !IsForWindow(keyEvent.Physical, keyEvent.Modifiers))
                 continue;
 
+            var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
             if (FindAction(mode, keyEvent.Physical, keyEvent.Modifiers) is not { } action)
                 continue;
 
@@ -182,6 +192,9 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             var actionEvent = Event.Parse(action, out var error);
             Raise(actionEvent ?? new LogEvent(LogLevel.Error, $"The action \"{action}\" could not be parsed: {error}"));
         }
+
+        if (inputManager.InputMode == InputMode.TextEntry)
+            return;
 
         // Handle continuous bindings
         foreach (var key in _pressedKeys)

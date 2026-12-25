@@ -29,7 +29,8 @@ public class GameWindow : ServiceComponent<IGameWindow>, IGameWindow
     /// How large the picture is drawn for a window of this size. The interface has to fill the window up to its height (or its width, if the window is narrower
     /// than 3:2), whatever that is as a multiple of the original, e.g. 4.5. But letters and small pictures are only even in a whole multiple. So the
     /// picture is drawn at least twice as large as the window, in a whole multiple (9), and only as a whole it is brought to the size of the window. Twice, as
-    /// then the map also has whole multiples to choose from (see <see cref="Oversampling"/>) and HD pictures lose nothing. Everything in the game counts in
+    /// then the map also has whole multiples to choose from (see <see cref="Oversampling"/>) and HD pictures lose nothing. On large screens the next whole
+    /// multiple is enough: a maximised window with 4K would be drawn with 8K. Everything in the game counts in
     /// pixels of this picture; only what comes from the real window has to be converted, see <see cref="PictureScale"/>
     /// </summary>
     public static (int Width, int Height) GetPictureSize(int width, int height, int uiWidth, int uiHeight)
@@ -42,9 +43,11 @@ public class GameWindow : ServiceComponent<IGameWindow>, IGameWindow
         if (whole >= 1 && Math.Min(width - whole * uiWidth, height - whole * uiHeight) < 2) // Nothing to gain, and nothing is resampled
             return (width, height);
 
-        double factor = Math.Ceiling(2 * scale - 0.001) / scale;
+        double factor = Math.Ceiling((scale < LargeScale ? 2 : 1) * scale - 0.001) / scale;
         return ((int)Math.Round(width * factor), (int)Math.Round(height * factor));
     }
+
+    const double LargeScale = 5; // From here on once as large. 4.5 is 1920 x 1080
 
     /// <summary>The real window has another size</summary>
     public void ResizeWindow(int width, int height)
