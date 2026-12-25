@@ -445,7 +445,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         // state.Time each frame, so it never sees the jump as a crossing.)
         // What an hour brings is over before the next one begins. If it leads the party to another map,
         // e.g. to the feast in the town hall, then nobody waits or sleeps any longer.
-        for (int i = 0; i < hours && _game == game && MapId == map; i++)
+        for (int i = 0; i < hours && _game == game && MapId == map && !_isOver; i++)
         {
             var before = Time;
             _game.ElapsedTime += TimeSpan.FromHours(1);

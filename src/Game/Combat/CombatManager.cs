@@ -169,6 +169,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         Raise(new Audio.GameOverMusicEvent());
         await RaiseA(new PlayAnimationEvent(Base.Video.GameOver, 0, 0, 1, 3, 0, 0));
         await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_DeathEndsTheJourneyEveryoneInThePartyIsFatallyWoundedTheyDieSoonAfterwards));
+        Raise(new ShowMapEvent()); // Takes the last picture of the film away, it would lie over that of the menu
         Raise(new PushSceneEvent(SceneId.MainMenu));
     }
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
@@ -11,6 +12,7 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Game;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
+using UAlbion.Game.Scenes;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -150,6 +152,42 @@ public class NightTests
             game.Run(0.5f);
             Assert.False(IsCampFireShown(game));
         });
+    }
+
+    /// <summary>
+    /// Everybody dies in his sleep, after the menu at the bed has stopped the clock. The night is over with it, and the time stands still in the main
+    /// menu, until another game begins. There nothing covers the picture of the menu
+    /// </summary>
+    [GameDataFact]
+    public void TimeStandsStillAfterTheEnd()
+    {
+        var game = InTheHouseOfTheHunters();
+        var clock = game.Exchange.Resolve<IClock>();
+        InHour(game, 2, () => Raise(game, Event.Parse("change Target.Everyone Health SetToMinimum", out _)));
+        Assert.True(clock.IsRunning);
+        var before = game.State.Time;
+        var bed = new Bed();
+        game.Exchange.Attach(bed);
+        bed.Sleep(8);
+        Assert.False(clock.IsRunning);
+        Until(game, () => game.Scene == SceneId.MainMenu);
+        game.Run(1);
+        Assert.True(game.Observer.IsGameOver);
+        Assert.False(clock.IsRunning);
+        Assert.Equal(2, (game.State.Time - before).TotalHours, 0.01);
+        Assert.False(game.Exchange.Resolve<IVideoManager>().IsMapFrozen); // The last picture of the film
+
+        game.Do("new_game Map.HunterClan 64 62");
+        before = game.State.Time;
+        game.Run(1);
+        Assert.True(clock.IsRunning);
+        Assert.True(game.State.Time > before);
+    }
+
+    /// <summary>The menu of a bed stops the clock and waits for the end of the night</summary>
+    sealed class Bed : GameComponent
+    {
+        public void Sleep(ushort hours) => _ = WithFrozenClock(this, x => x.RaiseA(new RestEvent(hours)));
     }
 
     /// <summary>Another game begins while hours pass. There people get tired like everybody else</summary>

@@ -24,15 +24,22 @@ public class GameClock : ServiceComponent<IClock>, IClock
     int _totalFastTicks;
     float _stoppedMs;
     bool _isRunning;
+    bool _isOver;
 
     public GameClock()
     {
-        On<StartClockEvent>(_ => IsRunning = true);
+        On<StartClockEvent>(_ => IsRunning = !_isOver);
         On<StopClockEvent>(_ => IsRunning = false);
         On<ToggleClockEvent>(_ => IsRunning = !IsRunning);
         On<EngineUpdateEvent>(OnEngineUpdate);
+        On<GameOverEvent>(_ => // Whoever has stopped the clock before may still want it to go on, e.g. the menu at the bed
+        {
+            _isOver = true;
+            IsRunning = false;
+        });
         On<SessionEndingEvent>(_ =>
         {
+            _isOver = false;
             // Otherwise the clock of the next game would stop when the update is over
             _currentUpdate = null;
             _ticksRemaining = 0;
@@ -46,7 +53,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
             if (_currentUpdate != null) { Warn($"Ignoring {e} - already running another update event"); return AlbionTask.CompletedTask; }
 
             // Behind pictures and animations the map stands still (Script_MainLoop)
-            if (e.Cycles <= 0 || TryResolve<IVideoManager>() is { IsMapFrozen: true })
+            if (_isOver || e.Cycles <= 0 || TryResolve<IVideoManager>() is { IsMapFrozen: true })
                 return AlbionTask.CompletedTask;
 
             GameTrace.Log.ClockUpdating(e.Cycles);
