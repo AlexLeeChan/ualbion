@@ -87,7 +87,7 @@ class NpcManager2D : Component
         _peace = Math.Max(_peace - passed, 0);
         for (int i = passed - 1; i >= 0; i--)
             foreach (var npc in _npcs)
-                if (npc is { IsActive: true })
+                if (npc is { IsActive: true } && (i == 0 || !npc.HasPath)) // After a rest nobody is so many squares further on his round trip
                     npc.BeginStep(StepOfDay(now - i), _peace);
 
         float progress = (float)(time.Ticks % TicksPerStep) / TicksPerStep;
@@ -237,23 +237,24 @@ class NpcManager2D : Component
             };
 
             AttachChild(_npcs[index]);
-            StartPath(_npcs[index], false);
+            StartPath(_npcs[index], initialise);
         }
 
         game.MapIdForNpcs = _logicalMap.Id;
     }
 
-    // Those with a plan are at once where they have to be
-    void StartPath(Npc2D npc, bool appears)
+    // Those with a plan are at once where they have to be, those on a round trip stand at its beginning until the next step
+    void StartPath(Npc2D npc, bool begins)
     {
-        if (npc.State.MovementType == NpcMovement.Waypoints2 && appears)
-            npc.State.WaypointIndex = 0;
-
-        if (npc.State.MovementType is not (NpcMovement.Waypoints or NpcMovement.Waypoints2))
+        if (!npc.HasPath)
             return;
 
         var time = Resolve<IGameState>().Time;
-        npc.BeginStep(StepOfDay(time.Ticks / TicksPerStep), 0);
+        if (npc.State.MovementType == NpcMovement.Waypoints)
+            npc.BeginStep(StepOfDay(time.Ticks / TicksPerStep), 0);
+        else if (begins)
+            npc.BeginTrip();
+
         if (npc.IsActive)
             npc.Move((float)(time.Ticks % TicksPerStep) / TicksPerStep);
     }

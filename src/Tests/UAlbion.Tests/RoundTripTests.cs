@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Core;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets.Sheets;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
+using UAlbion.Game.Events;
+using UAlbion.Game.Scenes;
+using UAlbion.Game.State;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace UAlbion.Tests;
+
+/// <summary>
+/// Balls of fire, blades and others on a round trip that doesn't depend on the time of day. They had the wrong rhythm, as
+/// they didn't begin again when an event switched them off and on, and flew on through the walls at the end of their way.
+/// </summary>
+[Collection(GameDataCollection.Name)]
+public class RoundTripTests(ITestOutputHelper output)
+{
+    const float SecondsPerStep = 2; // In 3D
+
+    sealed class Watcher : Component
+    {
+        public int Steps { get; private set; }
+        public List<int> Hits { get; } = []; // The step of each
+        public Watcher()
+        {
+            On<StepElapsedEvent>(_ => Steps++);
+            On<TrapEvent>(_ => Hits.Add(Steps));
+        }
+    }
+
+    static (HeadlessGame Game, Watcher Watcher) Play(string start)
+    {
+        var game = new HeadlessGame(true);
+        game.Do($"new_game {start}");
+        var watcher = new Watcher();
+        game.Exchange.Attach(watcher);
+        game.Observer.Errors.Clear();
+        return (game, watcher);
+    }
+
+    // Nobody dies, and texts are read at once
+    static void Go(HeadlessGame game, float seconds, Action afterEveryPicture = null)
+    {
+        for (float t = 0; t < seconds; t += 1 / 30.0f)
+        {
+            var life = ((CharacterSheet)game.State.GetSheet(((PartyMemberId)Base.PartyMember.Tom).ToSheet())).Combat.LifePoints;
+            (life.Max, life.Current) = (9000, 9000);
+            game.Run(1 / 60.0f); // One picture
+            game.Exchange.Raise(new DismissMessageEvent(), null);
+            afterEveryPicture?.Invoke();
+        }
+    }
+
+    static BaseMapData Data(HeadlessGame game) => (BaseMapData)game.Exchange.Resolve<IMapManager>().Current.MapData;
+    static bool IsOnTrip(MapNpc npc) => !npc.Id.IsNone && npc.Movement == NpcMovement.Waypoints2;
+    static Npc3D Person(HeadlessGame game, int number) => game.Exchange.Resolve<INpcBodies>().All.First(x => x.Number == number);
+
+    // Up to the first entry that is empty or outside of the map. Two people of map 157 have an empty one at the beginning, that doesn't end the trip
+    static List<NpcWaypoint> Trip(BaseMapData map, MapNpc npc)
+    {
+        bool isOnMap(NpcWaypoint p) => p is { X: > 0, Y: > 0 } && p.X < map.Width && p.Y < map.Height;
+        return npc.Waypoints.Where((p, i) => i > 0 || isOnMap(p)).TakeWhile(isOnMap).ToList();
+    }
+
+    /// <summary>
+    /// The party stands still. 29,32 and 30,32 are measured in the original: there a ball is sent back by the square 29,
+    /// so it never gets to 30. On 28 it burns twice: when it comes, and with the step that begins while it is still there.
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(29, 32, 0.5)]
+    [InlineData(30, 32, 0)]
+    [InlineData(28, 32, 1)]
+    [InlineData(27, 24, 0.5)]
+    [InlineData(9, 38, 0.5)]
+    public void BallsOfFireBurnAsOftenAsInTheOriginal(int x, int y, double hitsPerStep)
+    {
+        const int steps = 40;
+        var (game, watcher) = Play($"Map.145 {x} {y}");
+        Go(game, steps * SecondsPerStep);
+        output.WriteLine($"{x},{y}: {watcher.Hits.Count} times in {watcher.Steps} steps: {string.Join(" ", watcher.Hits)}");
+        Assert.InRange(watcher.Steps, steps - 1, steps + 1);
+        Assert.InRange(watcher.Hits.Count, steps * hitsPerStep - 2, steps * hitsPerStep + 1);
+        Assert.Empty(game.Observer.Errors);
+    }
+
+    /// <summary>All of them that the data has on 3D maps, without the events of the squares: they are always between two entries of their plan</summary>
+    [GameDataFact]
+    public void NobodyLeavesHisWay()
+    {
+        var (game, _) = Play("Map.110 45 40");
+        int count = 0, moving = 0, maps = 0;
+        var problems = new List<string>();
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => (MapId)x).ToList())
+        {
+            if (game.Assets.LoadMap(id) is not MapData3D data || !data.Npcs.Any(IsOnTrip))
+                continue;
+
+            game.Do(new LoadMapEvent(id) { IsSavedGame = true });
+            maps++;
+            var trips = new Dictionary<int, List<NpcWaypoint>>();
+            for (int i = 0; i < data.Npcs.Count; i++)
+            {
+                game.Do($"npc_{(IsOnTrip(data.Npcs[i]) ? "on" : "off")} {i}");
+                if (IsOnTrip(data.Npcs[i]))
+                    trips[i] = Trip(data, data.Npcs[i]);
+            }
+
+            var far = trips.ToDictionary(x => x.Key, _ => 0);
+            Go(game, 26 * SecondsPerStep, () =>
+            {
+                if (game.Exchange.Resolve<IMapManager>().Current.MapId != id)
+                    return;
+
+                foreach (var (i, trip) in trips)
+                {
+                    var at = Person(game, i).Position;
+                    if (at == Vector2.Zero)
+                    {
+                        if (trip.Count > 1 && trip[0] == data.Npcs[i].Waypoints[0])
+                            problems.Add($"{id} {i} is nowhere");
+                        continue;
+                    }
+
+                    int part = Enumerable.Range(0, Math.Max(trip.Count - 1, 0)).FirstOrDefault(k => IsBetween(trip[k], trip[k + 1], at), -1);
+                    if (part < 0)
+                        problems.Add(FormattableString.Invariant($"{id} {i} is at {at.X:F2}, {at.Y:F2}"));
+                    far[i] = Math.Max(far[i], part);
+                }
+            });
+
+            count += trips.Count;
+            moving += trips.Count(x => x.Value.Count > 1);
+        }
+
+        output.WriteLine($"{count} on {maps} maps, {moving} have a way");
+        Assert.True(problems.Count == 0, $"{problems.Count}: {string.Join(" | ", problems.Distinct().Take(20))}");
+        Assert.Equal((52, 9), (count, maps));
+    }
+
+    static (int FromX, int FromY, int ToX, int ToY, int Entry) Way(NpcState x) => (x.OldX, x.OldY, x.MoveToX, x.MoveToY, x.WaypointIndex);
+
+    static bool IsBetween(NpcWaypoint a, NpcWaypoint b, Vector2 at)
+    {
+        var (from, to) = (new Vector2(a.X + 0.5f, a.Y + 0.5f), new Vector2(b.X + 0.5f, b.Y + 0.5f));
+        return Vector2.Distance(from, at) + Vector2.Distance(at, to) - Vector2.Distance(from, to) < 0.001f;
+    }
+
+    /// <summary>Whoever is switched on stands at the beginning of his way until the next 75 seconds begin, wherever he was before</summary>
+    [GameDataFact]
+    public void WhoeverIsSwitchedOnBeginsAgain()
+    {
+        const int ball = 4; // Five squares with two fields between them, and nobody else
+        var (game, watcher) = Play("Map.147 5 5");
+        for (int i = 0; i < 96; i++)
+            game.Do($"npc_{(i == ball ? "on" : "off")} {i}");
+
+        var start = Trip(Data(game), Data(game).Npcs[ball])[0];
+        var middle = new Vector2(start.X + 0.5f, start.Y + 0.5f);
+        var person = Person(game, ball);
+        foreach (bool sameTime in new[] { true, false })
+        {
+            for (int step = watcher.Steps; watcher.Steps < step + 2;) // Not at the end yet, there he is sent back
+                Go(game, 0.03f);
+            Go(game, 0.5f);
+            Assert.True(Vector2.Distance(middle, person.Position) > 1);
+
+            game.Do($"npc_off {ball}");
+            if (!sameTime)
+            {
+                Go(game, 7); // Meanwhile he doesn't go on
+                Assert.False(person.IsPresent);
+            }
+            game.Do($"npc_on {ball}");
+            int now = watcher.Steps;
+            while (watcher.Steps == now)
+            {
+                Go(game, 0.03f);
+                if (watcher.Steps == now)
+                    Assert.Equal(middle, person.Position);
+            }
+
+            Go(game, 1);
+            Assert.InRange(Vector2.Distance(middle, person.Position), 0.8f, 1.3f); // Half of the way to the second entry
+        }
+
+        Go(game, 2);
+        var before = person.Position;
+        game.Do($"npc_on {ball}"); // Is there already
+        Go(game, 0.03f);
+        Assert.InRange(Vector2.Distance(before, person.Position), 0, 0.2f);
+    }
+
+    /// <summary>The same for somebody on a 2D map, and for everybody when the party arrives</summary>
+    [GameDataFact]
+    public void OnArrivalEverybodyStandsAtTheBeginning()
+    {
+        foreach (var (map, number) in new[] { (157, 19), (147, 4), (219, 30) })
+        {
+            var (game, watcher) = Play($"Map.{map} 5 5");
+            var start = Data(game).Npcs[number].Waypoints[0];
+            var state = game.State.Npcs[number];
+            game.Do($"npc_on {number}");
+            Assert.Equal(1, state.WasActive);
+            foreach (bool again in new[] { false, true })
+            {
+                if (again)
+                {
+                    for (int step = watcher.Steps; watcher.Steps < step + 2;)
+                        Go(game, 0.03f);
+                    Go(game, 0.1f);
+                    Assert.True(state.WaypointIndex > 1);
+                    game.Do($"npc_off {number}");
+                    game.Do($"npc_on {number}");
+                }
+
+                int now = watcher.Steps;
+                Assert.Equal((start.X, start.Y, start.X, start.Y, 0), Way(state));
+                while (watcher.Steps == now)
+                    Go(game, 0.03f);
+                var next = Data(game).Npcs[number].Waypoints[1];
+                Assert.Equal((start.X, start.Y, next.X, next.Y, 1), Way(state));
+            }
+        }
+    }
+
+    /// <summary>A saved game knows where everybody was on his trip</summary>
+    [GameDataTheory]
+    [InlineData(147, 4)]
+    [InlineData(219, 30)]
+    public void ASavedGameGoesOnWithTheTrip(int map, int number)
+    {
+        var (game, watcher) = Play($"Map.{map} 5 5");
+        game.Do($"npc_on {number}");
+        for (int step = watcher.Steps; watcher.Steps < step + 3;)
+            Go(game, 0.03f);
+        Go(game, 0.2f);
+
+        var before = Way(game.State.Npcs[number]);
+        Assert.Equal(3, before.Item5);
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            Go(game, 5);
+            Assert.NotEqual(before, Way(game.State.Npcs[number]));
+            game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+            game.Exchange.FlushQueuedEvents();
+            game.Run(1 / 60.0f);
+            Assert.Equal(before, Way(game.State.Npcs[number]));
+            game.Do($"npc_off {number}");
+        });
+
+        // Whoever is absent in it begins again when he is called, as always
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+            game.Exchange.FlushQueuedEvents();
+            game.Run(1 / 60.0f);
+            Assert.Equal((before.Entry, 0), ((int)game.State.Npcs[number].WaypointIndex, (int)game.State.Npcs[number].WasActive));
+            game.Do($"npc_on {number}");
+            Assert.Equal((0, 1), ((int)game.State.Npcs[number].WaypointIndex, (int)game.State.Npcs[number].WasActive));
+        });
+    }
+
+    /// <summary>Everybody moves before anybody does something. In the shaft of map 147 two balls never burn in the same picture</summary>
+    [GameDataFact]
+    public void TheBallsOfTheShaftComeOneAfterTheOther()
+    {
+        var (game, watcher) = Play("Map.147 15 16");
+        int most = 0, last = 0;
+        Go(game, 60 * SecondsPerStep, () =>
+        {
+            most = Math.Max(most, watcher.Hits.Count - last);
+            last = watcher.Hits.Count;
+        });
+
+        output.WriteLine($"{watcher.Hits.Count} times in {watcher.Steps} steps, {most} in one picture");
+        Assert.InRange(watcher.Hits.Count, 20, 30);
+        Assert.Equal(1, most);
+        Assert.Equal(SceneId.World3D, game.Scene);
+    }
+}

@@ -19,12 +19,13 @@ namespace UAlbion.Game.Entities.Map3D;
 /// <summary>
 /// Somebody or something on a 3D map that isn't part of the building: people, monsters, moving objects (the 3D half of NPCS.C).
 /// <list type="bullet">
-/// <item>Those with a path are where their daily plan says, in between of two entries of it on a straight line. Nothing stops them.</item>
+/// <item>Those with a path are where their daily plan says, in between of two entries of it on a straight line. Nothing stops them.
+/// Those on a round trip count for themselves, see <see cref="RoundTrip"/>.</item>
 /// <item>Those who stroll go straight on for a while, or until something is in the way, and then turn by 70 to 110 degrees.</item>
 /// <item>Those who hunt come straight at the party as long as they can see it. When they get stuck, they try to walk
 /// around on one side, then on the other one, then backwards. Without seeing the party, they stroll once they have been woken up.</item>
 /// </list>
-/// All of them walk around the same obstacles as the party.
+/// All of them walk around the same obstacles as the party. <see cref="NpcManager3D"/> calls them one after the other.
 /// </summary>
 public class Npc3D : GameComponent
 {
@@ -47,8 +48,6 @@ public class Npc3D : GameComponent
     float _pathLeft; // In pictures
     float _peace; // Seconds until monsters move again
     (int X, int Y) _oldTile;
-    int _relativeStep; // For paths that don't depend on the time of day
-    int _lastStep = -1;
     bool _isFighting;
     bool _isShown = true;
 
@@ -65,7 +64,6 @@ public class Npc3D : GameComponent
         _position = LoadPosition();
         _oldTile = Tile;
 
-        On<FastClockEvent>(e => Update(e.Frames / 60.0f));
         OnAsync<TriggerPersonEvent>(e => e.NpcNum == _number ? e.Run(Exchange, HasEvent ? BuildEvent(e.Type) : null) : AlbionTask.CompletedTask);
         OnAsync<TalkTo3DEvent>(e =>
         {
@@ -115,7 +113,28 @@ public class Npc3D : GameComponent
         _parts.Add((obj, obj.InitialPosition - tileContribution));
     }
 
-    void Update(float seconds)
+    /// <summary>Somebody was switched on or off. When nothing has changed, nothing happens (Update_NPC_present_status)</summary>
+    internal void UpdatePresence(bool isOn)
+    {
+        if (isOn == (_state.WasActive != 0))
+            return;
+
+        _state.WasActive = (ushort)(isOn ? 1 : 0);
+        if (isOn)
+            BeginTrip();
+    }
+
+    void BeginTrip()
+    {
+        if (_state.MovementType == NpcMovement.Waypoints2 && _mapData.Waypoints is { Length: > 1 } path)
+            RoundTrip.Begin(_state, EntryAt(path, 0));
+    }
+
+    NpcWaypoint EntryAt(NpcWaypoint[] path, int index) => RoundTrip.At(path, index, _map.Width, _map.Height);
+
+    /// <param name="seconds">For those who walk by themselves</param>
+    /// <param name="isNextStep">Do the next 75 seconds of the game begin?</param>
+    internal void Move(float seconds, bool isNextStep)
     {
         ShowOrHide();
         if (_state.Id.IsNone || TryResolve<IGameState>()?.IsNpcDisabled(MapId.None, _number) == true)
@@ -125,7 +144,7 @@ public class Npc3D : GameComponent
         _peace = MathF.Max(0, _peace - seconds);
         switch (_state.MovementType)
         {
-            case NpcMovement.Waypoints or NpcMovement.Waypoints2: FollowPath(); break;
+            case NpcMovement.Waypoints or NpcMovement.Waypoints2: FollowPath(isNextStep); break;
             case NpcMovement.RandomWander: Stroll(seconds); break;
             case NpcMovement.ChaseParty: Hunt(seconds); break;
         }
@@ -139,8 +158,6 @@ public class Npc3D : GameComponent
             MoveParts();
             SavePosition();
         }
-
-        React();
     }
 
     void ShowOrHide()
@@ -154,30 +171,18 @@ public class Npc3D : GameComponent
             obj.IsActive = isShown;
     }
 
-    void FollowPath()
+    void FollowPath(bool isNextStep)
     {
         if (_mapData.Waypoints is not { Length: > 1 } path || TryResolve<IGameState>() is not { } game)
             return;
 
-        double steps = game.Time.TimeOfDay.TotalSeconds / 75;
-        int step = (int)steps;
-        if (_state.MovementType == NpcMovement.Waypoints2) // A round trip that ends with an empty entry
-        {
-            if (step != _lastStep && _lastStep != -1)
-            {
-                _relativeStep++;
-                var following = path[(_relativeStep + 1) % path.Length];
-                if (following.X == 0 || following.Y == 0)
-                    _relativeStep = 0;
-            }
+        double steps = game.Time.TimeOfDay.TotalSeconds / GameTime.SecondsPerStep;
+        if (_state.MovementType == NpcMovement.Waypoints)
+            RoundTrip.SetWay(_state, EntryAt(path, (int)steps), EntryAt(path, (int)steps + 1));
+        else if (isNextStep)
+            RoundTrip.GoOnIn3D(_state, path, _map.Width, _map.Height);
 
-            _lastStep = step;
-            step = _relativeStep;
-        }
-
-        var from = path[step % path.Length];
-        var to = path[(step + 1) % path.Length];
-        _position = PathPosition(from, to, (float)(steps - Math.Floor(steps)));
+        _position = PathPosition(new((byte)_state.OldX, (byte)_state.OldY), new((byte)_state.MoveToX, (byte)_state.MoveToY), (float)(steps - Math.Floor(steps)));
     }
 
     /// <summary>Between two entries of a plan. An entry without coordinates means that the person is somewhere else</summary>
@@ -322,7 +327,8 @@ public class Npc3D : GameComponent
         return true;
     }
 
-    void React()
+    /// <summary>What happens when he gets near the party or comes to another field</summary>
+    internal void React()
     {
         if (PartyPosition is not { } party || !IsPresent)
             return;
@@ -405,10 +411,15 @@ public class Npc3D : GameComponent
         _state.PixelY = x == 0 ? 0 : (int)((_map.Height - _position.Y) * _map.TileSize);
     }
 
-    internal void InitialisePosition()
+    internal void InitialisePosition(bool isOn)
     {
         SavePosition();
         _state.Unk42 = 30; // Speed
+        UpdatePresence(isOn);
+
+        // The original goes on flying to a square outside of the map after loading a game (Init_NPC_data only cleans the plans of those who arrive)
+        if (_state.OldX >= _map.Width || _state.OldY >= _map.Height || _state.MoveToX >= _map.Width || _state.MoveToY >= _map.Height)
+            BeginTrip();
     }
 
     void MoveParts()

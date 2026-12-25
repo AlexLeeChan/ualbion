@@ -248,6 +248,7 @@ public class DungeonMap : GameComponent, IMap
         AttachChild(new Collider3D(_logicalMap));
         AttachChild(new Movement3D(_camera));
         AttachChild(new PartyGoto3D()); // party_goto: harness organic-walk (BFS over the collision grid)
+        AttachChild(new NpcManager3D(_npc3ds));
 
         if (!_labyrinthData.BackgroundId.IsNone)
         {
@@ -293,7 +294,7 @@ public class DungeonMap : GameComponent, IMap
                     npcState = new UAlbion.Formats.Assets.Save.NpcState();
                     game.Npcs[i] = npcState;
                 }
-                NpcManager2D.InitialiseState(npc, npcState, true, Vector2.One, (byte)i);
+                NpcManager2D.InitialiseState(npc, npcState, !game.IsNpcDisabled(MapId, (byte)i), Vector2.One, (byte)i);
                 (npcState.PixelX, npcState.PixelY) = (0, 0); // Something else in 3D, see Npc3D
             }
 
@@ -422,7 +423,7 @@ public class DungeonMap : GameComponent, IMap
         var objectData = _labyrinthData.ObjectGroups[group.Id - 1];
         var view = new Npc3D.LogicalMap3DView(_logicalMap.Width, _logicalMap.Height, _labyrinthData.EffectiveWallWidth, _automap.BlocksSight, () => objectData);
         var npc3d = new Npc3D(state, npc, properties, view, (byte)index);
-        npc3d.InitialisePosition();
+        npc3d.InitialisePosition(!game.IsNpcDisabled(MapId, (byte)index));
         foreach (var subObject in objectData.SubObjects)
         {
             var obj = MapObject.Build(state.X + 0.5f, state.Y + 0.5f, _labyrinthData, subObject, properties);

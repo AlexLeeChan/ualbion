@@ -127,7 +127,7 @@ public class Npc2D : GameComponent
         _sprite.Id = e.SpriteOrGroup;
     }
 
-    bool HasPath => _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2;
+    internal bool HasPath => _state.MovementType is NpcMovement.Waypoints or NpcMovement.Waypoints2;
     bool IsLedByScript => _isLocked || _scriptedMovePending;
     bool IsHidden => _state is { X: 0, Y: 0 }; // On its plan somebody can be somewhere else
     internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId;
@@ -160,7 +160,7 @@ public class Npc2D : GameComponent
 
         // Older saved games of ours don't say where somebody is going
         bool isNear(int x, int y) => Math.Abs(x - _state.X) <= 1 && Math.Abs(y - _state.Y) <= 1;
-        if (!isNear(_state.OldX, _state.OldY) || !isNear(_state.MoveToX, _state.MoveToY))
+        if (!HasPath && (!isNear(_state.OldX, _state.OldY) || !isNear(_state.MoveToX, _state.MoveToY))) // The entries of a plan can be far apart
             StandStill();
 
         UpdatePosture();
@@ -334,6 +334,22 @@ public class Npc2D : GameComponent
         _targetY = y;
     }
 
+    NpcWaypoint EntryAt(int index)
+    {
+        _ground ??= Resolve<IGround2D>();
+        return RoundTrip.At(_mapData.Waypoints, index, _ground.Width, _ground.Height);
+    }
+
+    /// <summary>Whoever is led by a script stays where he is</summary>
+    internal void BeginTrip()
+    {
+        if (IsLedByScript || _mapData.Waypoints is not { Length: > 1 })
+            return;
+
+        RoundTrip.Begin(_state, EntryAt(0));
+        UpdatePosture();
+    }
+
     void FollowPath(int stepOfDay)
     {
         if (_mapData.Waypoints is not { Length: > 1 } path) // An event has given a plan to somebody who has none
@@ -349,11 +365,8 @@ public class Npc2D : GameComponent
             _state.WaypointIndex = (ushort)((index + 1) % path.Length);
         }
 
-        // Outside of the map means that he is somewhere else, like 0, 0
-        NpcWaypoint at(int i) => path[i % path.Length] is var p && p.X < _ground.Width && p.Y < _ground.Height ? p : default;
-        _ground ??= Resolve<IGround2D>();
-        var (from, to) = (at(index), at(index + 1));
-        (_state.OldX, _state.OldY, _state.MoveToX, _state.MoveToY) = (from.X, from.Y, to.X, to.Y);
+        var (from, to) = (EntryAt(index), EntryAt(index + 1));
+        RoundTrip.SetWay(_state, from, to);
         if (from is { X: 0, Y: 0 } || to is { X: 0, Y: 0 })
             return;
 
