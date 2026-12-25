@@ -173,6 +173,11 @@ public class TranslationToolTests
         Assert.Equal("", Rules("door", "dveře|" + new string('a', 40), "word.7")); // Only the first form is shown
         Assert.Equal("too long", Rules("door", new string('a', 40) + "|dveře", "word.7"));
         Assert.Empty(Checker.Check(Block("map.300.1", "Albion", "Albion", "same: a name")));
+
+        // A wrong code of the original may stay, or be the right one at once
+        foreach (var code in new[] { "{NAME}", "{NORS}" })
+            Assert.Empty(Checker.Check(Block("talk.312.8", "You have {FAT }killed{NAME} them?", $"To jste je {{FAT }}zabili{code}?")));
+        Assert.NotEmpty(Checker.Check(Block("talk.312.9", "You have {FAT }killed{NAME} them?", "To jste je {FAT }zabili{NORS}?")));
     }
 
     [Fact]
@@ -264,7 +269,7 @@ public class TranslationToolTests
             exchange.Raise(new SetLanguageEvent("CZECH"), null);
             assets = exchange.Resolve<IAssetManager>();
             var wrong = new List<string>();
-            foreach (var (key, expected) in blocks.SelectMany(x => x.Keys, (block, key) => (key, block.Translation)))
+            foreach (var (key, expected) in blocks.SelectMany(x => x.Keys, (block, key) => (key, Game.Assets.OriginalTextFaults.Correct(key, block.Translation))))
             {
                 var parts = key.Split('.');
                 int Number(int i) => int.Parse(parts[i], CultureInfo.InvariantCulture);

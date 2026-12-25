@@ -86,12 +86,14 @@ public class AssetManager : Component, IAssetManager
             ? _modApplier.LoadAssetCached(id.Id, language == currentLanguage ? null : language)
             : _modApplier.LoadAsset(id.Id, language ?? currentLanguage);
 
-        return asset switch
+        var text = asset switch
         {
             IStringSet collection => collection.GetString(id),
             string s => s,
             _ => null
         };
+
+        return ReadVar(V.User.Gameplay.OriginalFaults) ? text : OriginalTextFaults.Correct(id, text);
     }
     public bool IsStringDefined(TextId id, string language) => LoadStringCore(new StringId(id), language, false) != null;
     public bool IsStringDefined(StringId id, string language) => LoadStringCore(id, language, false) != null;

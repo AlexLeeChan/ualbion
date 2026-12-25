@@ -14,6 +14,7 @@ using UAlbion.Core.Events;
 using UAlbion.Game;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
@@ -529,6 +530,29 @@ public sealed class LanguageTests : IDisposable
         Assert.True(Has(twice, "Druhá odpověď"));
     }
 
+    /// <summary>Two texts have a wrong code in English: a colour that doesn't exist, and a name where the fat letters should end</summary>
+    [GameDataFact]
+    public void WrongCodesTest()
+    {
+        var game = new HeadlessGame();
+        var sign = new StringId(new StringSetId(AssetType.MapText, 110), 17);
+        var threat = new StringId(new StringSetId(AssetType.EventText, 312), 8);
+        Assert.Equal([sign, threat], Game.Assets.OriginalTextFaults.Texts);
+
+        string Codes(StringId id) => string.Concat(System.Text.RegularExpressions.Regex.Matches(game.Assets.LoadStringSafe(id), @"\{[^}]*\}").Select(x => x.Value));
+        Assert.Equal("{CNTR}{INK 006}", Codes(sign));
+        Assert.Equal("{FAT }{NORS}{INK 001}", Codes(threat));
+
+        string Fat() => string.Concat(game.Exchange.Resolve<ITextFormatter>().Format(threat).GetBlocks().Where(x => x.Style == TextStyle.Fat).Select(x => x.Text));
+        Assert.Equal("killed", Fat()); // Neither a name nor the rest of the text
+
+        game.Do("set User.Gameplay.OriginalFaults true");
+        Assert.Equal("{CNTR}{INK 066}", Codes(sign));
+        Assert.Equal("{FAT }{NAME}{INK 001}", Codes(threat));
+        Assert.NotEqual("killed", Fat());
+        game.Do("set User.Gameplay.OriginalFaults false");
+    }
+
     /// <summary>A page of a conversation ends between two lines, also after empty ones, and nothing is left out between two pages</summary>
     [GameDataFact]
     public void PagesOfLongTalksTest()
@@ -594,7 +618,7 @@ public sealed class LanguageTests : IDisposable
         ui.Remove();
     }
 
-    /// <summary>Every colour that a text of the game asks for exists. Only 66 doesn't, one sign in Jirinaar has it by mistake</summary>
+    /// <summary>Every colour that a text of the game asks for exists. One sign in Jirinaar has 66 by mistake</summary>
     [GameDataFact]
     public void InksOfTheTextsTest()
     {
@@ -606,8 +630,8 @@ public sealed class LanguageTests : IDisposable
             .Order()
             .ToList();
 
-        Assert.Equal([1, 2, 3, 6, 66], inks);
-        foreach (var ink in inks.Where(x => x != 66))
+        Assert.Equal([1, 2, 3, 6], inks);
+        foreach (var ink in inks)
             Assert.NotNull(assets.LoadFont(Base.Font.Regular, new InkId(AssetType.Ink, ink)));
     }
 

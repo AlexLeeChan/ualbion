@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using UAlbion.Game.Assets;
 using UAlbion.Game.Text;
 
 namespace UAlbion.Tools.Translation;
@@ -186,7 +187,8 @@ public partial class Checker(CheckerSettings settings)
         Problem Warn(string rule, string message) => new(key, Severity.Warning, rule, message);
         bool HasNote(string word) => block.Notes.Any(x => x.StartsWith(word, StringComparison.OrdinalIgnoreCase));
 
-        var (original, translation) = (block.Original, block.Translation);
+        // Where the original has a wrong code, a translation may have the right one or the same
+        var (original, translation) = (OriginalTextFaults.Correct(key, block.Original), OriginalTextFaults.Correct(key, block.Translation));
         if (string.IsNullOrWhiteSpace(translation))
         {
             yield return Warn("missing", original.Length > 80 ? original[..77] + "..." : original);
