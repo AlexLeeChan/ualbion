@@ -1,6 +1,7 @@
 using System.Linq;
 using UAlbion.Config;
 using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
 using UAlbion.Game.Entities;
@@ -47,5 +48,11 @@ public class RestTests
             game.Run(0.05f);
         Assert.True(Map(game).IsPartyWatched, $"{game.Party.Leader.GetPosition()} {game.State.Npcs[15].Id} {game.Scene} {string.Join(", ", game.Exchange.Resolve<IEventManager>().Contexts)}");
         Assert.InRange(HoursOfSleep(game), 0, 0.5);
+
+        // A beaten one watches nobody any more. Nobody could rest in a dungeon after the first fight, until it was entered again
+        game.Do(new ModifyNpcOffEvent(SwitchOperation.Set, 15, MapId.None));
+        game.Run(0.2f);
+        Assert.False(Map(game).IsPartyWatched);
+        Assert.InRange(HoursOfSleep(game), 7.9, 8.5);
     }
 }

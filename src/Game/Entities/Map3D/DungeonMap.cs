@@ -162,7 +162,7 @@ public class DungeonMap : GameComponent, IMap
     public MapId MapId { get; }
     public MapType MapType => MapType.ThreeD;
     public IMapData MapData => _mapData;
-    public bool IsPartyWatched => _npc3ds.Values.Any(x => x.IsWatching);
+    public bool IsPartyWatched => _npc3ds.Values.Any(x => x is { IsPresent: true, IsWatching: true });
     public Direction PartyDirection => Facing.FromLookDirection(_camera.LookDirection);
     public (int X, int Y) PartyPosition => ((int)MathF.Floor(_camera.Position.X / TileSize.X), (int)MathF.Floor(_camera.Position.Z / TileSize.Z));
 
