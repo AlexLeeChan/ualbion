@@ -149,11 +149,9 @@ public class AutomapScreen : Dialog
     public override int Selection(Rectangle extents, int order, SelectionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _mouse = context.UiPosition; // With every picture, also when the mouse rests. A click comes before the news that it has moved. Beside the map counts as its edge
         if (extents.Contains((int)context.UiPosition.X, (int)context.UiPosition.Y))
-        {
-            _mouse = context.UiPosition; // With every picture, also when the mouse rests. A click comes before the news that it has moved
             context.AddHit(order, this);
-        }
 
         return order;
     }

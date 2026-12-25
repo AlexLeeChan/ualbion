@@ -130,8 +130,9 @@ public class CameraMotion2D : Component
     void BeginSceneView()
     {
         var before = GetPartyPosition(); // Near the edges it depends on how much of the map is seen
-        _chosenMagnification ??= _camera.Magnification;
-        Raise(new CameraMagnificationEvent(Math.Max(1, Resolve<IGameWindow>().GuiScale)));
+        var window = Resolve<IGameWindow>();
+        _chosenMagnification ??= _camera.Magnification / window.Oversampling;
+        Raise(new CameraMagnificationEvent((float)Math.Max(1, window.GuiScale) / window.Oversampling));
         if (!_locked && before is { } old && GetPartyPosition() is { } position)
             MoveTo(new Vector2(_position.X, _position.Y) + position - old);
     }

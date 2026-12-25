@@ -146,10 +146,8 @@ sealed class WindowHolder : Component, IDisposable
         {
             using (PerfTracker.FrameEvent("Warping mouse"))
             {
-                Sdl2Native.SDL_WarpMouseInWindow(
-                    _window.SdlWindowHandle,
-                    (int)_pendingCursorUpdate.Value.X,
-                    (int)_pendingCursorUpdate.Value.Y);
+                var position = _pendingCursorUpdate.Value / (TryResolve<IGameWindow>()?.PictureScale ?? Vector2.One);
+                Sdl2Native.SDL_WarpMouseInWindow(_window.SdlWindowHandle, (int)position.X, (int)position.Y);
 
                 _pendingCursorUpdate = null;
             }

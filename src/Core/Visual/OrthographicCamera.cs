@@ -15,7 +15,7 @@ public class OrthographicCamera : Component, ICamera
     Vector2 _viewport = Vector2.One;
     Matrix4x4 _viewMatrix;       
     Matrix4x4 _projectionMatrix; 
-    float _magnification = 2.0f; // TODO: Ensure this defaults to something sensible, and at some point lock it to a value that fits the gameplay and map design.
+    float _magnification = 2.0f; // For the window, the picture can be drawn larger. TODO: Ensure this defaults to something sensible, and at some point lock it to a value that fits the gameplay and map design.
     float _yaw;
     float _pitch;
     float _farDistance = 1;
@@ -35,7 +35,7 @@ public class OrthographicCamera : Component, ICamera
     }
 
     public Vector3 Position { get => _position; set { _position = value; _dirty = true; } }
-    public float Magnification { get => _magnification; private set { _magnification = value; _dirty = true; } }
+    public float Magnification => _magnification * (TryResolve<IGameWindow>()?.Oversampling ?? 1);
     public float FarDistance { get => _farDistance; private set { _farDistance = value; _dirty = true; } } 
     public float Yaw { get => _yaw; set { _yaw = value; _dirty = true; } } // Radians
     public float Pitch { get => _pitch; set { _pitch = Math.Clamp(value, (float)-Math.PI / 2, (float)Math.PI / 2); _dirty = true; } } // Radians
@@ -64,7 +64,7 @@ public class OrthographicCamera : Component, ICamera
         On<CameraPositionEvent>(e => Position = new Vector3(e.X, e.Y, e.Z));
         On<CameraPlanesEvent>(e => FarDistance = e.Far);
         On<CameraDirectionEvent>(e => { Yaw = ApiUtil.DegToRad(e.Yaw); Pitch = ApiUtil.DegToRad(e.Pitch); });
-        On<CameraMagnificationEvent>(e => { Magnification = e.Magnification; });
+        On<CameraMagnificationEvent>(e => { _magnification = e.Magnification; _dirty = true; });
 
         On<MagnifyEvent>(e =>
         {
@@ -101,8 +101,8 @@ public class OrthographicCamera : Component, ICamera
     Matrix4x4 CalculateProjection()
     {
         var projectionMatrix = Matrix4x4.Identity;
-        projectionMatrix.M11 = 2.0f * _magnification / _viewport.X;
-        projectionMatrix.M22 = 2.0f * _magnification / _viewport.Y;
+        projectionMatrix.M11 = 2.0f * Magnification / _viewport.X;
+        projectionMatrix.M22 = 2.0f * Magnification / _viewport.Y;
         projectionMatrix.M33 = 1 / FarDistance;
 
         var e = TryResolve<IEngine>();

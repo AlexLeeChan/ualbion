@@ -14,6 +14,7 @@ using UAlbion.Core.Visual;
 using UAlbion.Game;
 using UAlbion.Game.Veldrid.Diag;
 using UAlbion.Game.Veldrid.Diag.Cockpit;
+using UAlbion.Game.Veldrid.Input;
 using UAlbion.Game.Veldrid.Visual;
 using Veldrid;
 using VeldridGen.Interfaces;
@@ -46,8 +47,7 @@ public sealed class AlbionRenderSystem : Component, IDisposable
         // SimpleFramebuffer's color attachment is. P_Game targets FB_Render and
         // P_Composite blits FB_Render -> FB_Screen. Unlike the first (reverted) attempt
         // this is window-resize-aware: C_WindowUpdater resizes FB_Render alongside the
-        // GameWindow whenever WindowResizedEvent fires, so the mirror always matches the
-        // swapchain dimensions.
+        // GameWindow whenever WindowResizedEvent fires. It is at least as large as the window, see GameWindow.GetPictureSize.
         var fbRender = new SimpleFramebuffer(FB_Render, 720, 480);
 
         _manager = RenderManagerBuilder.Create()
@@ -82,29 +82,7 @@ public sealed class AlbionRenderSystem : Component, IDisposable
             .System(Sys_Default, sys =>
                 sys
                 .Framebuffer(FB_Screen, new MainFramebuffer(FB_Screen))
-                .Component(C_InputRouter, new AdHocComponent(C_InputRouter,
-                    static x =>
-                    { 
-                        // When running fullscreen, just echo the mouse input through to the game's mouse modes,
-                        // when showing the debug UI the pass-through of input is done in ImGuiGameWindow.
-                        var mouseEvent = new MouseInputEvent();
-                        var keyboardEvent = new KeyboardInputEvent();
-                        x.On<InputEvent>(e =>
-                        {
-                            keyboardEvent.DeltaSeconds   = e.DeltaSeconds;
-                            keyboardEvent.InputEvents    = e.Snapshot.InputEvents;
-                            keyboardEvent.KeyEvents      = e.Snapshot.KeyEvents;
-                            x.Raise(keyboardEvent);
-
-                            mouseEvent.DeltaSeconds  = e.DeltaSeconds;
-                            mouseEvent.MouseDelta    = e.MouseDelta;
-                            mouseEvent.WheelDelta    = e.Snapshot.WheelDelta;
-                            mouseEvent.MousePosition = e.Snapshot.MousePosition;
-                            mouseEvent.MouseEvents   = e.Snapshot.MouseEvents;
-                            mouseEvent.Snapshot      = e.Snapshot;
-                            x.Raise(mouseEvent);
-                        });
-                    }))
+                .Component(C_InputRouter, new InputRouter())
                 .Component(C_GameWindow, new GameWindow(1,1, UiConstants.UiExtents.Width, UiConstants.UiExtents.Height))
                 .Component(C_WindowUpdater, // Minimal component to ensure the game (and FB_Render mirror) resize with the window
                     AdHocComponent.Build(C_WindowUpdater,
@@ -112,11 +90,11 @@ public sealed class AlbionRenderSystem : Component, IDisposable
                         static (ctx, x)
                             => x.On<WindowResizedEvent>(e =>
                             {
-                                ctx.Item1.Resize(e.Width, e.Height);
+                                ctx.Item1.ResizeWindow(e.Width, e.Height);
                                 if (e.Width >= 1 && e.Height >= 1)
                                 {
-                                    ctx.Item2.Width = (uint)e.Width;
-                                    ctx.Item2.Height = (uint)e.Height;
+                                    ctx.Item2.Width = (uint)ctx.Item1.PixelWidth;
+                                    ctx.Item2.Height = (uint)ctx.Item1.PixelHeight;
                                 }
                             })))
                 .Resources(globalProvider1)

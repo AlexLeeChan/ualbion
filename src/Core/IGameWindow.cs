@@ -10,6 +10,12 @@ public interface IGameWindow
     int UiWidth { get; }
     int UiHeight { get; }
     Vector2 Size { get; }
+
+    /// <summary>So many pixels of the picture for one of the real window, see <see cref="GameWindow.GetPictureSize"/></summary>
+    Vector2 PictureScale { get; }
+
+    /// <summary>The same as a whole number, for what would be uneven otherwise</summary>
+    int Oversampling { get; }
     int GuiScale { get; }
     Vector2 UiToNorm(Vector2 pos);
     Vector2 NormToUi(Vector2 pos);

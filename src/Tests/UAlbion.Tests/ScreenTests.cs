@@ -24,7 +24,7 @@ using Xunit;
 
 namespace UAlbion.Tests;
 
-/// <summary>Full screen or window: the keys, the entry in the options, what is remembered. Without a window</summary>
+/// <summary>Full screen or window: the keys, the entry in the options, what is remembered, and how large everything is. Without a window</summary>
 [Collection(GameDataCollection.Name)]
 public sealed class ScreenTests : IDisposable
 {
@@ -284,5 +284,120 @@ public sealed class ScreenTests : IDisposable
         Raise(new ToggleFullscreenEvent());
         classic.GetSize();
         Assert.Equal("Full screen", Pressed());
+    }
+
+    // How large everything is
+
+    public static TheoryData<int, int> Sizes => new()
+    {
+        { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 }, { 1366, 768 }, { 1280, 1024 }, { 1920, 1200 }, { 3440, 1440 }, { 2560, 1080 }, { 1024, 768 },
+        { 1920, 1009 }, { 720, 480 }, { 1080, 720 }, { 1440, 960 }, { 1283, 777 }, { 500, 300 }, { 300, 200 }
+    };
+
+    static GameWindow Open(int width, int height)
+    {
+        var window = new GameWindow(1, 1, 360, 240);
+        new EventExchange().Attach(window);
+        window.ResizeWindow(width, height);
+        return window;
+    }
+
+    /// <summary>The interface has the whole height, or the whole width of a narrow screen, and is not distorted. Within the picture it is in a whole multiple</summary>
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void TheInterfaceFillsTheScreen(int width, int height)
+    {
+        var window = Open(width, height);
+        Vector2 toWindow(Vector2 ui) => window.NormToPixel(window.UiToNorm(ui)) / window.PictureScale;
+        Vector2 toUi(Vector2 pixel) => window.PixelToUi(pixel * window.PictureScale);
+
+        var size = toWindow(new Vector2(360, 240)) - toWindow(Vector2.Zero);
+        float scale = MathF.Min(width / 360f, height / 240f);
+        Assert.InRange(size.X, 360 * scale - 1.6f, 360 * scale + 1);
+        Assert.InRange(size.Y, 240 * scale - 1.1f, 240 * scale + 1);
+        Assert.InRange(window.PictureScale.X / window.PictureScale.Y, 0.998f, 1.002f);
+        Assert.True(window.PixelWidth >= width && window.PixelHeight >= height); // Nothing is drawn coarser than the window
+
+        Assert.True(window.PictureScale == Vector2.One || window.PictureScale.X >= 1.99f, $"{window.PictureScale}");
+
+        // In the middle, with the status bar at the lower edge
+        Assert.InRange(toWindow(new Vector2(180, 240)).X, width / 2f - 1, width / 2f + 1);
+        Assert.InRange(toWindow(new Vector2(180, 240)).Y, height - 1, height + 1);
+
+        // Whatever one points at is what one sees there: there and back, in the corners of the screen as well
+        foreach (var pixel in (Vector2[])[new(0, 0), new(width - 1, 0), new(0, height - 1), new(width - 1, height - 1), new(width / 2, height / 2), new(width / 3, height * 4 / 5)])
+        {
+            Assert.InRange((toWindow(toUi(pixel)) - pixel).Length(), 0, 0.02f);
+            var picture = pixel * window.PictureScale;
+            Assert.InRange(picture.X, 0, window.PixelWidth);
+            Assert.InRange(picture.Y, 0, window.PixelHeight);
+        }
+
+        foreach (var ui in (Vector2[])[new(0, 0), new(359, 0), new(0, 239), new(359, 239), new(180, 192)])
+            Assert.InRange((toUi(toWindow(ui)) - ui).Length(), 0, 0.02f);
+
+        // Every pixel of the original covers equally many of the picture
+        for (int i = 0; i < 360; i++)
+            Assert.Equal(window.GuiScale, window.UiToPixel(new Rectangle(i, 0, 1, 1)).Width);
+    }
+
+    /// <summary>The mouse of Windows hits what is seen there, up to the corners of the screen</summary>
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void TheMouseHitsWhatIsSeen(int width, int height)
+    {
+        var window = Open(width, height);
+        var exchange = new EventExchange();
+        Vector2? ui = null;
+        exchange.Register<IGameWindow>(window);
+        exchange.Attach(new InputRouter()).Attach(new AdHocComponent("mouse", x => x.On<MouseInputEvent>(e => ui = window.PixelToUi(e.MousePosition))));
+        float scale = MathF.Min(width / 360f, height / 240f);
+        float left = (width - 360 * scale) / 2, top = height - 240 * scale;
+        foreach (var (x, y) in ((int, int)[])[(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1), (width / 2, height / 2), (width / 3, height * 4 / 5)])
+        {
+            exchange.Raise(new InputEvent { Snapshot = new InputSnapshot { MousePosition = new Vector2(x, y) } }, null);
+            Assert.InRange((ui.Value - new Vector2((x - left) / scale, (y - top) / scale)).Length(), 0, 0.6f / scale + 0.35f);
+        }
+    }
+
+    /// <summary>
+    /// How large the map is seen is the choice of the player. It may not depend on how large the picture is drawn, and it has to be a whole multiple there.
+    /// Scenes have the size of the interface
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(1440, 960, 2, 2f, 4f)]
+    [InlineData(1920, 1080, 4, 2f, 4.5f)]
+    [InlineData(1920, 1009, 4, 1.87f, 4.204f)]
+    [InlineData(1366, 768, 4, 1.83f, 3.2f)]
+    public void TheMapKeepsItsSize(int width, int height, int drawn, float seen, float scene)
+    {
+        ((GameWindow)Game.Exchange.Resolve<IGameWindow>()).ResizeWindow(width, height);
+        Game.Do("new_game Map.TorontoBegin 31 76");
+        Game.Run(0.2f);
+        var window = Game.Exchange.Resolve<IGameWindow>();
+        var camera = Game.Exchange.Resolve<UAlbion.Game.State.ISceneManager>().ActiveScene.Camera;
+        Assert.Equal(drawn, camera.Magnification);
+        Assert.InRange(camera.Magnification / window.PictureScale.X, seen - 0.01f, seen + 0.01f);
+        Raise(new SceneViewEvent());
+        Assert.Equal(window.GuiScale, camera.Magnification, 0.001f);
+        Assert.InRange(camera.Magnification / window.PictureScale.X, scene - 0.01f, scene + 0.01f);
+        Raise(new CameraMagnificationEvent(3));
+        Assert.Equal(3 * drawn / 2, camera.Magnification);
+    }
+
+    /// <summary>Without a fraction nothing is resampled at all</summary>
+    [Theory]
+    [InlineData(1440, 960, 4)]
+    [InlineData(1920, 1200, 5)]
+    [InlineData(2560, 1440, 6)]
+    [InlineData(3840, 2160, 9)]
+    [InlineData(1920, 1080, 9)]
+    [InlineData(1441, 961, 4)]
+    [InlineData(1366, 768, 7)]
+    public void WholeMultiplesStayAsTheyAre(int width, int height, int scale)
+    {
+        var window = Open(width, height);
+        Assert.Equal(scale, window.GuiScale);
+        Assert.Equal(height % 240 < 2, window.PictureScale == Vector2.One);
     }
 }

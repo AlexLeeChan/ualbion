@@ -73,6 +73,21 @@ public class AutomapScreenTests
         Assert.InRange(Play(LowerEdge, 2, 1) - before, 45, 47); // As in 50 ms
     }
 
+    /// <summary>In a wide window the pointer can be beside the map, in the full screen at the very edge. That is as if it were at the edge of the map</summary>
+    [Theory]
+    [InlineData(-60, 100, -96, 0)]
+    [InlineData(420, 100, 96, 0)]
+    [InlineData(-60, -30, -96, -96)]
+    [InlineData(180, 200, 0, 0)] // The status bar
+    [InlineData(-60, 200, 0, 0)]
+    public void BesideTheMapCountsAsItsEdge(float x, float y, int right, int down)
+    {
+        Play(Middle, 1 / 60f, 1);
+        var (left, top, _) = _automapper.Drawn[^1];
+        Play(new Vector2(x, y), 1 / 60f, 6);
+        Assert.Equal((right, down), (_automapper.Drawn[^1].X - left, _automapper.Drawn[^1].Y - top));
+    }
+
     [Fact]
     public void TheSymbolsMoveTenTimesPerSecond()
     {
