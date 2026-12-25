@@ -1,5 +1,8 @@
+using UAlbion.Api.Eventing;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
 using UAlbion.Game.Entities.Map2D;
@@ -26,6 +29,35 @@ public class ComparisonTests
         game.Do(new TriggerMapTileEvent(TriggerType.Normal, 11, 41));
         MapId place = isOpen ? Base.Map.BaggaEquipment : Base.Map.Beloveno;
         Assert.Equal(place, game.Exchange.Resolve<IMapManager>().Current.MapId);
+    }
+
+    sealed class FixedRandom(int number) : ServiceComponent<IRandom>, IRandom { public int Generate(int max) => number % max; }
+
+    /// <summary>The original compares a number from 0 to 99 with the sign that stands in the data, "at most 5" comes true once more than "less than 5"</summary>
+    [GameDataTheory]
+    [InlineData(1, 4, true)]
+    [InlineData(1, 5, false)]
+    [InlineData(2, 5, true)]
+    [InlineData(2, 6, false)]
+    [InlineData(5, 6, true)]
+    [InlineData(5, 5, false)]
+    public void ChancesHaveASignToo(byte sign, int number, bool expected)
+    {
+        var game = new HeadlessGame(true, new FixedRandom(number));
+        Assert.Equal(expected, game.Query(new QueryRandomChanceEvent(5, (QueryOperation)sign, 0)));
+    }
+
+    /// <summary>The hour of a day that may be shorter, 24 nearly everywhere</summary>
+    [GameDataTheory]
+    [InlineData(24, 20, 20)]
+    [InlineData(18, 20, 2)]
+    [InlineData(18, 17, 17)]
+    public void TheHourIsTakenFromADayOfSoManyHours(byte hoursOfADay, int hour, ushort expected)
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Do(new SetTimeEvent { Time = game.State.Time.Date.AddHours(hour) });
+        Assert.True(game.Query(new QueryHourEvent(QueryOperation.Equals, hoursOfADay, expected)));
     }
 
     /// <summary>The path of light in the old building of the Formers is forgotten when nobody goes on with it. The countdown ends at 0, a timer can't be less</summary>

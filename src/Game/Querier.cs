@@ -28,11 +28,11 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         OnQuery<       QueryRationsEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().Party.TotalRations, q.Argument));
         OnQuery<       QueryHasItemEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().Party.GetItemCount(q.ItemId), q.Immediate));
         OnQuery<QueryHasPartyMemberEvent, bool>(q => Resolve<IGameState>().Party.StatusBarOrder.Any(x => x.Id == q.PartyMemberId));
-        OnQuery<          QueryHourEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().Time.Hour, q.Argument));
+        OnQuery<          QueryHourEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().Time.Hour % System.Math.Max((int)q.Immediate, 1), q.Argument));
         OnQuery<        QueryLeaderEvent, bool>(q => Resolve<IGameState>().Party.Leader.Id == q.PartyMemberId);
         OnQuery<           QueryMapEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().MapId.Id, q.MapId.Id));
         OnQuery<QueryPreviousActionResultEvent, bool> (_ => ((EventContext)Context).LastEventResult);
-        OnQuery<   QueryRandomChanceEvent, bool>(q => Resolve<IRandom>().Generate(100) < q.Argument);
+        OnQuery<   QueryRandomChanceEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IRandom>().Generate(100), q.Argument)); // 0 to 99, "at most 5" is six of a hundred
         OnQuery<         QuerySwitchEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().GetSwitch(q.SwitchId) ? 1 : 0, q.Immediate));
         OnQuery<         QueryTickerEvent, bool>(q => FormatUtil.Compare(q.Operation, Resolve<IGameState>().GetTicker(q.TickerId), q.Immediate));
         OnQuery<    QueryTriggerTypeEvent, bool>(q => ((EventContext)Context).Source.Trigger == (TriggerType)q.Argument);

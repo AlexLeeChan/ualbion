@@ -114,7 +114,7 @@ public class InventoryLockPane : UiElement
             return true;
 
         int chance = UAlbion.Game.Combat.CombatFormulas.LockpickChancePercent(skill, difficulty);
-        return RaiseQuery(new QueryRandomChanceEvent((ushort)chance, QueryOperation.GreaterThan, 0));
+        return RaiseQuery(new QueryRandomChanceEvent((ushort)chance, QueryOperation.LessThan, 0));
     }
 
     void PickLock()
