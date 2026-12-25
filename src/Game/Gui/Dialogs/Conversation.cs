@@ -190,6 +190,7 @@ public class Conversation : GameComponent
                         break;
 
                     var text = _tf.Ink(Base.Ink.Yellow).Format(textId);
+                    DiscoverTopics(text.GetBlocks().Where(x => x.BlockId == BlockId.Profession).SelectMany(x => x.Words));
                     _textWindow.Show(text, BlockId.Profession);
                     await _textWindow.Closed();
                     break;

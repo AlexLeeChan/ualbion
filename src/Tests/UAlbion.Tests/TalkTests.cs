@@ -117,6 +117,33 @@ public class TalkTests
         Assert.True(with > 3 && without > 0, $"{with} with an answer, {without} without");
     }
 
+    /// <summary>The answer brings new words to ask about: only with hers does Ferina offer to train somebody</summary>
+    [GameDataFact]
+    public void AProfessionBringsNewWordsTest()
+    {
+        var game = NewGame();
+        SheetId ferina = Base.NpcSheet.Ferina;
+        ((CharacterSheet)game.State.GetSheet(Base.PartySheet.Tom)).Languages |= game.Assets.LoadSheet(ferina).Languages;
+        void Talk(BlockId question, string word)
+        {
+            var player = new ConversationPlayer(question, word);
+            game.Exchange.Attach(player);
+            var task = game.Exchange.RaiseA(new StartDialogueEvent((AssetId)ferina), null);
+            player.Play(game, () => task.IsCompleted);
+            player.Remove();
+        }
+
+        WordId warrior = Base.Word.AWarrior;
+        SwitchId asked = Base.Switch.AskedFerinaAboutTraining;
+        Talk(BlockId.MainText, null);
+        Assert.DoesNotContain(warrior, game.State.DiscoveredWords);
+        Talk(BlockId.Profession, null);
+        Assert.Contains(warrior, game.State.DiscoveredWords);
+        Assert.False(game.State.GetSwitch(asked));
+        Talk(BlockId.QueryWord, game.Assets.LoadStringSafe(warrior));
+        Assert.True(game.State.GetSwitch(asked));
+    }
+
     [GameDataFact]
     public void TomTalksForThePartyTest()
     {

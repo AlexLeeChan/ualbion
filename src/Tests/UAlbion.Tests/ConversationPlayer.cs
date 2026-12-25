@@ -26,6 +26,7 @@ class ConversationPlayer : Component
         [BlockId.AskToJoin] = Base.SystemText.Dialog_WouldYouLikeToJoinUs,
         [BlockId.AskToLeave] = Base.SystemText.Dialog_IWouldLikeYouToLeaveUs,
         [BlockId.Farewell] = Base.SystemText.Dialog_ItsBeenNiceTalkingToYou,
+        [BlockId.Profession] = Base.SystemText.Dialog_WhatsYourProfession,
     };
 
     // Questions with their own words for the standard options have them in blocks with these numbers
