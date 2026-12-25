@@ -14,8 +14,11 @@ public interface IModApplier : IComponent
     /// <summary>The languages whose texts are really there</summary>
     IEnumerable<LanguageConfig> AvailableLanguages { get; }
 
-    /// <summary>The language that the untranslated texts of another one are in, or the language itself if it has everything</summary>
+    /// <summary>The language of the original game that somebody has translated, or the language itself if the original has it</summary>
     string GetOriginalLanguage(string language);
+
+    /// <summary>The language that everything else falls back to. What saved games count doesn't depend on the current one</summary>
+    string GetBaseLanguage(string language);
 
     void LoadMods(AssetMapping mapping, IPathResolver pathResolver, IReadOnlyList<string> mods);
     SavedGame LoadSavedGame(string path);

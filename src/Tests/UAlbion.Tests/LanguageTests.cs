@@ -219,6 +219,7 @@ public sealed class LanguageTests : IDisposable
         .Select(x => string.Concat(ConversationPlayer.Descendants(x).OfType<UiTextBlock>().Select(y => y.Block.Text)))
         .ToList();
 
+    static bool HasOtherEditions(HeadlessGame game) => Offered(game.Exchange).Count() > 1; // The owner may have German and French
     static string Language(HeadlessGame game) => V.User.Gameplay.Language.Read(game.Exchange.Resolve<Api.Settings.ISettings>());
 
     [GameDataFact]
@@ -229,7 +230,7 @@ public sealed class LanguageTests : IDisposable
         game.Exchange.Attach(menu);
         menu.GetSize();
         var before = Texts(menu);
-        Assert.DoesNotContain("English", before); // Nothing to choose
+        Assert.Equal(HasOtherEditions(game), before.Contains("English")); // Otherwise there is nothing to choose
         menu.Remove();
 
         BuildMod();
@@ -306,7 +307,7 @@ public sealed class LanguageTests : IDisposable
         var game = new HeadlessGame();
         var menu = new OpenOptions();
         game.Exchange.Attach(menu);
-        Assert.DoesNotContain("English", menu.Labels);
+        Assert.Equal(HasOtherEditions(game), menu.Labels.Contains("English"));
         menu.Remove();
 
         BuildMod();
@@ -321,13 +322,20 @@ public sealed class LanguageTests : IDisposable
         Assert.True(menu.Places.Count() > 6);
         Assert.All(menu.Places, x => Assert.InRange(x.Bottom, 1, window.PixelHeight)); // Nothing falls off the screen
         Assert.Equal(menu.Places.Count(), menu.Places.Select(x => x.Y).Distinct().Count());
-        menu.Press("English");
+        PressUntil(Czech);
         Assert.Equal(Czech, Language(game));
         Assert.Contains("JAZYK ČEŠTINA", menu.Labels);
         Assert.Contains("Hudba", menu.Labels);
-        menu.Press("Čeština");
+        PressUntil("ENGLISH");
         Assert.Equal("ENGLISH", Language(game));
         Assert.DoesNotContain("Hudba", menu.Labels);
+
+        void PressUntil(string language) // One button that goes through all of them
+        {
+            var all = game.Exchange.Resolve<IModApplier>().AvailableLanguages.ToDictionary(x => x.Id, x => x.DisplayName);
+            for (int i = 0; i < all.Count && Language(game) != language; i++)
+                menu.Press(all[Language(game)]);
+        }
     }
 
     [GameDataFact]

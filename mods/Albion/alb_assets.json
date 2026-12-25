@@ -43,6 +43,7 @@
     "Files": {
       "Albion/CD/XLDLIBS/GERMAN/SYSTEXTS":  { "Language": "GERMAN"  },
       "Albion/CD/XLDLIBS/ENGLISH/SYSTEXTS": { "Language": "ENGLISH" },
+      "Texts/FRENCH_missing.json":         { "Language": "FRENCH", "Loader": "textPatch" }, // Those that its edition has left empty
       "Albion/CD/XLDLIBS/FRENCH/SYSTEXTS":  { "Language": "FRENCH"  }
     },
     "Loader": "stext",
@@ -230,14 +231,29 @@
     "Loader": "flic",
     "IsReadOnly": true, 
     "Files": {
-      "Albion/CD/XLDLIBS/GERMAN/FLICS0.XLD":  { "Language": "GERMAN" },
+      "Albion/CD/XLDLIBS/GERMAN/FLICS0.XLD":  { "Language": "GERMAN" }, // On its own disc it is one folder higher
       "Albion/CD/XLDLIBS/ENGLISH/FLICS0.XLD": { "Language": "ENGLISH" },
       "Albion/CD/XLDLIBS/FRENCH/FLICS0.XLD":  { "Language": "FRENCH" }
     }
   },
 
-  "vid.101": { "Files": { "Albion/CD/VIDEO/INTRO.SMK":   { "Loader": "smacker", "Container": "raw", "IsReadOnly": true } } },
-  "vid.102": { "Files": { "Albion/CD/VIDEO/CREDITS.SMK": { "Loader": "smacker", "Container": "raw", "IsReadOnly": true } } },
+  // On every disc they have the same names. Those of other languages are in folders of their own, without them everybody sees the first ones
+  "vid.101": {
+    "Loader": "smacker", "Container": "raw", "IsReadOnly": true, "Optional": true,
+    "Files": {
+      "Albion/CD/VIDEO/GERMAN/INTRO.SMK": { "Language": "GERMAN" },
+      "Albion/CD/VIDEO/FRENCH/INTRO.SMK": { "Language": "FRENCH" },
+      "Albion/CD/VIDEO/INTRO.SMK": {}
+    }
+  },
+  "vid.102": {
+    "Loader": "smacker", "Container": "raw", "IsReadOnly": true, "Optional": true,
+    "Files": {
+      "Albion/CD/VIDEO/GERMAN/CREDITS.SMK": { "Language": "GERMAN" },
+      "Albion/CD/VIDEO/FRENCH/CREDITS.SMK": { "Language": "FRENCH" },
+      "Albion/CD/VIDEO/CREDITS.SMK": {}
+    }
+  },
 
   // Event Text
   "etext.1-32": {

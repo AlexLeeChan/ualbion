@@ -35,6 +35,7 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
     public IEnumerable<string> ShaderPaths => Array.Empty<string>();
     public IEnumerable<LanguageConfig> AvailableLanguages => [];
     public string GetOriginalLanguage(string language) => language;
+    public string GetBaseLanguage(string language) => language;
     public void SaveAssets(AssetConversionOptions options) => throw new NotImplementedException();
 
     public MockModApplier Add(AssetId id, object asset)

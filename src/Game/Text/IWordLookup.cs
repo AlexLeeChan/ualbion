@@ -13,7 +13,8 @@ public interface IWordLookup
 
     /// <summary>
     /// What somebody can mean who chose this word: the words of the original, each with all its numbers. The first one is that of the
-    /// word itself. In a translation there are more if several words of the original have the same one.
+    /// word itself. There are more if several words of the original have the same one in a translation, or several words of the English
+    /// edition in another one.
     /// </summary>
     IReadOnlyList<IReadOnlyList<WordId>> GetMeanings(WordId word);
 

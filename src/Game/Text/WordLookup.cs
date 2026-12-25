@@ -14,6 +14,8 @@ namespace UAlbion.Game.Text;
 /// <summary>
 /// The dictionary of the conversations. In a translation every word has two spellings: that of the original language is in the
 /// markers of the texts and decides what belongs together, that of the current language is shown and typed.
+/// The German and the French edition have markers of their own. Where the English one has the same word for two, they often have two
+/// words, and the other way round. Saved games count the words of the English edition, whatever the language is.
 /// </summary>
 public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
 {
@@ -22,8 +24,10 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
     readonly Dictionary<string, WordId> _forms = []; // Other ways to type them, the best one first
     readonly Dictionary<WordId, string> _reverse = [];
     readonly Dictionary<WordId, string> _reverseOriginals = [];
+    readonly Dictionary<WordId, string> _reverseBase = [];
     readonly Dictionary<string, ushort> _merged = [];
     bool _isReady;
+    bool _isOriginal; // The language has markers of its own
 
     public WordLookup() => On<LanguageChangedEvent>(_ => _isReady = false);
 
@@ -32,6 +36,14 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
     public static string WithoutAccents(string s) => string.Concat(s
         .Normalize(NormalizationForm.FormD)
         .Where(x => CharUnicodeInfo.GetUnicodeCategory(x) != UnicodeCategory.NonSpacingMark));
+
+    // As it is written where there are no such keys, and today
+    static string WithoutUmlauts(string s) => s
+        .Replace("Ä", "AE", StringComparison.Ordinal)
+        .Replace("Ö", "OE", StringComparison.Ordinal)
+        .Replace("Ü", "UE", StringComparison.Ordinal)
+        .Replace("Œ", "OE", StringComparison.Ordinal)
+        .Replace("ß", "SS", StringComparison.Ordinal);
 
     public WordId Parse(string s)
     {
@@ -49,26 +61,46 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
     public WordId ParseMarker(string s)
     {
         EnsureReady();
-        return _originals.TryGetValue(Normalise(s), out var ids) ? ids[0] : Parse(s);
+        var key = Normalise(s);
+        if (_originals.TryGetValue(key, out var ids))
+            return ids[0];
+
+        var word = Parse(s);
+        if (!word.IsNone || key.Length == 0)
+            return word;
+
+        // One marker of the French edition has a space too many
+        key = key.Replace(" ", "", StringComparison.Ordinal);
+        return _originals.FirstOrDefault(x => x.Key.Replace(" ", "", StringComparison.Ordinal) == key).Value?[0] ?? WordId.None;
     }
 
     public IReadOnlyList<IReadOnlyList<WordId>> GetMeanings(WordId word)
     {
         EnsureReady();
-        return _reverse.TryGetValue(word, out var text)
-            ? _lookup[text]
-                .Select(x => _reverseOriginals[x])
-                .Prepend(_reverseOriginals[word])
-                .Distinct()
-                .Select(IReadOnlyList<WordId> (x) => _originals[x])
-                .ToList()
-            : [];
+        if (!_reverse.TryGetValue(word, out var text))
+            return [];
+
+        if (_isOriginal)
+        {
+            return _lookup[text]
+                .GroupBy(x => _reverseBase[x])
+                .OrderByDescending(x => x.Key == _reverseBase[word])
+                .Select(IReadOnlyList<WordId> (x) => x.ToList())
+                .ToList();
+        }
+
+        return _lookup[text]
+            .Select(x => _reverseOriginals[x])
+            .Prepend(_reverseOriginals[word])
+            .Distinct()
+            .Select(IReadOnlyList<WordId> (x) => _originals[x])
+            .ToList();
     }
 
     public ushort? GetMergedIndex(WordId word)
     {
         EnsureReady();
-        return _reverseOriginals.TryGetValue(word, out var text) && _merged.TryGetValue(text, out var index) ? index : null;
+        return _reverseBase.TryGetValue(word, out var text) && _merged.TryGetValue(text, out var index) ? index : null;
     }
 
     public string GetText(WordId id, string language)
@@ -88,11 +120,15 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         _forms.Clear();
         _reverse.Clear();
         _reverseOriginals.Clear();
+        _reverseBase.Clear();
         _merged.Clear();
 
         var assets = Assets;
         var language = ReadVar(V.User.Gameplay.Language);
-        var original = TryResolve<IModApplier>()?.GetOriginalLanguage(language) ?? language;
+        var mods = TryResolve<IModApplier>();
+        var original = mods?.GetOriginalLanguage(language) ?? language;
+        var baseLanguage = mods?.GetBaseLanguage(language) ?? language;
+        _isOriginal = string.Equals(original, language, StringComparison.OrdinalIgnoreCase);
         var words = AssetId.EnumerateAll(AssetType.Word).OrderBy(x => x.Id).Select(x => (WordId)x).ToList();
         foreach (var id in words)
         {
@@ -103,9 +139,11 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
             _reverse[id] = text;
             _reverseOriginals[id] = originalText;
 
-            // Saved games have these numbers, so they can't depend on the translation
-            if (originalText.Length > 0)
-                _merged.TryAdd(originalText, (ushort)_merged.Count);
+            // Saved games have these numbers, so they can't depend on the language
+            var baseText = baseLanguage == original ? originalText : Normalise(assets.LoadStringSafe(id, baseLanguage));
+            _reverseBase[id] = baseText;
+            if (baseText.Length > 0)
+                _merged.TryAdd(baseText, (ushort)_merged.Count);
         }
 
         // What somebody could type instead: a declined form, no accents, the word of the original
@@ -118,6 +156,8 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
             AddForm(_reverse[id], id);
         foreach (var id in words)
             AddForm(_reverseOriginals[id], id);
+        foreach (var id in words)
+            AddForm(_reverseBase[id], id);
     }
 
     void AddForm(string text, WordId id)
@@ -127,7 +167,9 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
             return;
 
         _forms.TryAdd(key, id);
+        _forms.TryAdd(WithoutUmlauts(key), id);
         _forms.TryAdd(WithoutAccents(key), id);
+        _forms.TryAdd(WithoutAccents(key).Replace("ß", "SS", StringComparison.Ordinal), id);
     }
 
     static void Add(Dictionary<string, List<WordId>> dictionary, string text, WordId id)

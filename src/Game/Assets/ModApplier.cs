@@ -43,20 +43,36 @@ public class ModApplier : GameComponent, IModApplier
 
     public IReadOnlyDictionary<string, LanguageConfig> Languages => _mods.Languages;
 
+    /// <summary>
+    /// Whether the languages of the original help each other out. Whoever wants to know or copy what the files of one of them really
+    /// have doesn't want that.
+    /// </summary>
+    public bool FillsGaps { get; init; } = true;
+
     public IEnumerable<LanguageConfig> AvailableLanguages => Languages.Values.Where(HasTexts).OrderBy(x => x.ShortName, StringComparer.Ordinal);
 
     // Without the texts of another language, which would be there for every translation
     bool HasTexts(LanguageConfig language) =>
-        LoadAssetInternal(AssetId.From(Base.Special.SystemStrings), language.Id, null, false)?.Asset is IStringSet { Count: > 0 };
+        LoadAssetInternal(AssetId.From(Base.Special.SystemStrings), language.Id, null, false) is { Asset: IStringSet { Count: > 0 } } texts
+        && (!language.IsOriginal || texts.Node != null); // What this program adds to an original isn't the original
+
+    bool IsOriginal(string language) => Languages.TryGetValue(language ?? "", out var config) && config.IsOriginal;
 
     // The mod with the language of the settings may be gone
     string GetFallback(string language)
     {
         var fallback = Languages.TryGetValue(language ?? "", out var config) ? config.Fallback : Base.Language.English;
-        return string.Equals(fallback, language, StringComparison.OrdinalIgnoreCase) ? null : fallback;
+        return string.Equals(fallback, language, StringComparison.OrdinalIgnoreCase) || !FillsGaps && IsOriginal(language) ? null : fallback;
     }
 
     public string GetOriginalLanguage(string language)
+    {
+        for (int i = 0; i < Languages.Count && !IsOriginal(language) && GetFallback(language) is { } fallback; i++) // Two could be the fallback of each other
+            language = fallback;
+        return language;
+    }
+
+    public string GetBaseLanguage(string language)
     {
         for (int i = 0; i < Languages.Count && GetFallback(language) is { } fallback; i++)
             language = fallback;
@@ -219,10 +235,31 @@ public class ModApplier : GameComponent, IModApplier
             asset = patch.Apply(asset);
         }
 
+        // The editions of the original don't have all the same texts. A set of another edition is complete, but a few texts of it can be missing
+        if (useFallback
+            && string.Equals(found, language, StringComparison.OrdinalIgnoreCase)
+            && asset is IStringSet { Count: > 0 }
+            && GetFallback(language) is { } other
+            && LoadAssetInternal(id, other)?.Asset is IStringSet { Count: > 0 } rest)
+        {
+            asset = FillGaps(id, language, asset, rest);
+        }
+
         if (!isTranslated && found != null && found != language && asset is IStringSet { Count: > 0 })
             Info($"[Language] {id}: nothing is translated to {language}, the texts are in {found}");
 
         return new AssetLoadResult(id, asset, loadedNode);
+    }
+
+    object FillGaps(AssetId id, string language, object asset, IStringSet rest)
+    {
+        var own = TextPatch.FromSet(asset);
+        var missing = own.GetMissing(rest);
+        if (missing.Count == 0)
+            return asset;
+
+        Info($"[Language] {id}: {missing.Count} texts are not there in {language}: {TextPatch.DescribeNumbers(missing)}");
+        return own.Apply(rest);
     }
 
     // The scale of the pictures that the mods below this one have

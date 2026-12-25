@@ -12,6 +12,17 @@ public class TextPatch(IntStringDictionary translation) : IPatch
 {
     readonly IntStringDictionary _translation = translation ?? throw new ArgumentNullException(nameof(translation));
 
+    /// <summary>With all texts of another set</summary>
+    public static TextPatch FromSet(object asset) => new(ToDictionary(asset));
+
+    static IntStringDictionary ToDictionary(object asset)
+    {
+        var result = new IntStringDictionary();
+        foreach (var (number, text) in Enumerate(asset))
+            result[number] = text;
+        return result;
+    }
+
     static IEnumerable<(int Number, string Text)> Enumerate(object asset) => asset switch
     {
         IntStringDictionary dictionary => dictionary.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)),
@@ -28,11 +39,7 @@ public class TextPatch(IntStringDictionary translation) : IPatch
 
     public object Apply(object asset)
     {
-        IStringSet result = asset is ListStringSet list ? new ListStringSet((IList<string>)list) : new IntStringDictionary();
-        if (result is IntStringDictionary dictionary)
-            foreach (var (number, text) in Enumerate(asset))
-                dictionary[number] = text;
-
+        IStringSet result = asset is ListStringSet list ? new ListStringSet((IList<string>)list) : ToDictionary(asset);
         foreach (var (number, text) in _translation)
             if (!string.IsNullOrWhiteSpace(text))
                 result.SetString(new StringId(Ids.StringSetId.None, (ushort)number), text);

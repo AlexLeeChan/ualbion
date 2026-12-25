@@ -167,9 +167,10 @@
   ],
 
   "Languages": {
-    "ENGLISH": { "DisplayName": "English",  "ShortName": "EN" },
-    "GERMAN":  { "DisplayName": "Deutsch",  "ShortName": "DE" },
-    "FRENCH":  { "DisplayName": "Français", "ShortName": "FR" }
+    // The numbers of the texts are those of the English edition, whose maps and events belong to all languages. So it has to be the last fallback
+    "ENGLISH": { "DisplayName": "English",  "ShortName": "EN", "IsOriginal": true, "Culture": "en-GB" },
+    "GERMAN":  { "DisplayName": "Deutsch",  "ShortName": "DE", "IsOriginal": true, "Culture": "de-DE", "Fallback": "ENGLISH" },
+    "FRENCH":  { "DisplayName": "Français", "ShortName": "FR", "IsOriginal": true, "Culture": "fr-FR", "Fallback": "ENGLISH" }
   }
 }
 // vim: tabstop=2 shiftwidth=2 expandtab

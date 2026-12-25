@@ -24,7 +24,7 @@ public sealed class AssetConverter : IDisposable
     static (ModApplier, EventExchange, AssetLoaderRegistry) BuildModApplier(string baseDir, string appName, string[] mods, IFileSystem disk, IJsonUtil jsonUtil, AssetMapping mapping)
     {
         var pathResolver = new PathResolver(baseDir, appName);
-        var applier = new ModApplier();
+        var applier = new ModApplier { FillsGaps = false }; // No texts of one language in the files of another
         var exchange = new EventExchange(new LogExchange()) { Name = $"EventExchange for {string.Join(", ", mods)}"};
         var assetLoaderRegistry = new AssetLoaderRegistry();
         var settings = new VarSet("ConfigOnly");
