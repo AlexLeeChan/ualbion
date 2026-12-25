@@ -16,6 +16,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
+using UAlbion.Game.Combat;
 using UAlbion.Game.Entities.Map2D;
 using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events;
@@ -321,6 +322,31 @@ public class DungeonTests(ITestOutputHelper output)
 
         var other = Play("new_game Map.TorontoBegin 31 76");
         Assert.True(other.State.Automaps.TryGetValue(id, out var none) == false || none.All(b => b == 0) || !none.SequenceEqual(after));
+    }
+
+    /// <summary>In a wide window one sees what is beside the picture of a fight</summary>
+    [GameDataFact]
+    public void AFightInADungeonIsInFrontOfBlack()
+    {
+        var game = new HeadlessGame(true);
+        var background = new List<SetClearColourEvent>();
+        game.Exchange.Attach(new AdHocComponent("background", x => x.On<SetClearColourEvent>(background.Add)));
+        game.Do("new_game Map.Jirinaar 45 54");
+        game.Run(0.5f);
+        var sky = ((MockGameFactory)game.Exchange.Resolve<Core.Visual.ICoreFactory>()).Sky;
+        var before = (background[^1].Red, background[^1].Green, background[^1].Blue);
+        Assert.NotEqual((0, 0, 0), before);
+        game.Exchange.Raise(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon), null);
+        game.Run(1);
+        Assert.Equal(SceneId.Combat, game.Scene);
+        Assert.Equal((0, 0, 0), (background[^1].Red, background[^1].Green, background[^1].Blue));
+        Assert.False(sky.IsVisible);
+
+        game.Exchange.Raise(new EndCombatEvent(CombatResult.Victory), null);
+        game.Run(1);
+        Assert.Equal(SceneId.World3D, game.Scene);
+        Assert.Equal(before, (background[^1].Red, background[^1].Green, background[^1].Blue));
+        Assert.True(sky.IsVisible);
     }
 
     [GameDataFact]

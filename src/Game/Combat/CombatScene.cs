@@ -1,5 +1,6 @@
 ﻿using UAlbion.Api.Eventing;
 using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats.Config;
 using UAlbion.Formats.ScriptEvents;
@@ -30,6 +31,8 @@ public class CombatScene : Container, IScene
         _clockWasRunning = Resolve<IClock>().IsRunning;
         if (_clockWasRunning)
             Raise(new StopClockEvent());
+
+        Raise(new SetClearColourEvent(0, 0, 0, 1)); // Beside the picture. The map in 3D brings its own again
 
         // Note: the world keeps rendering during combat; the painted backdrop covers it
         // (a NoDepthTest sprite in Battle, like the combat UI). ShowMapEvent(false/true)
