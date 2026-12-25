@@ -35,13 +35,14 @@ public class GameTexts
         ("21_jirinaar", [111, 123, 112, 110, .. Range(113, 122), 164, 167, 168, 200, 212]),
         ("22_gratogel", [201, 202, .. Range(124, 142), 169]),
         ("23_drinno", [.. Range(143, 149)]),
-        ("24_maini_beloveno", [203, 204, 205, 206, 207, 283, .. Range(260, 275), 278, 279, 280, 281, 284, 170, 171, 213, 276, 277, 282]),
-        ("25_umajo", [215, 216, 217, 218, 219, .. Range(230, 242), 248, 249, 250, 251, .. Range(252, 256), 172]),
-        ("26_device_maker", [.. Range(243, 247)]),
-        ("27_khamulon", [.. Range(154, 162), .. Range(310, 313)]),
-        ("28_dji_cantos", [320, 322, 173]),
-        ("29_toronto_end", [151, 152, 153, 303, 304, 305, 174]),
-        ("30_other_maps", [])
+        ("24_maini_beloveno", [203, 204, 205, 206, 207, 283, .. Range(260, 272)]),
+        ("25_kounos_srimalinar", [273, 274, 275, 278, 279, 280, 281, 284, 170, 171, 213, 276, 277, 282]), // Apart, so that two can work side by side
+        ("26_umajo", [215, 216, 217, 218, 219, .. Range(230, 242), 248, 249, 250, 251, .. Range(252, 256), 172]),
+        ("27_device_maker", [.. Range(243, 247)]),
+        ("28_khamulon", [.. Range(154, 162), .. Range(310, 313)]),
+        ("29_dji_cantos", [320, 322, 173]),
+        ("30_toronto_end", [151, 152, 153, 303, 304, 305, 174]),
+        ("31_other_maps", [])
     ];
 
     static IEnumerable<int> Range(int first, int last) => Enumerable.Range(first, last - first + 1);

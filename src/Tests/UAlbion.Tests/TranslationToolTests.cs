@@ -238,6 +238,10 @@ public class TranslationToolTests
             Assert.All(texts.TypedWords, x => Assert.NotEmpty(texts.Answers[x]));
 
             // Christine is met before the texts of the ship
+            // Kounos has a file of its own, with the people who are met there first
+            Assert.Equal(["24_maini_beloveno", "24_maini_beloveno", "25_kounos_srimalinar", "25_kounos_srimalinar"],
+                new[] { "map.260.", "talk.200.", "map.273.", "talk.230." }.Select(x => texts.Texts.First(y => y.IsUsed && y.Key.StartsWith(x, StringComparison.Ordinal)).Part));
+
             var toronto = texts.Texts.Where(x => x.Part == "20_toronto").ToList();
             Assert.InRange(toronto.FindIndex(x => x.Key.StartsWith("talk.183.", StringComparison.Ordinal)), 0, toronto.FindIndex(x => x.Key.StartsWith("map.300.", StringComparison.Ordinal)));
             Assert.Contains("Christine", toronto.Find(x => x.Key == "map.300.63")!.Context[1], StringComparison.Ordinal);
