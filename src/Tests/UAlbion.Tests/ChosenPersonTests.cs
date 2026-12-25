@@ -1,0 +1,53 @@
+using System.Linq;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Ids;
+using UAlbion.Game;
+using UAlbion.Game.Text;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>Whom a text means by "his" when it doesn't name anybody. Works with the real texts.</summary>
+[Collection(GameDataCollection.Name)]
+public class ChosenPersonTests
+{
+    static string Read(IText text) => string.Concat(text.GetBlocks().Select(x => x.Text));
+
+    /// <summary>When the party leaves for Gratogel, a text says "his" of Tom without choosing him. The mark itself could be read there</summary>
+    [GameDataFact]
+    public void HisIsWhoeverWasChosenLast()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Do("add_party_member PartyMember.Sira 0 0");
+        var tf = game.Exchange.Resolve<ITextFormatter>();
+        MapId map = Base.Map.Nakiridaani;
+        IText Harbour() => tf.Format(new StringId(map.ToMapText(), 84));
+
+        var first = Harbour();
+        Assert.Contains("Tom and his companions", Read(first)); // Nobody has been named yet, so it is the leader
+
+        game.Do("set_party_leader PartyMember.Sira 0 0");
+        Assert.Contains("Sira", Read(tf.Format("{LEAD}{NAME}")));
+        game.Do("set_party_leader PartyMember.Tom 0 0");
+        Assert.Contains(" her companions", Read(Harbour()));
+        Assert.Contains(" his companions", Read(first)); // Still the same when it is drawn again
+
+        Assert.Contains("Tom", Read(tf.Format("{LEAD}{NAME}")));
+        Assert.Contains(" his companions", Read(Harbour()));
+    }
+
+    /// <summary>Whoever was chosen in another game is forgotten</summary>
+    [GameDataFact]
+    public void AnotherGameBeginsWithNobody()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Do("add_party_member PartyMember.Sira 0 0");
+        game.Do("set_party_leader PartyMember.Sira 0 0");
+        var tf = game.Exchange.Resolve<ITextFormatter>();
+        Assert.Contains("Sira", Read(tf.Format("{LEAD}{NAME}")));
+        game.Do("new_game Map.TorontoBegin 31 76");
+        Assert.Contains("Tom", Read(tf.Format("{NAME}")));
+    }
+}

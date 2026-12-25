@@ -9,12 +9,18 @@ using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.State;
 
 namespace UAlbion.Game.Text;
 
 public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatter
 {
+    // Whoever a text has chosen last. "{HIS}" and the like mean him until another text chooses somebody else, a text needn't say it again
+    ICharacterSheet _chosen;
+
+    public TextFormatter() => On<SessionEndingEvent>(_ => _chosen = null);
+
     public ITextFormatter NoWrap() => new CustomisedTextFormatter(this).NoWrap();
     public ITextFormatter Left() => new CustomisedTextFormatter(this).Left();
     public ITextFormatter Center() => new CustomisedTextFormatter(this).Center();
@@ -27,9 +33,10 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
     IEnumerable<(Token, object)> Substitute(
         IAssetManager assets,
         IEnumerable<(Token, object)> tokens,
-        object[] args)
+        object[] args,
+        ICharacterSheet chosenBefore)
     {
-        object active = null;
+        object active = chosenBefore;
         int argNumber = 0;
         Dictionary<Token, object> named = null; // Those that are given together with the text
         foreach(var (token, payload) in tokens)
@@ -94,11 +101,11 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 // Change context. A non-null payload (passed via implicitTokens) overrides the
                 // GameState lookup so callers can seed the active entity directly — e.g. combat
                 // messages naming a specific combatant whose {NAME} would otherwise be unresolved.
-                case Token.Combatant: active = p ?? Resolve<IGameState>().Combatant; break;
-                case Token.Inventory: active = p ?? Resolve<IGameState>().CurrentInventory; break;
-                case Token.Leader: active = p ?? Resolve<IGameState>().Leader; break;
-                case Token.Subject: active = p ?? Resolve<IGameState>().Subject; break;
-                case Token.Victim: active = p ?? Resolve<IGameState>().Victim; break;
+                case Token.Combatant: active = Choose(p ?? Resolve<IGameState>().Combatant); break;
+                case Token.Inventory: active = Choose(p ?? Resolve<IGameState>().CurrentInventory); break;
+                case Token.Leader: active = Choose(p ?? Resolve<IGameState>().Leader); break;
+                case Token.Subject: active = Choose(p ?? Resolve<IGameState>().Subject); break;
+                case Token.Victim: active = Choose(p ?? Resolve<IGameState>().Victim); break;
                 case Token.Weapon: // The only one that is a name itself
                     if (payload == null)
                         yield return SubstituteName(p ?? Resolve<IGameState>().Weapon);
@@ -116,6 +123,12 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
                 default: yield return (token, p); break;
             }
         }
+    }
+
+    object Choose(object who)
+    {
+        _chosen = who as ICharacterSheet ?? _chosen;
+        return who;
     }
 
     // %s args can be rich objects (the "X is broken!" message passes the ItemData):
@@ -351,7 +364,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         }
     }
 
-    IEnumerable<TextBlock> InnerFormat(string template, object[] arguments, IList<(Token, object)> implicitTokens, IAssetManager assets)
+    IEnumerable<TextBlock> InnerFormat(string template, object[] arguments, IList<(Token, object)> implicitTokens, IAssetManager assets, ICharacterSheet chosenBefore)
     {
         PerfTracker.IncrementFrameCounter("Format text");
 
@@ -359,7 +372,7 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         if (implicitTokens != null)
             tokens = implicitTokens.Concat(tokens);
 
-        IEnumerable<(Token, object)> substituted = Substitute(assets, tokens, arguments);
+        IEnumerable<(Token, object)> substituted = Substitute(assets, tokens, arguments, chosenBefore);
 
 #if DEBUG
         substituted = substituted.ToList();
@@ -387,12 +400,18 @@ public class TextFormatter : GameServiceComponent<ITextFormatter>, ITextFormatte
         => Format(new StringId(textId), implicitTokens, arguments);
 
     public IText Format(StringId stringId, IList<(Token, object)> implicitTokens, params object[] arguments)
-        => new DynamicText(() =>
-        {
-            string templateText = Assets.LoadStringSafe(stringId);
-            return InnerFormat(templateText, arguments, implicitTokens, Assets);
-        });
+        => Build(() => Assets.LoadStringSafe(stringId), implicitTokens, arguments);
 
     public IText Format(string templateText, IList<(Token, object)> implicitTokens, params object[] arguments)
-        => new DynamicText(() => InnerFormat(templateText, arguments, implicitTokens, Assets));
+        => Build(() => templateText, implicitTokens, arguments);
+
+    DynamicText Build(Func<string> template, IList<(Token, object)> implicitTokens, object[] arguments)
+    {
+        ICharacterSheet before = null; // It is put together anew whenever it is drawn, and must say the same then
+        return new DynamicText(() =>
+        {
+            before ??= _chosen ?? TryResolve<IParty>()?.Leader?.Effective;
+            return InnerFormat(template(), arguments, implicitTokens, Assets, before);
+        });
+    }
 }
