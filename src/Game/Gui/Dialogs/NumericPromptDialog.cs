@@ -10,11 +10,12 @@ public class NumericPromptDialog : QuestionDialog
 {
     readonly int _min;
     readonly int _max;
+    readonly bool _isMandatory;
 
-    public NumericPromptDialog(IText text, int min, int max, int depth, int? start = null) : base(DialogPositioning.Center, depth)
+    public NumericPromptDialog(IText text, int min, int max, int depth, int? start = null, bool isMandatory = false) : base(DialogPositioning.Center, depth)
     {
         On<CloseWindowEvent>(_ => Close());
-        (_min, _max) = (min, max);
+        (_min, _max, _isMandatory) = (min, max, isMandatory);
         var textSection = new UiText(text);
         var slider = new Slider(() => Value, x => Value = x, min, max);
         var button = new Button(Base.SystemText.MsgBox_OK).OnClick(Close);
@@ -40,6 +41,9 @@ public class NumericPromptDialog : QuestionDialog
     protected override void Respond(int number) => Value = Math.Clamp(number, _min, _max);
     protected override void Cancel()
     {
+        if (_isMandatory)
+            return;
+
         Value = Math.Clamp(0, _min, _max);
         Close();
     }

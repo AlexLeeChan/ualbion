@@ -114,7 +114,7 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
             if (context.Source == null)
                 return false;
 
-            var innerEvent = new YesNoPromptEvent(new StringId(context.EventSet.StringSetId, q.Argument));
+            var innerEvent = new YesNoPromptEvent(new StringId(context.EventSet.StringSetId, q.Argument)) { IsMandatory = true };
             return await RaiseQueryA(innerEvent);
         });
 
@@ -124,7 +124,7 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
             if (context?.Source == null)
                 return false;
 
-            var innerEvent = new NumericPromptEvent(Base.SystemText.MsgBox_EnterNumber, 0, 9999);
+            var innerEvent = new NumericPromptEvent(Base.SystemText.MsgBox_EnterNumber, 0, 9999) { IsMandatory = true };
             var result = await RaiseQueryA(innerEvent);
             return result == q.Argument;
         });

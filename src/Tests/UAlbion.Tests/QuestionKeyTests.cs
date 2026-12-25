@@ -314,6 +314,40 @@ public class QuestionKeyTests
         }
     }
 
+    /// <summary>
+    /// The questions of the maps and conversations, and the only one for a number. "No" is an answer for good in some of them, and on map 167 the
+    /// answers are two kinds of weapons. So the player has to choose, Escape does nothing at all
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void EscapeAnswersNoQuestionOfTheStory(int digit, bool answer)
+    {
+        Begin();
+        var training = _game.Assets.LoadMap(new MapId(167)) as UAlbion.Formats.Assets.Maps.BaseMapData;
+        var asked = training.Events.Select(x => x.Event).OfType<PromptPlayerEvent>().ToList();
+        Assert.NotEmpty(asked);
+        foreach (var (question, box) in asked.Select(x => ((QueryEvent)x, typeof(YesNoMessageBox))).Append((new PromptPlayerNumericEvent(QueryOperation.Equals, (ushort)digit), typeof(NumericPromptDialog))))
+        {
+            var yes = new EventNode(1, new NpcOffEvent(5));
+            var set = new TestEventSet(new MapId(167).ToMapText(), new BranchNode(0, question) { Next = yes }, yes) { Id = new MapId(167) };
+            Raise(new NpcOnEvent(5));
+            var chain = _game.Exchange.RaiseA(new TriggerChainEvent(set, 0, new EventSource(new MapId(167), UAlbion.Formats.Assets.Maps.TriggerType.Normal)), null);
+            for (int i = 0; i < 3; i++)
+                Press(Key.Escape);
+            Assert.IsType(box, Questions.Single());
+            Assert.False(chain.IsCompleted);
+            Assert.Equal((InputMode.Question, 0), (_input.InputMode, _menus));
+
+            Press(Digit(digit));
+            if (box == typeof(NumericPromptDialog))
+                Raise(new CloseWindowEvent()); // "OK"
+            Assert.Empty(Questions);
+            Assert.True(chain.IsCompleted);
+            Assert.Equal(answer || box == typeof(NumericPromptDialog), _game.State.IsNpcDisabled(MapId.None, 5));
+        }
+    }
+
     /// <summary>"Really rest?" and "wait how many hours?" from the menu of the map</summary>
     [GameDataTheory]
     [InlineData("camp")]

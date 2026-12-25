@@ -76,7 +76,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     {
         var tf = Resolve<ITextFormatter>();
         var source = new AlbionTaskCore<bool>("DialogManager.OnYesNoPrompt");
-        var dialog = AttachChild(new YesNoMessageBox(e.Text ?? tf.Format(e.StringId), MaxLayer + 1, tf));
+        var dialog = AttachChild(new YesNoMessageBox(e.Text ?? tf.Format(e.StringId), MaxLayer + 1, tf, e.IsMandatory));
         dialog.Closed += (_, _) => source.SetResult(dialog.Result);
         return source.Task;
     }
@@ -93,7 +93,7 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     {
         var tf = Resolve<ITextFormatter>();
         var source = new AlbionTaskCore<int>("DialogManager.OnNumericPrompt");
-        var dialog = AttachChild(new NumericPromptDialog(tf.Format(e.Text), e.Min, e.Max, MaxLayer + 1, e.Start));
+        var dialog = AttachChild(new NumericPromptDialog(tf.Format(e.Text), e.Min, e.Max, MaxLayer + 1, e.Start, e.IsMandatory));
         dialog.Closed += (_, _) => source.SetResult(dialog.Value);
         return source.Task;
     }

@@ -15,6 +15,8 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// </summary>
 class YesNoMessageBox : QuestionDialog
 {
+    readonly bool _isMandatory;
+
     void OnButton(bool isYes)
     {
         Result = isYes;
@@ -30,8 +32,9 @@ class YesNoMessageBox : QuestionDialog
                 : textFormatter.Format(standard)
         };
 
-    public YesNoMessageBox(IText text, int depth, ITextFormatter textFormatter) : base(DialogPositioning.Center, depth)
+    public YesNoMessageBox(IText text, int depth, ITextFormatter textFormatter, bool isMandatory = false) : base(DialogPositioning.Center, depth)
     {
+        _isMandatory = isMandatory;
         var body = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };
 
         // Some questions of the maps and conversations bring their own answers, in the blocks 0 and 1 of the text. One alone doesn't count
@@ -65,7 +68,12 @@ class YesNoMessageBox : QuestionDialog
         AttachChild(new DialogFrame(horizontalPad));
     }
 
-    protected override void Cancel() => OnButton(false);
+    protected override void Cancel()
+    {
+        if (!_isMandatory)
+            OnButton(false);
+    }
+
     protected override void Respond(int number)
     {
         if (number is 1 or 2)

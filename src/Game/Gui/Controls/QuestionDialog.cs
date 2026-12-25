@@ -21,7 +21,7 @@ public abstract class QuestionDialog : ModalDialog
 
     bool IsOnTop => TryResolve<IDialogManager>()?.IsOnTop(this) != false;
 
-    /// <summary>Escape: "no", or nothing of what is offered</summary>
+    /// <summary>Escape: "no", or nothing of what is offered. Where the player has to choose it does nothing</summary>
     protected abstract void Cancel();
 
     /// <summary>The digits</summary>
