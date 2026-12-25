@@ -539,6 +539,26 @@ public sealed class LanguageTests : IDisposable
         Assert.Contains(_log, x => x.Contains("Nobody.7", StringComparison.Ordinal));
     }
 
+    /// <summary>A text that a language of the original doesn't have comes in English, and changes without a language are made only once</summary>
+    [GameDataFact]
+    public void LastResortTest()
+    {
+        var english = Load(null).Resolve<IAssetManager>().LoadStringSafe(Base.SystemText.MainMenu_NewGame);
+        if (!Offered(Load(null)).Contains("GERMAN"))
+            Assert.Equal(english, Load("GERMAN").Resolve<IAssetManager>().LoadStringSafe(Base.SystemText.MainMenu_NewGame));
+
+        BuildMod();
+        Write("system.json", new Dictionary<int, string> { [702] = "aa" });
+        Write("always.json", new Dictionary<int, string> { [704] = "bb" });
+        var path = Path.Combine(_folder, "assets.json");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("\"Texts/system.json\": { \"Language\": \"CZECH\" }", "\"Texts/system.json\": { \"Language\": \"CZECH\" }, \"Texts/always.json\": {}", StringComparison.Ordinal));
+        var exchange = Load();
+        _log.Clear();
+        var assets = exchange.Resolve<IAssetManager>();
+        Assert.Equal(("aa", "bb"), (assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame), assets.LoadStringSafe(Base.SystemText.MainMenu_LoadGame)));
+        Assert.Equal(2, _log.Count(x => x.Contains("SystemStrings", StringComparison.Ordinal)));
+    }
+
     /// <summary>What is typed stays in its box, one line with the end of it</summary>
     [GameDataFact]
     public void TypedTextStaysInItsBoxTest()
