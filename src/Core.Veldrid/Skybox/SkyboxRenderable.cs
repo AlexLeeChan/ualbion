@@ -55,6 +55,7 @@ public sealed class SkyboxRenderable : Component, ISkybox
     }
 
     public SkyPlacement Placement { get; set; }
+    public bool IsVisible { get; set; } = true;
     public string Name => ResourceSet.Texture.Name;
     public DrawLayer RenderOrder => DrawLayer.Background;
     public SkyboxColourMode ColourMode { get; }

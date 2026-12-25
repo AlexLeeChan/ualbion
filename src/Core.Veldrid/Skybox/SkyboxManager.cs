@@ -31,7 +31,7 @@ public sealed class SkyboxManager : ServiceComponent<ISkyboxManager>, ISkyboxMan
     {
         ArgumentNullException.ThrowIfNull(renderables);
         foreach (var child in Children)
-            if (child is SkyboxRenderable skybox)
+            if (child is SkyboxRenderable { IsVisible: true } skybox)
                 renderables.Add(skybox);
     }
 

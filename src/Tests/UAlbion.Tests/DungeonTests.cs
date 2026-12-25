@@ -20,6 +20,7 @@ using UAlbion.Game.Entities.Map2D;
 using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events;
 using UAlbion.Game.Scenes;
+using UAlbion.Game.Tests;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -331,8 +332,11 @@ public class DungeonTests(ITestOutputHelper output)
         var background = new List<SetClearColourEvent>();
         game.Exchange.Attach(new AdHocComponent("background", x => x.On<SetClearColourEvent>(background.Add)));
         Assert.Equal(40, game.Exchange.Resolve<Core.Visual.ICameraProvider>().Camera.NearDistance); // The original draws nothing that is closer
+        var sky = ((MockGameFactory)game.Exchange.Resolve<Core.Visual.ICoreFactory>()).Sky;
+        Assert.True(sky.IsVisible);
         game.Do("show_automap");
         Assert.Equal((0, 0, 0), (background[^1].Red, background[^1].Green, background[^1].Blue)); // Beside the parchment
+        Assert.False(sky.IsVisible);
         Assert.Equal(SceneId.Automap, game.Scene);
         Assert.False(clock.IsRunning);
 
@@ -351,6 +355,7 @@ public class DungeonTests(ITestOutputHelper output)
         Assert.True(automapper.Travel(45, 54));
         Assert.Equal(SceneId.World3D, game.Scene);
         Assert.NotEqual((0, 0, 0), (background[^1].Red, background[^1].Green, background[^1].Blue));
+        Assert.True(sky.IsVisible);
         Assert.True(clock.IsRunning);
         Assert.Equal((45, 54), Field(game));
         Assert.Equal(Direction.South, Current(game).PartyDirection);

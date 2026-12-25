@@ -363,15 +363,27 @@ public class DungeonMap : GameComponent, IMap
         if (_labyrinthData == null)
             Setup(state);
 
-        _sceneObjects.Add(new Background(_backgroundRed, _backgroundGreen, _backgroundBlue));
+        _sceneObjects.Add(new Background(_backgroundRed, _backgroundGreen, _backgroundBlue, _skybox));
         var scene = Resolve<ISceneManager>().ActiveScene;
         scene.Add(_sceneObjects);
     }
 
     // The map stays active when another screen is shown, the things in its scene do not. All other screens want a black background
-    sealed class Background(float red, float green, float blue) : Component
+    sealed class Background(float red, float green, float blue, ISkybox sky) : Component
     {
-        protected override void Subscribed() => Raise(new SetClearColourEvent(red, green, blue, 1.0f));
+        protected override void Subscribed()
+        {
+            Raise(new SetClearColourEvent(red, green, blue, 1.0f));
+            Show(true);
+        }
+
+        protected override void Unsubscribed() => Show(false);
+
+        void Show(bool isVisible)
+        {
+            if (sky != null)
+                sky.IsVisible = isVisible;
+        }
     }
 
     protected override void Unsubscribed()

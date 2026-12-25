@@ -28,11 +28,15 @@ public class MockGameFactory : Component, IGameFactory
         Exchange.Unregister(this);
     }
 
-    public ISkybox CreateSkybox(ITexture texture, ICamera camera) => new MockSkybox();
+    public ISkybox CreateSkybox(ITexture texture, ICamera camera) => Sky = new MockSkybox();
+
+    /// <summary>The last one</summary>
+    public ISkybox Sky { get; private set; }
 
     sealed class MockSkybox : ISkybox
     {
         public SkyPlacement Placement { get; set; }
+        public bool IsVisible { get; set; } = true;
         public string Name => "Sky";
         public DrawLayer RenderOrder => DrawLayer.Background;
         public void Dispose() { }
