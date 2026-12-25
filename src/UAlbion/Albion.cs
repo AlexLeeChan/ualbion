@@ -49,6 +49,7 @@ static class Albion
         ConfigureMenus(global);
 
         PerfTracker.StartupEvent("Running game");
+        global.Raise(new CheckLanguageEvent(), null);
         global.Raise(new SetSceneEvent(SceneId.Empty), null);
 
         // Attach the test harness channel BEFORE -c commands fire so it can record their

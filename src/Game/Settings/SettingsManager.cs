@@ -31,10 +31,18 @@ public class SettingsManager : GameComponent, ISettings
         });
         On<SetLanguageEvent>(e =>
         {
-            if (ReadVar(V.User.Gameplay.Language) == e.Language)
+            var language = IsKnown(e.Language) ? e.Language : UseEnglishInsteadOf(e.Language);
+            if (ReadVar(V.User.Gameplay.Language) != language)
+                SetVar(V.User.Gameplay.Language, language);
+        });
+        On<CheckLanguageEvent>(_ =>
+        {
+            var language = ReadVar(V.User.Gameplay.Language);
+            if (TryResolve<IModApplier>() is not { } mods || mods.AvailableLanguages.Any(x => x.Id == language))
                 return;
 
-            SetVar(V.User.Gameplay.Language, e.Language);
+            SetVar(V.User.Gameplay.Language, UseEnglishInsteadOf(language));
+            Raise(new SetLanguageEvent(Base.Language.English)); // For everybody else
         });
 
         After<SaveSettingsEvent>(_ => Save()); // Any components that need to update their settings variables should do so in the 'On' handlers
@@ -105,6 +113,26 @@ public class SettingsManager : GameComponent, ISettings
 
             ClearValue(target.Key);
         });
+    }
+
+    /// <summary>
+    /// German and French are known without their files. This program has texts of its own in them, and the names of things are in a file
+    /// for all languages, so the rest would be in English and these not. A translation can be as incomplete as it wants to.
+    /// </summary>
+    bool IsKnown(string language)
+    {
+        if (TryResolve<IModApplier>() is not { Languages.Count: > 0 } mods)
+            return true;
+
+        return mods.Languages.TryGetValue(language, out var config)
+            && (!config.IsOriginal || mods.AvailableLanguages.Any(x => x.Id == language));
+    }
+
+    string UseEnglishInsteadOf(string language)
+    {
+        if (language != Base.Language.English)
+            Warn($"[Language] The texts of {language} are not there, the game is in English");
+        return Base.Language.English;
     }
 
     IVar GetSingleVar(string name)

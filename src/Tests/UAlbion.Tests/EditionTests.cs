@@ -45,6 +45,7 @@ public sealed class EditionTests : IDisposable
     public void Dispose()
     {
         HeadlessGame.Mods = ["Albion"];
+        HeadlessGame.IsHidden = null;
         if (_folder != null && Directory.Exists(_folder))
             Directory.Delete(_folder, true);
     }
@@ -100,6 +101,7 @@ public sealed class EditionTests : IDisposable
         var numbers = Enumerable.Range(0, 1500).Select(x => english.GetMergedIndex(Word(x))).ToList();
 
         BuildMod();
+        Write("system.json", new Dictionary<int, string> { [702] = "aa" }); // Otherwise nobody can choose it
         Write("words2.json", new Dictionary<int, string> { [546] = "caedes", [582] = "granum", [583] = "granum", [527] = "Käsegröße", [600] = "domus Dei", [601] = "Käpt+n" });
         Write("words3.json", new Dictionary<int, string> { [1151] = "insidiae", [1152] = "Caedes" });
         var words = Load(Language).Resolve<IWordLookup>();
@@ -175,6 +177,65 @@ public sealed class EditionTests : IDisposable
         Assert.Contains(Language, Offered(exchange));
         var assets = exchange.Resolve<IAssetManager>();
         Assert.Equal(("aa", "bb"), (assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame), assets.LoadStringSafe(Base.SystemText.MainMenu_LoadGame)));
+    }
+
+    /// <summary>What the player sees: the menu, words, things, people, texts of this program, and the language that the options show</summary>
+    static List<string> Everything(EventExchange exchange)
+    {
+        var assets = exchange.Resolve<IAssetManager>();
+        return
+        [
+            assets.LoadStringSafe(Base.SystemText.MainMenu_NewGame), assets.LoadStringSafe(Base.UAlbionString.LanguageLabel), assets.LoadStringSafe(Base.ItemName.Sword),
+            assets.LoadStringSafe(Word(700)), assets.LoadCharacterName(assets.LoadSheet(Base.MonsterSheet.Beastmaster)),
+            assets.LoadStringSafe(new StringId(new StringSetId(AssetType.MapText, 300), 2)), assets.LoadStringSafe(new StringId(new StringSetId(AssetType.EventText, 183), 1)),
+            string.Join(' ', exchange.Resolve<IWordLookup>().GetMeanings(Word(700)).SelectMany(x => x)),
+            UAlbion.Game.V.User.Gameplay.Language.Read(exchange.Resolve<Api.Settings.ISettings>())
+        ];
+    }
+
+    /// <summary>Each language can be put in and taken out on its own. Whoever has chosen one that is gone has all of the game in English, not a mixture</summary>
+    [GameDataFact]
+    public void EveryCombinationOfLanguagesTest()
+    {
+        var english = Everything(Load("ENGLISH"));
+        bool hasFiles = new EditionTheoryAttribute().Skip == null;
+        for (int i = 0; i < 8; i++)
+        {
+            if (!hasFiles && i % 4 != 0)
+                continue;
+
+            string[] languages = [.. new[] { "GERMAN", "FRENCH" }.Where((_, n) => (i >> n & 1) != 0)];
+            bool hasTranslation = i >= 4;
+            Dispose();
+            if (hasTranslation)
+            {
+                BuildMod();
+                Write("system.json", new Dictionary<int, string> { [702] = "aa" });
+            }
+
+            HeadlessGame.IsHidden = path => new[] { "GERMAN", "FRENCH" }.Except(languages).Any(x => path.Replace('\\', '/').Contains($"/CD/XLDLIBS/{x}/", StringComparison.OrdinalIgnoreCase) || path.Replace('\\', '/').Contains($"/CD/VIDEO/{x}/", StringComparison.OrdinalIgnoreCase));
+            string[] all = ["ENGLISH", .. languages, .. hasTranslation ? new[] { Language } : []];
+            Assert.Equal(all.Order(), Offered(Load("ENGLISH")).Order());
+            Assert.Equal(english, Everything(Load("ENGLISH")));
+            foreach (var language in new[] { "GERMAN", "FRENCH", Language, "KLINGON" })
+            {
+                // By a key or a command
+                var chosen = Everything(Load(language));
+                if (all.Contains(language))
+                {
+                    Assert.Equal(language, chosen[^1]);
+                    Assert.NotEqual(english[0], chosen[0]);
+                }
+                else Assert.Equal(english, chosen);
+
+                // It is in the settings from the last time
+                var exchange = HeadlessGame.LoadAssets();
+                UAlbion.Game.V.User.Gameplay.Language.Write(exchange.Resolve<Api.Settings.ISettings>(), language);
+                _ = exchange.Resolve<IAssetManager>().LoadStringSafe(Base.UAlbionString.LanguageLabel); // Something may have been loaded already
+                exchange.Raise(new CheckLanguageEvent(), null);
+                Assert.Equal(chosen, Everything(exchange));
+            }
+        }
     }
 
     /// <summary>What everybody can read, in lines of a certain width</summary>

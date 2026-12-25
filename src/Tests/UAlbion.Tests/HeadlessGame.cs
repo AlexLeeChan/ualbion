@@ -41,6 +41,9 @@ sealed class HeadlessGame
     /// <summary>The mods of the next game</summary>
     public static string[] Mods { get; set; } = ["Albion"];
 
+    /// <summary>Files that aren't there for the next game, by their whole path. Null if all are</summary>
+    public static Func<string, bool> IsHidden { get; set; }
+
     public EventExchange Exchange { get; }
     public GameState State { get; }
     public TestObserver Observer { get; }
@@ -58,7 +61,8 @@ sealed class HeadlessGame
         }
 
         AssetMapping.Global.Clear();
-        return AssetSystem.SetupSimple(new FileSystem(GameDataFactAttribute.BasePath), AssetMapping.Global, Mods);
+        IFileSystem disk = new FileSystem(GameDataFactAttribute.BasePath);
+        return AssetSystem.SetupSimple(IsHidden == null ? disk : new HidingFileSystem(disk, IsHidden), AssetMapping.Global, Mods);
     }
 
     /// <param name="isComplete">
