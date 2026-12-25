@@ -21,6 +21,7 @@ public class AutomapScreen : Dialog
 {
     const int EdgeSize = 16;
     const float ScrollsPerSecond = 60; // Measured in DOSBox, also on a faster machine. On a slow one half of it. The original scrolls once per picture
+    const float LongestStep = 0.05f; // In seconds. The original is slower when a picture takes long, it doesn't jump
     const float PicturesPerSecond = 10; // Our choice. The original takes the next one with every picture, up to 60 times per second
 
     static readonly Base.CoreGfx[] Cursors =
@@ -122,7 +123,7 @@ public class AutomapScreen : Dialog
                 static float towards(float x, int size) => x < EdgeSize ? x - EdgeSize : MathF.Max(0, x - (size - EdgeSize));
                 _scroll += new Vector2(
                     Math.Clamp(towards(mouse.X, AutomapPicture.ScreenWidth), -EdgeSize, EdgeSize),
-                    Math.Clamp(towards(mouse.Y, AutomapPicture.ScreenHeight), -EdgeSize, EdgeSize)) * ScrollsPerSecond * seconds;
+                    Math.Clamp(towards(mouse.Y, AutomapPicture.ScreenHeight), -EdgeSize, EdgeSize)) * ScrollsPerSecond * MathF.Min(seconds, LongestStep);
                 var (x, y) = _map.Clamp((int)_scroll.X, (int)_scroll.Y);
                 if (x != (int)_scroll.X) _scroll.X = x;
                 if (y != (int)_scroll.Y) _scroll.Y = y;

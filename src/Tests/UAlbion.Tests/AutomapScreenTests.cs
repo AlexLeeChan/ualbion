@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Core;
+using UAlbion.Core.Events;
+using UAlbion.Formats.Ids;
+using UAlbion.Game.Entities.Map3D;
+using UAlbion.Game.Gui;
+using UAlbion.Game.Text;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>How the map of a dungeon moves under the pointer, without the data of the game and without a window</summary>
+[Collection(GameDataCollection.Name)] // The numbers of the pictures exist only once
+public class AutomapScreenTests
+{
+    sealed class Automapper : IAutomapper
+    {
+        public List<(int X, int Y, int Time)> Drawn { get; } = [];
+        public AutomapPicture Compose() => new(60, 60, 110);
+        public void Draw(AutomapPicture map, Span<uint> target, int width, int height, (int X, int Y) scroll, int time) => Drawn.Add((scroll.X, scroll.Y, time));
+        public PaletteId PaletteId => PaletteId.None;
+        public (int X, int Y) PartyTile => (30, 30);
+        public IText Describe(AutomapSymbol symbol, int x, int y) => null;
+        public bool Travel(int x, int y) => false;
+    }
+
+    static readonly Vector2 Middle = new(180, 100);
+    static readonly Vector2 LowerEdge = new(180, 191.5f); // 15.5 rows within the zone, so many pixels for each step
+
+    readonly EventExchange _exchange = new();
+    readonly Automapper _automapper = new();
+    readonly AutomapScreen _screen = new();
+
+    public AutomapScreenTests()
+    {
+        AssetMapping.Global.Clear().RegisterAssetType(typeof(Base.CoreGfx), AssetType.CoreGfx);
+        _exchange.Register<IAutomapper>(_automapper);
+        _exchange.Attach(_screen);
+    }
+
+    // The interface asks in every frame what is below the pointer. Nothing tells that it has moved
+    int Play(Vector2 pointer, float seconds, int frames)
+    {
+        for (int i = 0; i < frames; i++)
+        {
+            _screen.Selection(new Rectangle(0, 0, AutomapPicture.ScreenWidth, AutomapPicture.ScreenHeight), 1, new SelectionContext { UiPosition = pointer, Selections = [] });
+            _exchange.Raise(new EngineUpdateEvent(seconds), null);
+        }
+
+        return _automapper.Drawn[^1].Y;
+    }
+
+    [Theory]
+    [InlineData(1 / 60f, 6)]
+    [InlineData(1 / 120f, 12)]
+    [InlineData(1 / 30f, 3)]
+    public void ItGoesSixtyStepsPerSecondAlsoWhenThePointerRests(float seconds, int frames)
+    {
+        int before = Play(Middle, seconds, 1);
+        Assert.InRange(Play(LowerEdge, seconds, frames) - before, 92, 94);
+    }
+
+    /// <summary>The original goes one step with each picture. A picture that takes long makes it slow, it doesn't jump</summary>
+    [Fact]
+    public void ALongFrameDoesNotMakeItJump()
+    {
+        int before = Play(Middle, 1 / 60f, 1);
+        Assert.InRange(Play(LowerEdge, 2, 1) - before, 45, 47); // As in 50 ms
+    }
+
+    [Fact]
+    public void TheSymbolsMoveTenTimesPerSecond()
+    {
+        Play(Middle, 1 / 60f, 121);
+        Assert.InRange(_automapper.Drawn.Count, 20, 22); // Only drawn when something is different
+        Assert.Equal(_automapper.Drawn.Count, _automapper.Drawn.Select(x => x.Time).Distinct().Count());
+    }
+}
