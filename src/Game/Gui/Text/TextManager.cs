@@ -31,6 +31,8 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
     // Nothing but the end of a line shows these. Usually they are gone before, but not every text is broken into lines
     static string WithoutSoftHyphens(string text) => text?.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal);
 
+    const string EndOfSentence = ".,;:!?";
+
     // Big letters are the same ones twice as large
     static int ScaleOf(TextBlock block) => block.Style == TextStyle.Big ? 2 : 1;
 
@@ -142,12 +144,39 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
     public IEnumerable<TextBlock> SplitBlocksToSingleWords(IEnumerable<TextBlock> blocks)
     {
         ArgumentNullException.ThrowIfNull(blocks);
+        TextBlock previous = null; // The last words on the same line
+        bool space = false; // After them
         foreach (var block in blocks)
         {
             if ((block.ArrangementFlags & TextArrangementFlags.NoWrap) != 0)
             {
+                previous = null;
                 yield return block;
                 continue;
+            }
+
+            if ((block.ArrangementFlags & TextArrangementFlags.ForceNewLine) != 0)
+                previous = null;
+
+            // The colour or the style changes between two words: the space between them stays, whichever side it is on.
+            // Some texts have one inside the codes before a full stop as well, that one isn't meant to be seen
+            bool isBlank = string.IsNullOrWhiteSpace(block.Text);
+            space |= block.Text.StartsWith(' ');
+            if (previous != null && !isBlank && space && !EndOfSentence.Contains(block.Text.TrimStart()[0]))
+            {
+                yield return new TextBlock(previous.BlockId, " ")
+                {
+                    Alignment = previous.Alignment,
+                    InkId = previous.InkId,
+                    Style = previous.Style,
+                    ArrangementFlags = previous.ArrangementFlags & ~TextArrangementFlags.ForceNewLine
+                };
+            }
+
+            if (!isBlank)
+            {
+                previous = block;
+                space = block.Text.EndsWith(' ');
             }
 
             var parts = block.Text.Trim().Split(' ');

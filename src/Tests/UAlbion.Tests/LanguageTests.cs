@@ -529,6 +529,25 @@ public sealed class LanguageTests : IDisposable
         Assert.True(Has(twice, "Druhá odpověď"));
     }
 
+    /// <summary>A change of the colour or of the style doesn't glue two words together. The original writes the space before the code, after it or both</summary>
+    [GameDataTheory]
+    [InlineData("It says: {INK 006} City Park Hotel.", "It says: City Park Hotel.")]
+    [InlineData("you are {FAT } alive {NORS}, all", "you are alive, all")]
+    [InlineData("one {INK 006}two", "one two")]
+    [InlineData("one{INK 006} two", "one two")]
+    [InlineData("one{INK 006}two", "onetwo")]
+    [InlineData("one{INK 006} {FAT }two", "one two")]
+    [InlineData("{INK 006} one ^ {INK 001} two", "one|two")]
+    public void SpaceBetweenColoursTest(string text, string expected)
+    {
+        var game = new HeadlessGame();
+        var ui = new UiText(game.Exchange.Resolve<ITextFormatter>().Format(text));
+        game.Exchange.Attach(ui);
+        ui.Render(new Rectangle(0, 0, 300, 50), 0, null);
+        Assert.Equal(expected, string.Join("|", Texts(ui)));
+        ui.Remove();
+    }
+
     /// <summary>Every colour that a text of the game asks for exists. Only 66 doesn't, one sign in Jirinaar has it by mistake</summary>
     [GameDataFact]
     public void InksOfTheTextsTest()
