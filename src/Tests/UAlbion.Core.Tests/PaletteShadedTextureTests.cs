@@ -119,23 +119,21 @@ public class PaletteShadedTextureTests
             Assert.Equal(x < 2 * Scale ? HolePalette[1] : alphaTested ? 0 : HolePalette[0], region.Buffer[x]);
     }
 
-    /// <summary>Whoever shows a wall compares versions. When it grows it gets a new picture inside, and the count must not begin again</summary>
+    /// <summary>
+    /// Whoever shows a wall compares versions. With a palette of fewer colour cycles it gets a smaller picture inside, and the count must not begin again
+    /// </summary>
     [Fact]
     public void TheVersionOfAWallAlwaysGrows()
     {
-        var wall = new CompositedTexture(null, "wall", new TestPalette(0, [Day]));
+        var cycles = Enumerable.Repeat(Day, 6).ToArray();
+        var wall = new CompositedTexture(null, "wall", new TestPalette(0, cycles, (1, 6)));
         wall.AddTexture(1, Indexed(4, 1, 1, 0, 0, 1), 0, 0, 0, true);
-        int version = wall.Version;
+        var (version, layers) = (wall.Version, wall.ArrayLayers);
         Assert.Equal(version, wall.Version);
-        for (int i = 2; i < 6; i++)
-        {
-            wall.AddTexture(i, Indexed(4 * i, 1, new byte[4 * i]), 0, 0, 0, true);
-            Assert.True(wall.Version > version, $"{version} -> {wall.Version}");
-            version = wall.Version;
-        }
 
-        wall.RebuildAll(); // Of the same size
-        Assert.True(wall.Version > version);
+        wall.Palette = new TestPalette(1, [Day]);
+        Assert.True(wall.Version > version, $"{version} -> {wall.Version}");
+        Assert.True(wall.ArrayLayers < layers);
     }
 
     [Fact]
