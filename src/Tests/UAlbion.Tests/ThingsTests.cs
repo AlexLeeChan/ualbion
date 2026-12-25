@@ -23,6 +23,7 @@ using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Inventory;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Input;
+using UAlbion.Game.Magic;
 using UAlbion.Game.State;
 using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
@@ -218,6 +219,42 @@ public class ThingsTests
         Raise(new CloseWindowEvent());
         Assert.Empty(_game.Windows.OfType<ItemPromptDialog>());
         Assert.Equal(InputMode.World2D, input.InputMode);
+    }
+
+    /// <summary>The same for the list of spells, for who shall have something, for numbers and other lists. Escape opened the main menu above them</summary>
+    [GameDataTheory]
+    [InlineData("spell")]
+    [InlineData("person")]
+    [InlineData("number")]
+    [InlineData("list")]
+    public void EveryQuestionHasItsOwnKeysTest(string kind)
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        var input = new InputManager();
+        _game.Exchange.Attach(input);
+        Raise(new PushInputModeEvent(InputMode.World3D));
+
+        bool isAnswered = false;
+        async void Ask<T>(IQueryEvent<T> question)
+        {
+            await _game.Exchange.RaiseQueryA(question, null);
+            isAnswered = true;
+        }
+
+        switch (kind)
+        {
+            case "spell": Ask(new SpellPromptEvent([new SpellChoice(_game.Assets.LoadSpell(SpellId.From(Base.Spell.LightHealing)), SpellState.Possible, 50, 3, 0)])); break;
+            case "person": Ask(new PartyMemberPromptEvent((TextId)Base.SystemText.PartySelect_WhoShouldLeadThePartyNow, [(PartyMemberId)Base.PartyMember.Tom])); break;
+            case "number": Ask(new NumericPromptEvent((TextId)Base.SystemText.MapPopup_WaitForHowManyHours, 0, 23)); break;
+            case "list": Ask(new ListPromptEvent((TextId)Base.SystemText.MapPopup_ReallyRest, [new ListPromptOption(new LiteralText("Something"))])); break;
+        }
+
+        Assert.Single(_game.Windows.OfType<QuestionDialog>());
+        Assert.Equal(InputMode.Question, input.InputMode);
+        Raise(new CloseWindowEvent());
+        Assert.Empty(_game.Windows.OfType<QuestionDialog>());
+        Assert.Equal(InputMode.World3D, input.InputMode);
+        Assert.True(isAnswered);
     }
 
     /// <summary>1000 g for every point of strength are too much already. The party neither walks nor turns then, and is told why</summary>

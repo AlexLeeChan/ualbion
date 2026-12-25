@@ -14,7 +14,7 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// Lets the player choose from a list. What can't be chosen is red, and says why when it's clicked. Long lists are
 /// scrolled with the mouse wheel or the buttons beside them.
 /// </summary>
-public class ListPromptDialog : ModalDialog
+public class ListPromptDialog : QuestionDialog
 {
     const int Width = 120;
     const int RowHeight = 13;

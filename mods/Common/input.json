@@ -190,7 +190,16 @@
     "Escape": "close_window"
   },
   "Question": {
-    "Escape": "close_window"
+    "Escape": "close_window",
+    "1": "respond 1",
+    "2": "respond 2",
+    "3": "respond 3",
+    "4": "respond 4",
+    "5": "respond 5",
+    "6": "respond 6",
+    "7": "respond 7",
+    "8": "respond 8",
+    "9": "respond 9"
   },
   "MainMenu": {
     "Ctrl+N": "new_game TorontoBegin 31 76",

@@ -17,7 +17,7 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// The spells that somebody knows: name, how well he knows it, and how many times he can cast it. The status bar tells what
 /// it costs, or why it isn't possible. Laid out like in the original, a long list has a bar to scroll.
 /// </summary>
-public class SpellPromptDialog : ModalDialog
+public class SpellPromptDialog : QuestionDialog
 {
     const int RowWidth = 192;
     const int RowHeight = 13;

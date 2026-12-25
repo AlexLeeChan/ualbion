@@ -13,7 +13,7 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// <summary>
 /// Show a dialog for the player to pick a party member.
 /// </summary>
-class PartyMemberPromptDialog : ModalDialog
+class PartyMemberPromptDialog : QuestionDialog
 {
     public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members, bool isMandatory = false, IReadOnlyDictionary<PartyMemberId, TextId> refusals = null)
         : base(DialogPositioning.Center, depth)

@@ -6,7 +6,7 @@ using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Gui.Dialogs;
 
-public class NumericPromptDialog : ModalDialog
+public class NumericPromptDialog : QuestionDialog
 {
     public NumericPromptDialog(IText text, int min, int max, int depth, int? start = null) : base(DialogPositioning.Center, depth)
     {
