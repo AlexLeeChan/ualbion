@@ -10,6 +10,7 @@ using Xunit;
 
 namespace UAlbion.Tests;
 
+[Collection(GameDataCollection.Name)]
 public class MenuPlaceTests
 {
     /// <summary>

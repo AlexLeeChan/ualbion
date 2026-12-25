@@ -9,6 +9,7 @@ using static UAlbion.Base.MonsterSheet;
 
 namespace UAlbion.Tests;
 
+[Collection(GameDataCollection.Name)]
 public class TacticalMapLayoutTests
 {
     /// <summary>
