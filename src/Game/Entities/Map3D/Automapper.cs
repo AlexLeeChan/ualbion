@@ -52,7 +52,6 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
     readonly ICamera _camera;
     readonly Automap _known;
     readonly Dictionary<int, uint[]> _floors = [];
-    readonly AutomapMinimap _minimap;
     AutomapPicture.Picture _picture;
     bool _hasLooked;
     bool _isMagic;
@@ -63,7 +62,7 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
         _mapData = mapData ?? throw new ArgumentNullException(nameof(mapData));
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _known = new Automap(_map.Width, _map.Height);
-        _minimap = AttachChild(new AutomapMinimap(this, _map.Width - 1, _map.Height - 1));
+        Minimap = new AutomapMinimap(this, _map.Width - 1, _map.Height - 1);
 
         On<ShowAutomapEvent>(_ => Toggle());
         On<RevealAutomapEvent>(_ => _isMagic = true);
@@ -75,6 +74,9 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
             Off<FastClockEvent>();
         });
     }
+
+    /// <summary>To be put into the scene of the dungeon, so that it isn't seen on other screens. The map itself is there during a fight or behind its large picture</summary>
+    public AutomapMinimap Minimap { get; }
 
     AutomapId Id => new(_mapData.Id.Id);
     public PaletteId PaletteId => _map.PaletteId;
@@ -104,7 +106,7 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
 
         if (hasChanged && TryResolve<IGameState>() is { } state)
             state.Automaps[Id] = _known.Export();
-        _minimap.Refresh();
+        Minimap.Refresh();
     }
 
     bool IsInside(int x, int y) => x >= 1 && y >= 1 && x < _map.Width && y < _map.Height;

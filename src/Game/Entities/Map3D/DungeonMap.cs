@@ -250,6 +250,7 @@ public class DungeonMap : GameComponent, IMap
         var bodies = AttachChild(new NpcBodyCollider3D(_npc3ds, _labyrinthData));
         _sceneObjects.Add(new SelectionHandler3D(_logicalMap, bodies));
         _automap = AttachChild(new Automapper(_logicalMap, _mapData, _camera));
+        _sceneObjects.Add(_automap.Minimap);
 
         AttachChild(new ScriptManager());
         AttachChild(new Collider3D(_logicalMap));
