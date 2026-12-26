@@ -15,6 +15,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game;
 using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map2D;
 using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Text;
@@ -74,6 +75,32 @@ public class OpcodeTests
         Assert.Equal("174 7 664", All());
         Add(IconChangeType.BlockHard, 1, ChangeIconLayers.Underlay, 2);
         Assert.Equal("174 7 664 1", All());
+    }
+
+    /// <summary>
+    /// Whoever takes a thing from a table changes the upper layer to 0: nothing is there, and the table below is seen. 0 became 65535, and the graphics card
+    /// drew the first picture of the tileset there, in the houses of the Iskai two green leaves on the table. The original takes 0 and 1 for the same.
+    /// </summary>
+    [GameDataFact]
+    public void ATableWithNothingOnIt()
+    {
+        var game = NewGame();
+        var data = (MapData2D)game.Exchange.Resolve<IAssetManager>().LoadMap(Base.Map.HunterClan);
+        MapChangeCollection list = [];
+        list.Update(data.Id, 71, 36, IconChangeType.Overlay, 0, 0);
+        list.Update(data.Id, 70, 36, IconChangeType.Overlay, 0, 1);
+        list.Update(data.Id, 70, 37, IconChangeType.Underlay, 0, 0);
+        list.Update(data.Id, 71, 37, IconChangeType.Underlay, 0, 0x1000 + 944);
+        var map = new LogicalMap2D(game.Exchange.Resolve<IAssetManager>(), data, [], list);
+        var table = map.GetUnderlay(71, 36);
+        Assert.NotNull(map.GetOverlay(71, 36));
+
+        game.Exchange.Attach(map);
+
+        MapTile at(int x, int y) => map.RawTiles[map.Index(x, y)];
+        Assert.Equal((0, 0, 0, 943), (at(71, 36).Overlay, at(70, 36).Overlay, at(70, 37).Underlay, at(71, 37).Underlay));
+        Assert.Null(map.GetOverlay(71, 36));
+        Assert.Same(table, map.GetUnderlay(71, 36));
     }
 
     /// <summary>

@@ -70,6 +70,10 @@ public class LogicalMap2D : LogicalMap
             : overlay.Collision;
     }
 
+    // The events count as the original does: 12 bits, 0 and 1 both mean that nothing is there. 0 is what becomes of a thing that was taken from a table.
+    // It must not turn into 65535: the graphics card looks up every number and drew the first picture of the tileset over the table
+    static ushort ToTile(ushort value) => (ushort)Math.Max((value & 0xfff) - 1, 0);
+
     protected override void ChangeUnderlay(byte x, byte y, ushort value)
     {
         var index = Index(x, y);
@@ -79,7 +83,7 @@ public class LogicalMap2D : LogicalMap
         }
         else
         {
-            _mapData.Tiles[index].Underlay = (ushort)(value - 1);
+            _mapData.Tiles[index].Underlay = ToTile(value);
             OnDirty(x, y, IconChangeType.Underlay);
         }
     }
@@ -93,7 +97,7 @@ public class LogicalMap2D : LogicalMap
         }
         else
         {
-            _mapData.Tiles[index].Overlay = (ushort)(value - 1);
+            _mapData.Tiles[index].Overlay = ToTile(value);
             OnDirty(x, y, IconChangeType.Overlay);
         }
     }
