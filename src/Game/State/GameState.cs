@@ -1181,6 +1181,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         SaveDiscoveredWords(disk, path);
         try { SavedGameInfo.WriteTime(disk, path, DateTimeOffset.Now); }
         catch (Exception ex) { Error($"The time of the saved game could not be written: {ex.Message}"); } // It has its own
+        Raise(new GameSavedEvent());
     }
 
     void WriteSave(IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)

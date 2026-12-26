@@ -31,7 +31,6 @@ public interface IMainMenuLogic
 
 public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogic
 {
-    const ushort HighestSlot = 99;
     int _savedSteps = -1; // When the game that is running was saved
     bool _hasSeenIntro;
 
@@ -50,14 +49,14 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
     public bool IsProgramStart => TryResolve<IGameState>() is not { } state || state.Session == 0;
     public bool CanWatchFilms => TryResolve<UAlbion.Game.Combat.ICombatManager>()?.IsFighting != true;
 
-    string GetPath(int slot) => Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{slot:D3}");
+    string GetPath(int slot) => SavedGameList.GetPath(Resolve<IPathResolver>(), slot);
     bool Exists(int slot) => Resolve<IFileSystem>().FileExists(GetPath(slot));
 
     public bool HasSavedGames
     {
         get
         {
-            for (int i = 1; i <= HighestSlot; i++)
+            for (int i = 1; i <= SavedGameList.HighestPlace; i++)
                 if (Exists(i))
                     return true;
             return false;
@@ -91,21 +90,11 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
 
     public async AlbionTask<bool> ContinueLastGame()
     {
-        int last = 0;
-        var time = DateTime.MinValue;
-        for (int i = 1; i <= HighestSlot; i++)
-        {
-            if (!Exists(i) || File.GetLastWriteTimeUtc(GetPath(i)) is var written && written <= time)
-                continue;
-
-            last = i;
-            time = File.GetLastWriteTimeUtc(GetPath(i));
-        }
-
-        if (last == 0)
-            await Begin();
+        // The one on top of the list
+        if (SavedGameList.Read(Resolve<IFileSystem>(), Resolve<IPathResolver>(), false) is [var newest, ..])
+            Raise(new LoadGameEvent(newest.Place));
         else
-            Raise(new LoadGameEvent((ushort)last));
+            await Begin();
 
         return false;
     }

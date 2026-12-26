@@ -18,15 +18,16 @@ namespace UAlbion.Game.Gui.Menus;
 
 /// <summary>
 /// Rich, native-resolution save/load browser: one row per slot showing a real screenshot thumbnail
-/// (captured at save time, #74), the save name and timestamp. Hover highlights, click selects.
+/// (captured at save time, #74), the save name and timestamp. The newest one first, the same order and the same keys as in the classic menu.
 /// Used by the modern menu; the classic menu keeps the original PickSaveSlotMenu.
 /// </summary>
-public class ModernSaveMenu : Dialog
+public class ModernSaveMenu : QuestionDialog
 {
-    const int MaxSlots = 10;
+    const int RowsPerPage = 7; // As many as there is room for
 
     sealed class Slot
     {
+        public int Row;
         public ushort Number;
         public bool Exists;
         public string Name;
@@ -36,10 +37,11 @@ public class ModernSaveMenu : Dialog
     }
 
     readonly bool _saveMode;
+    readonly SavedGameList _list = new(RowsPerPage);
+    Rectangle _previous, _next; // The two arrows, in pixels
     readonly List<Slot> _slots = [];
     readonly List<BatchLease<SpriteKey, SpriteInfo>> _leases = [];
     readonly Dictionary<uint, ITexture> _solids = [];
-    int _hover = -1;
     int _pressed = -1;
     bool _dirty = true;
     bool _cursorMoved;
@@ -57,7 +59,7 @@ public class ModernSaveMenu : Dialog
 
     public event EventHandler<ushort?> Closed;
 
-    public ModernSaveMenu(bool saveMode) : base(DialogPositioning.Center)
+    public ModernSaveMenu(bool saveMode) : base(DialogPositioning.Center, 1)
     {
         _saveMode = saveMode;
         DisappearWithScreen(() => Close(null));
@@ -65,39 +67,73 @@ public class ModernSaveMenu : Dialog
         On<GameWindowResizedEvent>(_ => _dirty = true);
         On<UiLeftClickEvent>(OnPress);
         On<UiLeftReleaseEvent>(OnRelease);
+        On<ScrollWindowEvent>(e => Move(() => _list.Move(e.Lines, e.Pages)));
+        On<UiScrollEvent>(e => Move(() => _list.TurnPage(-Math.Sign(e.Delta))));
+        On<GameSavedEvent>(_ => Load());
         On<UiRightClickEvent>(e => { e.Propagating = false; Close(null); });
         On<CloseWindowEvent>(e => { e.Propagating = false; Close(null); });
     }
 
     protected override void Subscribed()
     {
-        LoadSlots();
-        _dirty = true;
+        base.Subscribed();
+        Load();
         _cursorMoved = false;
         _lastCursor = new Vector2(float.NaN, float.NaN);
         _pressed = -1;
     }
 
-    protected override void Unsubscribed() => ClearLeases();
+    protected override void Unsubscribed()
+    {
+        base.Unsubscribed();
+        ClearLeases();
+    }
+
+    protected override void Cancel() => Close(null);
+    protected override void Respond(int number) { }
+    protected override void Confirm()
+    {
+        if (_list.Chosen < _list.Rows.Count)
+            Close(_list.Rows[_list.Chosen].Place);
+    }
+
+    void Load()
+    {
+        _list.Load(Resolve<IFileSystem>(), Resolve<IPathResolver>(), _saveMode);
+        LoadSlots();
+    }
+
+    void Move(Func<bool> action)
+    {
+        int page = _list.Page;
+        if (!action())
+            return;
+
+        _dirty = true;
+        if (page != _list.Page)
+            LoadSlots();
+    }
 
     void ClearLeases() { foreach (var l in _leases) l.Dispose(); _leases.Clear(); }
 
     void LoadSlots()
     {
         _slots.Clear();
+        _pressed = -1;
+        _dirty = true;
         var disk = Resolve<IFileSystem>();
         var pathResolver = Resolve<IPathResolver>();
         var imgLoader = TryResolve<IRgbaImageLoader>();
         var assets = Resolve<IAssetManager>();
 
-        for (ushort i = 1; i <= MaxSlots; i++)
+        foreach (var row in _list.Visible)
         {
-            var savePath = pathResolver.ResolvePath($"$(SAVES)/SAVE.{i:D3}");
-            var slot = new Slot { Number = i };
-            if (disk.FileExists(savePath))
+            var (place, info) = _list.Rows[row];
+            var savePath = SavedGameList.GetPath(pathResolver, place);
+            var slot = new Slot { Row = row, Number = place };
+            if (info != null)
             {
                 slot.Exists = true;
-                var info = SavedGameInfo.Load(disk, savePath);
                 slot.Name = info.Name ?? assets.LoadStringSafe(Base.UAlbionString.UnnamedSave);
                 slot.Date = info.DescribeTime(DateTime.Now, assets.LoadStringSafe(Base.UAlbionString.SaveTime), assets.LoadStringSafe(Base.UAlbionString.SaveTimeWithYear));
 
@@ -114,12 +150,12 @@ public class ModernSaveMenu : Dialog
                     catch { /* no thumb */ }
                 }
             }
-            if (slot.Exists || _saveMode)
-                _slots.Add(slot);
+
+            _slots.Add(slot);
         }
     }
 
-    void Close(ushort? slot) { Closed?.Invoke(this, slot); Remove(); }
+    void Close(ushort? slot) { Remove(); Closed?.Invoke(this, slot); }
 
     ITexture Solid((byte r, byte g, byte b, byte a) c)
     {
@@ -157,12 +193,17 @@ public class ModernSaveMenu : Dialog
     {
         int row = RowAtCursor();
         e.Propagating = false;
+        var cursor = TryResolve<ICursorManager>()?.Position ?? Vector2.Zero;
+        foreach (var (arrow, pages) in new[] { (_previous, -1), (_next, 1) })
+            if (_cursorMoved && arrow.Contains((int)cursor.X, (int)cursor.Y))
+                Move(() => _list.TurnPage(pages));
+
         if (row >= 0 && row == _pressed && _cursorMoved)
         {
-            var slot = _slots[row];
-            if (slot.Exists || _saveMode)
-                Close(slot.Number);
+            Close(_slots[row].Number);
+            return;
         }
+
         _pressed = -1;
     }
 
@@ -176,11 +217,16 @@ public class ModernSaveMenu : Dialog
         if (W <= 0 || H <= 0) return order;
 
         var cur = TryResolve<ICursorManager>()?.Position ?? Vector2.Zero;
-        if (!float.IsNaN(_lastCursor.X) && cur != _lastCursor) _cursorMoved = true;
+        if (!float.IsNaN(_lastCursor.X) && cur != _lastCursor)
+        {
+            _cursorMoved = true;
+            if (RowAtCursor() is >= 0 and var pointed) // A mouse that only happens to lie there doesn't count
+                Move(() => _list.Choose(_slots[pointed].Row));
+        }
+
         _lastCursor = cur;
 
-        int hv = RowAtCursor();
-        if (W != _lastW || H != _lastH || hv != _hover) { _lastW = W; _lastH = H; _hover = hv; _dirty = true; }
+        if (W != _lastW || H != _lastH) { _lastW = W; _lastH = H; _dirty = true; }
 
         if (_dirty) Rebuild(window, (DrawLayer)order, W, H);
         return order + 3;
@@ -204,7 +250,7 @@ public class ModernSaveMenu : Dialog
 
         int titleArea = (int)(titlePx * 1.6f);
         int panelW = (int)MathF.Min(W * 0.7f, MathF.Max(560 * s, thumbW + 360 * s));
-        int panelH = pad * 2 + titleArea + _slots.Count * rowH;
+        int panelH = pad * 2 + titleArea + (_list.PageCount > 1 ? RowsPerPage : _slots.Count) * rowH;
         panelH = (int)MathF.Min(panelH, H * 0.92f);
         int panelX = (W - panelW) / 2;
         int panelY = (H - panelH) / 2;
@@ -221,6 +267,17 @@ public class ModernSaveMenu : Dialog
             var title = text.Render(assets.LoadStringSafe(_saveMode ? Base.SystemText.MainMenu_SaveGame : Base.SystemText.MainMenu_LoadGame), titlePx, Gold.r, Gold.g, Gold.b);
             DrawTex(title, panelX + (panelW - title.Regions[0].Width) / 2, panelY + pad,
                 title.Regions[0].Width, title.Regions[0].Height, (DrawLayer)((int)layer + 2), W, H);
+            _previous = _next = default;
+            if (_list.PageCount > 1)
+            {
+                var pages = text.Render($"<   {_list.Page + 1} / {_list.PageCount}   >", namePx, Gold.r, Gold.g, Gold.b);
+                var (w, h) = (pages.Regions[0].Width, pages.Regions[0].Height);
+                int x = panelX + panelW - pad - w, y = panelY + pad + (int)(8 * s);
+                DrawTex(pages, x, y, w, h, (DrawLayer)((int)layer + 2), W, H);
+                _previous = new Rectangle(x - pad / 2, y - pad / 2, w / 3 + pad / 2, h + pad);
+                _next = new Rectangle(x + w - w / 3, y - pad / 2, w / 3 + pad / 2, h + pad);
+            }
+
             DrawQuad(Solid(Border), panelX + pad, panelY + pad + titleArea - (int)(8 * s), panelW - pad * 2, Math.Max(1, (int)(2 * s)), layer, W, H);
         }
 
@@ -231,7 +288,7 @@ public class ModernSaveMenu : Dialog
         {
             var slot = _slots[i];
             slot.Rect = new Rectangle(innerX, rowY, innerW, rowH);
-            bool hov = i == _hover;
+            bool hov = slot.Row == _list.Chosen;
 
             DrawQuad(Solid(hov ? HoverBg : RowBg), innerX, rowY + (int)(2 * s), innerW, rowH - (int)(4 * s), (DrawLayer)((int)layer + 1), W, H);
 
@@ -252,7 +309,7 @@ public class ModernSaveMenu : Dialog
             {
                 int textX = tx + thumbW + (int)(16 * s);
                 var nameCol = hov ? HoverText : (slot.Exists ? White : Dim);
-                string nameStr = slot.Exists ? $"{slot.Number}.  {slot.Name}" : $"{slot.Number}.  {assets.LoadStringSafe(Base.SystemText.MainMenu_EmptyPosition)}";
+                string nameStr = slot.Exists ? $"{slot.Number}.  {slot.Name}" : $"{slot.Number}.  {assets.LoadStringSafe(Base.UAlbionString.NewSavedGame)}";
                 var nameTex = text.Render(nameStr, namePx, nameCol.r, nameCol.g, nameCol.b);
                 DrawTex(nameTex, textX, rowY + (int)(10 * s), nameTex.Regions[0].Width, nameTex.Regions[0].Height, (DrawLayer)((int)layer + 2), W, H);
                 if (!string.IsNullOrEmpty(slot.Date))

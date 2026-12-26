@@ -11,7 +11,7 @@ namespace UAlbion.Game.State;
 /// <param name="Name">Null if it has none, or if it can't be read</param>
 /// <param name="SavedAt">When it was saved, by the clock on the wall</param>
 /// <param name="ElapsedTime">In the game</param>
-public record SavedGameInfo(string Name, DateTime? SavedAt, TimeSpan? ElapsedTime)
+public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? ElapsedTime)
 {
     const string TimeFormat = "yyyy-MM-ddTHH:mm:sszzz";
 
@@ -30,7 +30,7 @@ public record SavedGameInfo(string Name, DateTime? SavedAt, TimeSpan? ElapsedTim
         disk.WriteAllText(TimePath(savePath), $"{now.ToString(TimeFormat, CultureInfo.InvariantCulture)} {Fingerprint(disk, savePath)}\n");
     }
 
-    static DateTime? ReadTime(IFileSystem disk, string savePath)
+    static DateTimeOffset? ReadTime(IFileSystem disk, string savePath)
     {
         try
         {
@@ -39,7 +39,7 @@ public record SavedGameInfo(string Name, DateTime? SavedAt, TimeSpan? ElapsedTim
                 && DateTimeOffset.TryParseExact(time, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var savedAt)
                 && fingerprint == Fingerprint(disk, savePath))
             {
-                return savedAt.DateTime;
+                return savedAt;
             }
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { } // Then that of the file has to do
@@ -70,7 +70,7 @@ public record SavedGameInfo(string Name, DateTime? SavedAt, TimeSpan? ElapsedTim
     /// <param name="formatWithYear">See UAlbionString.SaveTimeWithYear</param>
     public string DescribeTime(DateTime now, string format, string formatWithYear)
     {
-        if (SavedAt is not { } time)
+        if (SavedAt?.DateTime is not { } time)
             return "";
 
         try { return time.ToString(time.Year == now.Year ? format : formatWithYear, CultureInfo.InvariantCulture); }

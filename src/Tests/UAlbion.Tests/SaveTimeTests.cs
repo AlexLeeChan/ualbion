@@ -54,17 +54,17 @@ public class SaveTimeTests : IDisposable
         Save(1, "Tom");
         var info = Load(1);
         Assert.Equal("Tom", info.Name);
-        Assert.InRange(info.SavedAt.Value, before, DateTime.Now);
+        Assert.InRange(info.SavedAt.Value.DateTime, before, DateTime.Now);
         Assert.Equal(_game.State.Time, UAlbion.Formats.Assets.Save.SavedGame.Epoch + info.ElapsedTime.Value + TimeSpan.FromSeconds(_game.State.Time.Second), TimeSpan.FromSeconds(1));
 
         // Copying changes the time of the file
         var saved = new DateTimeOffset(2025, 3, 9, 7, 5, 0, TimeSpan.FromHours(1));
         SavedGameInfo.WriteTime(_disk, Slot(1), saved);
         File.SetLastWriteTime(Slot(1), new DateTime(2026, 1, 1));
-        Assert.Equal(saved.DateTime, Load(1).SavedAt);
+        Assert.Equal(saved, Load(1).SavedAt);
         File.Copy(Slot(1), Slot(2));
         File.Copy(Slot(1) + ".time", Slot(2) + ".time");
-        Assert.Equal(saved.DateTime, Load(2).SavedAt);
+        Assert.Equal(saved, Load(2).SavedAt);
     }
 
     /// <summary>The original, an older version of ours, or somebody who brings an old file back: they leave our file as it is, and it belongs to another game then</summary>
@@ -76,16 +76,16 @@ public class SaveTimeTests : IDisposable
         var time = new DateTime(2024, 5, 6, 7, 8, 0);
         File.Copy(Slot(2), Slot(1), true);
         File.SetLastWriteTime(Slot(1), time);
-        Assert.Equal(("another one", time), (Load(1).Name, Load(1).SavedAt));
+        Assert.Equal(("another one", time), (Load(1).Name, Load(1).SavedAt.Value.DateTime));
 
         foreach (var broken in new[] { "", "nonsense", "2025-03-09T07:05:00+01:00", "yesterday " + File.ReadAllText(Slot(2) + ".time").Split(' ')[1] })
         {
             File.WriteAllText(Slot(1) + ".time", broken);
-            Assert.Equal(time, Load(1).SavedAt);
+            Assert.Equal(time, Load(1).SavedAt.Value.DateTime);
         }
 
         File.Delete(Slot(1) + ".time");
-        Assert.Equal(time, Load(1).SavedAt);
+        Assert.Equal(time, Load(1).SavedAt.Value.DateTime);
         File.WriteAllBytes(Slot(1), [1, 2, 3]);
         Assert.Null(Load(1).Name);
         Assert.NotNull(Load(1).SavedAt);
@@ -95,7 +95,7 @@ public class SaveTimeTests : IDisposable
     [GameDataFact]
     public void AsTheLanguageHasIt()
     {
-        var info = new SavedGameInfo("", new DateTime(2026, 12, 6, 7, 8, 9), null);
+        var info = new SavedGameInfo("", new DateTimeOffset(2026, 12, 6, 7, 8, 9, TimeSpan.FromHours(5)), null);
         string Tell(string language, int year)
         {
             _game.Exchange.Raise(new SetLanguageEvent(language), null);
@@ -128,7 +128,7 @@ public class SaveTimeTests : IDisposable
                 _game.Exchange.Raise(new SetLanguageEvent(language), null);
                 var menu = new PickSaveSlotMenu(isSaving, Base.SystemText.MainMenu_SaveOnWhichPosition, 1);
                 _game.Exchange.Attach(menu);
-                for (int page = 0; page < 10; page++)
+                for (int page = 0; page < 9; page++) // 89 saved games
                 {
                     CheckPage(menu, page, isSaving, language);
                     var next = ConversationPlayer.Descendants(menu).OfType<Button>().Last();
@@ -148,12 +148,20 @@ public class SaveTimeTests : IDisposable
         var frame = Place(menu);
         Assert.True(frame.Y >= 0 && frame.Bottom <= UiConstants.StatusBarExtents.Y, $"{language} {frame}");
         var rows = ConversationPlayer.Descendants(menu).OfType<HorizontalStacker>().Select(x => ConversationPlayer.Descendants(x).OfType<SimpleText>().ToList()).Where(x => x.Count == 2).ToList();
-        var filled = Enumerable.Range(page * 10 + 1, 10).Where(x => x <= 99 && x % 10 != 4).ToList();
+        var all = SavedGameList.Read(_disk, _game.Exchange.Resolve<IPathResolver>(), isSaving);
+        var shown = all.Skip(page * 10).Take(10).ToList();
+        var filled = shown.Select(x => (int)x.Place).ToList();
         Assert.Equal(filled.Count, rows.Count);
         for (int i = 0; i < rows.Count; i++)
         {
             var info = Load(filled[i]);
             var (name, time) = (rows[i][0].Text, rows[i][1].Text);
+            if (info == null) // The new one
+            {
+                Assert.True(isSaving && page == 0 && i == 0 && time.Length == 0 && name.StartsWith(" 4    ", StringComparison.Ordinal), name);
+                continue;
+            }
+
             Assert.Equal(info.DescribeTime(DateTime.Now, _game.Assets.LoadStringSafe(Base.UAlbionString.SaveTime), _game.Assets.LoadStringSafe(Base.UAlbionString.SaveTimeWithYear)), time);
             Assert.StartsWith($"{filled[i],2}    ", name, StringComparison.Ordinal);
             var whole = $"{filled[i],2}    {info.Name}";
@@ -164,10 +172,10 @@ public class SaveTimeTests : IDisposable
             Assert.True(right.Right <= frame.Right - 5 && right.Right == Place(rows[0][1]).Right);
         }
 
-        Assert.Equal(isSaving ? page == 9 ? 9 : 10 : filled.Count, ConversationPlayer.Descendants(menu).OfType<Button>().Count() - 2);
+        Assert.Equal(shown.Count, ConversationPlayer.Descendants(menu).OfType<Button>().Count() - 2);
     }
 
-    /// <summary>Which day it is in the game stands at the bottom while the mouse is over a row</summary>
+    /// <summary>Which day it is in the game stands at the bottom, for the row that is chosen</summary>
     [GameDataFact]
     public void TheDayInTheGame()
     {
@@ -180,9 +188,12 @@ public class SaveTimeTests : IDisposable
         row.Receive(new Core.Events.HoverEvent(), null);
         _game.Exchange.Resolve<ILayoutManager>().GetLayout();
         Assert.True(Shown().Any(x => x.Contains("day 12, 9:05", StringComparison.Ordinal)), string.Join(" | ", Shown()));
-        row.Receive(new Core.Events.BlurEvent(), null);
-        _game.Exchange.Resolve<ILayoutManager>().GetLayout();
-        Assert.DoesNotContain(Shown(), x => x.Contains("day 12", StringComparison.Ordinal));
+        menu.Remove();
+        menu = new PickSaveSlotMenu(true, Base.SystemText.MainMenu_SaveOnWhichPosition, 1); // A new one is the first row, and there is nothing to tell about it
+        _game.Exchange.Attach(menu);
+        Assert.Empty(Shown());
+        _game.Exchange.Raise(new ScrollWindowEvent(1, 0), null);
+        Assert.True(Shown().Any(x => x.Contains("day 12, 9:05", StringComparison.Ordinal)), string.Join(" | ", Shown()));
     }
 
     /// <summary>The clock showed the hour from before a rest, or that of another saved game, if the minute happened to be the same</summary>

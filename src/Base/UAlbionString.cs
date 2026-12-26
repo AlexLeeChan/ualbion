@@ -47,4 +47,5 @@ public enum UAlbionString
     SaveTime = 43, // Not shown, it tells how: day d, month M (MMM = its English name), year yyyy, hour H, minute mm. This year
     SaveTimeWithYear = 44,
     SaveTimeInGame = 45, // Day, time
+    NewSavedGame = 46,
 }

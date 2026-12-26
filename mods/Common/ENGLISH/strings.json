@@ -43,5 +43,6 @@
   "42": "Fastest",
   "43": "d MMM HH:mm",
   "44": "d MMM yyyy HH:mm",
-  "45": "In the game: day %s, %s"
+  "45": "In the game: day %s, %s",
+  "46": "New saved game"
 }
