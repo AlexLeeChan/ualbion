@@ -123,6 +123,15 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         return speaker != null && PlayerConditionMasks.CanAct(Resolve<IGameState>().GetSheet(speaker.Id.ToSheet())) ? speaker : null;
     }
 
+    /// <summary>
+    /// Above whatever is open. When somebody of the party puts in a word during a talk, the text of the talk stays where it is, and the remark comes over it
+    /// (Text_event, Display_text_in_dialogue). On the lowest layer it was behind the windows of the talk, and those got all the clicks
+    /// </summary>
+    TextDialog Open(IText text, SpriteId portraitId = default) =>
+        TryResolve<IDialogManager>() is { HasDialogs: true } dialogs
+            ? dialogs.AddDialog(depth => new TextDialog(text, portraitId, depth))
+            : AttachChild(new TextDialog(text, portraitId));
+
     async AlbionTask OnBaseTextEvent(TextEvent mapTextEvent)
     {
         // Check for custom handling in the current conversation context, if any
@@ -137,7 +146,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
             case TextLocation.NoPortrait:
             case TextLocation.Visible:
                 {
-                    await AttachChild(new TextDialog(tf.Format(mapTextEvent.ToId(ContextTextSource)))).Task;
+                    await Open(tf.Format(mapTextEvent.ToId(ContextTextSource))).Task;
                     return;
                 }
 
@@ -156,7 +165,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
 
                     var portraitId = GetPortrait(speakerId);
                     var text = tf.Ink(Base.Ink.Yellow).Format(mapTextEvent.ToId(ContextTextSource));
-                    await AttachChild(new TextDialog(text, portraitId)).Task;
+                    await Open(text, portraitId).Task;
                     return;
                 }
 
