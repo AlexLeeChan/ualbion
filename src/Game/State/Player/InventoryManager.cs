@@ -297,7 +297,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             case AssetType.None: return true;
             case AssetType.Gold: return slotId == ItemSlotId.Gold;
             case AssetType.Rations: return slotId == ItemSlotId.Rations;
-            case AssetType.Item when slotId < ItemSlotId.NormalSlotCount: return true;
+            case AssetType.Item when slotId < ItemSlotId.NormalSlotCount || id.Type == InventoryType.CombatLoot && !slotId.IsSpecial(): return true;
             case AssetType.Item when id.Type != InventoryType.Player: return false;
             case AssetType.Item:
             {

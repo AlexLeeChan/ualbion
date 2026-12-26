@@ -123,9 +123,8 @@ public class CombatAttackTests
 
         // They lie with the loot
         fight.Do(new CombatDamageEvent(12, 1000));
-        var loot = fight.Game.Windows.OfType<Game.Gui.Dialogs.BattleLootDialog>().Single();
-        Assert.Equal([(ItemId)Base.Item.Sword, (ItemId)Base.Item.LeatherArmor], loot.Slots.Select(x => x.Item));
-        Assert.All(loot.Slots, x => Assert.Equal(ItemSlotFlags.Broken, x.Flags));
+        Assert.Equal([(ItemId)Base.Item.Sword, (ItemId)Base.Item.LeatherArmor], fight.Loot.Select(x => x.Item));
+        Assert.All(fight.Loot, x => Assert.Equal(ItemSlotFlags.Broken, x.Flags));
     }
 
     [GameDataFact] // A5
@@ -483,7 +482,7 @@ public class CombatAttackTests
             Assert.Equal(CombatResult.Victory, fight.Result);
             fight.CloseTexts();
             Assert.Equal(before + 77, fight.Sheet("Tom").Combat.ExperiencePoints);
-            Assert.Equal(Base.Item.BeastmastersKey, Assert.Single(fight.Game.Windows.OfType<Game.Gui.Dialogs.BattleLootDialog>()).Slots[0].Item);
+            Assert.Equal(Base.Item.BeastmastersKey, Assert.Single(fight.Loot).Item);
         }
     }
 

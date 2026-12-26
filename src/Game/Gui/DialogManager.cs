@@ -41,7 +41,6 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         On<LoadMapPromptEvent>(OnMapNumberPrompt);
         On<ShowCombatPositionsDialogEvent>(_ => AttachChild(new CombatPositionDialog(MaxLayer + 1)));
         On<CombatDialogEvent>(e => AttachChild(new CombatDialog(MaxLayer + 1, e.Battle)));
-        OnAsync<ShowBattleLootEvent>(OnShowBattleLoot);
         On<SessionEndingEvent>(_ => CheckSession());
         OnAsync<WaitForClickEvent>(_ => AttachChild(new InvisibleWaitForClickDialog(MaxLayer + 1)).Task);
         OnAsync<ShowMessageEvent>(e => AttachChild(new TextDialog(e.Text ?? Resolve<ITextFormatter>().Format(e.TextId), default, MaxLayer + 1)).Task);
@@ -65,12 +64,6 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
         base.Subscribed();
         CheckSession();
     }
-
-    // The post-combat booty window. Must be awaited (the battle's combat-end flow blocks on
-    // it before popping the combat scene — otherwise the scene teardown tears the window down
-    // before it renders), so this is an async handler, not a fire-and-forget Show().
-    AlbionTask OnShowBattleLoot(ShowBattleLootEvent e)
-        => AttachChild(new BattleLootDialog(MaxLayer + 1, e.Items, e.Gold, e.Rations)).Done;
 
     AlbionTask<bool> OnYesNoPrompt(YesNoPromptEvent e)
     {

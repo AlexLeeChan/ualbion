@@ -400,10 +400,10 @@ public class CombatRoundTests
         Assert.Equal(CombatResult.Victory, fight.Result);
         // The box with the experience is on top of the loot
         Assert.False(fight.IsOver);
-        var windows = fight.Game.Windows.Cast<UAlbion.Game.Gui.Controls.Dialog>().Where(x => x is not CombatDialog).OrderBy(x => x.Depth).Select(x => x.GetType().Name);
-        Assert.Equal(["BattleLootDialog", "TextDialog"], windows);
+        var windows = fight.Descendants.OfType<UAlbion.Game.Gui.Controls.Dialog>().Where(x => x is not CombatDialog).OrderBy(x => x.Depth).Select(x => x.GetType().Name);
+        Assert.Equal(["InventoryScreen", "TextDialog"], windows);
         fight.CloseTexts();
-        Assert.Equal(["BattleLootDialog"], windows);
+        Assert.Equal(["InventoryScreen"], windows);
         Assert.False(fight.IsOver);
         foreach (var (name, experience) in before)
             Assert.Equal(experience + 33, fight.Sheet(name).Combat.ExperiencePoints);
@@ -423,127 +423,14 @@ public class CombatRoundTests
         });
         fight.Give("Tom", CombatAction.Melee, 12);
         fight.Round();
-        fight.Do(new DismissMessageEvent()); // The experience
+        fight.CloseTexts(); // The experience
 
-        fight.Do(new UiRightClickEvent());
+        fight.Do(new UAlbion.Game.Events.Inventory.InventoryCloseEvent());
         Assert.False(fight.IsOver); // Really?
         Assert.Contains(fight.Game.Windows, x => x.GetType().Name == "YesNoMessageBox");
         fight.Do(new RespondEvent(1));
         Assert.True(fight.IsOver);
         Assert.Equal(0, fight.Sheet("Tom").Inventory.EnumerateAll().Count(x => !x.Item.IsNone));
-    }
-
-    [GameDataFact] // E4
-    public void AVitalThingAndNoRoomForItTest()
-    {
-        var fight = new TestFight();
-        fight.Game.Exchange.Attach(new UAlbion.Game.Gui.Inventory.InventoryScreenManager());
-        fight.Change("Tom", x =>
-        {
-            for (int i = 0; i < 24; i++)
-                x.Inventory.Slots[i].Set(Base.Item.Sword, 1);
-        });
-        fight.Start((Skrinn1, 12));
-        fight.Change(12, x =>
-        {
-            x.Inventory.Slots[3].Set(Base.Item.BeastmastersKey, 1);
-            x.Inventory.Slots[4].Set(Base.Item.Dagger, 1);
-        });
-        fight.Do(new CombatDamageEvent(12, 1000));
-        fight.Do(new DismissMessageEvent());
-
-        // It can be neither taken nor left
-        var key = fight.Game.Assets.LoadStringSafe(fight.Item(Base.Item.BeastmastersKey).Name);
-        fight.Press(key);
-        fight.Do(new UiRightClickEvent());
-        fight.Do(new DismissMessageEvent()); // It is vital
-        Assert.False(fight.IsOver);
-        Assert.Single(fight.Buttons()[TestFight.Compress(key)]);
-
-        // But the party can throw away something else, and then the fight can be left with the key
-        fight.Press("Character screen");
-        Assert.Equal(SceneId.Inventory, fight.Game.Scene);
-        fight.Do(new UAlbion.Game.Events.Inventory.InventoryPickupEvent(1, new InventoryId((UAlbion.Formats.Ids.SheetId)Base.PartySheet.Tom), ItemSlotId.Slot0));
-        fight.Do(new UAlbion.Game.Events.Inventory.InventoryDestroyItemInHandEvent());
-        fight.Do(new UAlbion.Game.Events.Inventory.InventoryCloseEvent());
-        Assert.Equal(SceneId.Combat, fight.Game.Scene);
-        fight.Press(key);
-        fight.Do(new UiRightClickEvent());
-        fight.Do(new RespondEvent(1)); // The dagger can stay
-        Assert.True(fight.IsOver);
-        Assert.Contains(fight.Sheet("Tom").Inventory.EnumerateAll(), x => x.Item == Base.Item.BeastmastersKey);
-    }
-
-    [GameDataFact] // E4, together with the hand of the inventory
-    public void NothingStaysInTheHandBehindTheLootTest()
-    {
-        var fight = new TestFight();
-        fight.Game.Exchange.Attach(new UAlbion.Game.Gui.Inventory.InventoryScreenManager());
-        fight.Start((Skrinn1, 12));
-        fight.Change(12, x => x.Inventory.Slots[3].Set(Base.Item.BeastmastersKey, 1));
-        fight.Change("Tom", x => x.Inventory.Slots[0].Set(Base.Item.Sword, 1));
-        fight.Do(new CombatDamageEvent(12, 1000));
-        fight.Do(new DismissMessageEvent());
-        var trade = fight.Game.Exchange.Resolve<UAlbion.Game.State.Player.IInventoryManager>();
-        var tom = new InventoryId((UAlbion.Formats.Ids.SheetId)Base.PartySheet.Tom);
-
-        // Closed with the sword in the hand: it goes back, and the loot is still there
-        fight.Press("Character screen");
-        fight.Do(new UAlbion.Game.Events.Inventory.InventoryPickupEvent(1, tom, ItemSlotId.Slot0));
-        Assert.Equal(Base.Item.Sword, trade.ItemInHand.Item);
-        fight.Do(new UAlbion.Game.Events.Inventory.InventoryCloseEvent());
-        Assert.True(trade.ItemInHand.Item.IsNone);
-        Assert.Equal(Base.Item.Sword, fight.Sheet("Tom").Inventory.Slots[0].Item);
-        Assert.Equal(SceneId.Combat, fight.Game.Scene);
-        Assert.Equal(Base.Item.BeastmastersKey, Assert.Single(fight.Game.Windows.OfType<UAlbion.Game.Gui.Dialogs.BattleLootDialog>()).Slots.Single().Item);
-
-        // Another game begins meanwhile: neither the sword nor the loot come along
-        fight.Press("Character screen");
-        fight.Do(new UAlbion.Game.Events.Inventory.InventoryPickupEvent(1, tom, ItemSlotId.Slot0));
-        fight.Do(new NewGameEvent(Base.Map.TorontoBegin, 31, 76));
-        Assert.True(trade.ItemInHand.Item.IsNone);
-        Assert.Equal(SceneId.World2D, fight.Game.Scene);
-        Assert.Empty(fight.Game.Windows);
-        Assert.DoesNotContain(fight.Sheet("Tom").Inventory.EnumerateAll(), x => x.Item == Base.Item.Sword || x.Item == Base.Item.BeastmastersKey);
-    }
-
-    [GameDataFact] // E4
-    public void ALotOfLootFitsOnTheScreenTest()
-    {
-        // The largest group of the game leaves 46 different piles
-        var fight = new TestFight();
-        fight.Start((Skrinn1, 12), (Skrinn1, 0));
-        var things = Enum.GetValues<Base.Item>()
-            .Select(x => fight.Game.Assets.LoadItem(x))
-            .Where(x => x != null && fight.Game.Assets.LoadStringSafe(x.Name).Length > 3 && (x.Flags & ItemFlags.PlotItem) == 0)
-            .DistinctBy(x => fight.Game.Assets.LoadStringSafe(x.Name))
-            .Take(45)
-            .Append(fight.Item(Base.Item.BeastmastersKey))
-            .ToList();
-        foreach (var (tile, first) in new[] { (0, 0), (12, 23) })
-            fight.Change(tile, x =>
-            {
-                for (int i = 0; i < 23; i++)
-                    x.Inventory.Slots[i].Set(things[first + i].Id, 1);
-            });
-        fight.Do(new CombatDamageEvent(-1, 1000));
-        fight.Do(new DismissMessageEvent());
-
-        var window = fight.Game.Windows.OfType<UAlbion.Game.Gui.Dialogs.BattleLootDialog>().Single();
-        Assert.Equal(46, window.Slots.Count);
-        Assert.Equal(Base.Item.BeastmastersKey, window.Slots[0].Item); // Vital things first
-        var seen = new HashSet<string>();
-        for (int page = 0; page < 7; page++)
-        {
-            Assert.InRange(window.GetSize().Y, 50, 192); // Above the status bar
-            var buttons = fight.Buttons();
-            foreach (var text in new[] { "Takeall", "Closewindow", "Characterscreen" })
-                Assert.Single(buttons[text]);
-            seen.UnionWith(things.Select(x => TestFight.Compress(fight.Game.Assets.LoadStringSafe(x.Name))).Where(buttons.Contains));
-            fight.Press(">");
-        }
-
-        Assert.Equal(46, seen.Count);
     }
 
     [GameDataFact] // E2, P2

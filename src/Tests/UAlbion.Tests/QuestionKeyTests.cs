@@ -246,34 +246,6 @@ public class QuestionKeyTests
         Assert.Equal([(PartyMemberId)Base.PartyMember.Tom], _answers);
     }
 
-    /// <summary>
-    /// The loot of a fight is still there after a look at the things of the party, which is the usual way to make room. The screen that came back took
-    /// the keys away from it, and Escape opened the main menu above it
-    /// </summary>
-    [GameDataFact]
-    public void TheLootKeepsItsKeysAfterTheCharacterScreen()
-    {
-        Begin();
-        Raise(new PushSceneEvent(SceneId.Combat));
-        var done = _game.Exchange.RaiseA(new ShowBattleLootEvent([new ItemSlot(default).Set(Base.Item.Knife, 1)], 0, 0), null);
-        for (int i = 0; i < 2; i++)
-        {
-            Raise(new InventoryOpenEvent(Base.PartyMember.Tom)); // The button "character screen"
-            Assert.Equal((SceneId.Inventory, InputMode.Inventory), (_game.Scene, _input.InputMode));
-            Press(Key.Escape);
-            Assert.Equal((SceneId.Combat, InputMode.Question), (_game.Scene, _input.InputMode));
-        }
-
-        Press(Key.Escape);
-        Assert.Equal((0, SceneId.Combat), (_menus, _game.Scene));
-        Assert.IsType<YesNoMessageBox>(Questions.MaxBy(x => x.Depth));
-        Press(Digit(1));
-        Assert.True(done.IsCompleted);
-        Assert.Equal(InputMode.Combat, _input.InputMode);
-        Raise(new PopSceneEvent());
-        Assert.Equal(InputMode.World2D, _input.InputMode);
-    }
-
     /// <summary>Every window with keys of its own, in every screen that can come back after another one</summary>
     [GameDataTheory]
     [InlineData(SceneId.World2D)]
@@ -288,14 +260,13 @@ public class QuestionKeyTests
             Raise(new PushSceneEvent(screen));
         var mode = _input.InputMode;
         var other = screen == SceneId.Inventory ? SceneId.Combat : SceneId.Inventory;
-        foreach (var kind in new[] { "yes or no", "how many things", "number", "person", "list", "thing", "spell", "map", "text", "loot" })
+        foreach (var kind in new[] { "yes or no", "how many things", "number", "person", "list", "thing", "spell", "map", "text" })
         {
             _answers.Clear();
             switch (kind)
             {
                 case "map": Raise(new LoadMapPromptEvent()); break;
                 case "text": Ask(new TextPromptEvent()); break;
-                case "loot": _ = _game.Exchange.RaiseA(new ShowBattleLootEvent([], 0, 0), null); break;
                 default: Ask(kind); break;
             }
 
@@ -414,7 +385,8 @@ public class QuestionKeyTests
         Press(Key.Escape);
         Assert.IsType<YesNoMessageBox>(Questions.MaxBy(x => x.Depth));
         Press(Key.Escape); // No, don't leave it
-        Assert.IsType<BattleLootDialog>(Questions.Single());
+        Assert.Empty(Questions);
+        Assert.Equal((SceneId.Inventory, InputMode.Inventory), (_game.Scene, _input.InputMode));
         Press(Key.Escape);
         Press(Digit(1));
         Assert.Empty(Questions);

@@ -62,6 +62,9 @@ sealed class TestFight
     public List<IEvent> Shown { get; } = [];
     public bool IsOver => _fight.IsCompleted;
 
+    /// <summary>What comes in the chain after the fight. Without it there is no chain</summary>
+    public IEvent Afterwards { get; init; }
+
     public TestFight(params string[] others)
     {
         Game = new HeadlessGame(random: Dice);
@@ -84,6 +87,7 @@ sealed class TestFight
             });
         }
 
+        Game.Exchange.Attach(new InventoryScreenManager());
         Game.Exchange.Attach(new Listener(this));
         _group = Game.Assets.LoadMonsterGroup(Base.MonsterGroup.TwoSkrinn1);
     }
@@ -145,7 +149,17 @@ sealed class TestFight
         foreach (var (kind, tile) in monsters)
             _group.Grid[tile] = new MonsterId(Config.AssetType.MonsterSheet, (int)kind);
 
-        _fight = Game.Exchange.RaiseA(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon), null);
+        var encounter = new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon);
+        if (Afterwards == null)
+            _fight = Game.Exchange.RaiseA(encounter, null);
+        else
+        {
+            var after = new EventNode(1, Afterwards);
+            EventNode first = encounter is IBranchingEvent branching ? new BranchNode(0, branching) { NextIfFalse = after, Next = after } : new EventNode(0, encounter) { Next = after };
+            var map = Game.Maps.Current.MapId;
+            _fight = Game.Exchange.RaiseA(new TriggerChainEvent(new TestEventSet(map.ToMapText(), first, after), 0, new EventSource(map, Formats.Assets.Maps.TriggerType.Normal, 20, 20)), null);
+        }
+
         Battle = ConversationPlayer.Descendants((Component)Game.Exchange.Resolve<ISceneManager>().ActiveScene).OfType<Battle>().Single();
         foreach (var (_, tile) in monsters)
         {
@@ -228,6 +242,11 @@ sealed class TestFight
         button.Receive(new UiLeftClickEvent(), null);
         button.Receive(new UiLeftReleaseEvent(), null);
     }
+
+    /// <summary>What lies around after the fight, in the character screen</summary>
+    public List<ItemSlot> Loot => IsLootShown ? ((Inventory)Game.State.GetInventory(InventoryId.CombatLoot)).EnumerateAll().Where(x => !x.Item.IsNone && x.Amount > 0).ToList() : [];
+    public bool IsLootShown => Descendants.OfType<InventoryLeftBehindPane>().Any();
+    public IEnumerable<IComponent> Descendants => ConversationPlayer.Descendants((IComponent)Game.Exchange.Resolve<ISceneManager>().ActiveScene);
 
     public TextDialog OpenText => Game.Windows.OfType<TextDialog>().LastOrDefault();
     public List<string> WindowTexts { get; } = [];

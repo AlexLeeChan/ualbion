@@ -117,7 +117,7 @@ public class LockTests
         Raise(new InventoryReturnItemInHandEvent());
         Assert.False(slot.IsRefusingItems);
 
-        Raise(new InventoryTakeAllEvent(id));
+        Raise(new InventoryTakeAllEvent(new InventoryId(id)));
         _game.Run(1);
         Assert.False(IsOpen);
         Assert.True(_visit.IsCompleted);

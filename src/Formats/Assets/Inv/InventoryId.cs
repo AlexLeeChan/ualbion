@@ -26,6 +26,9 @@ public struct InventoryId : IEquatable<InventoryId>
         Id = id;
     }
 
+    /// <summary>What is left behind after a fight. There is only one, and only until the party goes on</summary>
+    public static InventoryId CombatLoot => new(InventoryType.CombatLoot, 0);
+
     public InventoryType Type { get; }
     public ushort Id { get; }
 
@@ -59,7 +62,7 @@ public struct InventoryId : IEquatable<InventoryId>
             throw new FormatException("Tried to parse an empty InventoryId");
 
         if (s.Equals("CombatLoot", StringComparison.OrdinalIgnoreCase))
-            return new InventoryId(InventoryType.CombatLoot, 0);
+            return CombatLoot;
 
         var assetId = AssetId.Parse(s);
         return new InventoryId(assetId);

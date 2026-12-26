@@ -4,6 +4,7 @@ using UAlbion.Core;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Gui.Controls;
 
@@ -27,13 +28,13 @@ public class InventoryScreen : Dialog
                 InventoryOpenEvent _ => new InventoryCharacterPane(activeCharacter, getPage),
                 MerchantEvent me => new InventoryMerchantPane(me.MerchantId),
                 ChestEvent ce => isLocked ? (IUiElement)new InventoryLockPane(ce) : new InventoryChestPane(ce.ChestId, ce.IsJunkPile),
-                DistributeItemsEvent => new InventoryLeftBehindPane(leftBehind),
+                ILeftBehindEvent => new InventoryLeftBehindPane(leftBehind),
                 DoorEvent de => new InventoryLockPane(de),
                 _ => throw new InvalidOperationException($"Unexpected inventory mode event {modeEvent}")
             };
 
         var middlePane = new InventoryMidPane(activeCharacter);
-        var rightPane = new InventoryRightPane(activeCharacter, modeEvent is MerchantEvent);
+        var rightPane = new InventoryRightPane(activeCharacter, modeEvent is MerchantEvent, modeEvent is ShowBattleLootEvent ? Base.SystemText.Combat_ExitCombatScreen : Base.SystemText.Misc_ExitScreen);
 
         // var frameDivider = new FrameDivider(135, 0, 4, 192);
 

@@ -57,7 +57,7 @@ public class InventoryChestPane : UiElement
         var takeAllButton =
             new Button(
                 (UiElement)new UiTextBuilder(TextId.From(Base.UAlbionString.TakeAll)).Center()
-            ).OnClick(() => Raise(new InventoryTakeAllEvent(_id)));
+            ).OnClick(() => Raise(new InventoryTakeAllEvent(new InventoryId(_id))));
 
         var header = new Header(Base.SystemText.Chest_Chest);
         var moneyAndFoodStack = new HorizontalStacker(_gold, takeAllButton, _food);

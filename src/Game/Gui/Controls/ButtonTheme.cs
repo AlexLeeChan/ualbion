@@ -123,6 +123,16 @@ public static class ButtonTheme
         return c;
     }
 
+    /// <summary>Something that has to come along</summary>
+    public static ButtonColorScheme VitalSlot(ButtonState state)
+    {
+        var c = InventorySlot(state);
+        c.Corners = CommonColor.Blue4;
+        c.TopLeft = CommonColor.Blue4;
+        c.BottomRight = CommonColor.Blue4;
+        return c;
+    }
+
     /// <summary>Something that is shown but can't be chosen</summary>
     public static ButtonColorScheme RefusedSlot(ButtonState state)
     {

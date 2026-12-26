@@ -34,6 +34,12 @@ public class InventoryScreenManager : Component
         OnQueryAsync<DoorEvent, bool>(OpenDoor);
         OnAsync<MerchantEvent>(TalkToMerchant);
         OnAsync<DistributeItemsEvent>(Distribute);
+        OnAsync<ShowBattleLootEvent>(async e =>
+        {
+            Raise(new SetCombatLootEvent(BuildLoot(e)));
+            await Distribute(e);
+            Raise(new SetCombatLootEvent(null)); // Lost for good
+        });
         On<InventoryOpenEvent>(e => SetDisplayedPartyMember(e.PartyMemberId));
         On<InventorySetPageEvent>(e => _page = e.Page);
         On<InventoryOpenPositionEvent>(e =>
@@ -53,11 +59,13 @@ public class InventoryScreenManager : Component
         });
         OnAsync<LockOpenedEvent>(_ => LockOpened());
         OnAsync<LockPickFailedEvent>(_ => OnLockPickFailed());
-        On<InventoryChangedEvent>(_ => LeaveEmptyJunkPile());
+        On<InventoryChangedEvent>(_ => LeaveWhenNothingIsLeft());
         On<TakeAllEvent>(_ =>
         {
             if (_modeEvent is ChestEvent chest)
-                Raise(new InventoryTakeAllEvent(chest.ChestId));
+                Raise(new InventoryTakeAllEvent(new InventoryId(chest.ChestId)));
+            else if (_modeEvent is ILeftBehindEvent e)
+                Raise(new InventoryTakeAllEvent(e.Source));
         });
     }
 
@@ -71,7 +79,20 @@ public class InventoryScreenManager : Component
         return _source.Task.AsUntyped;
     }
 
-    AlbionTask Distribute(DistributeItemsEvent e)
+    // Nobody should have to look for what he has to take
+    Formats.Assets.Inv.Inventory BuildLoot(ShowBattleLootEvent e)
+    {
+        const int mostOfIt = ItemSlot.Unlimited - 1;
+        var loot = new Formats.Assets.Inv.Inventory(InventoryId.CombatLoot);
+        loot.Gold.Set(AssetId.Gold, (ushort)System.Math.Min(e.Gold, mostOfIt));
+        loot.Rations.Set(AssetId.Rations, (ushort)System.Math.Min(e.Rations, mostOfIt));
+        int i = 0;
+        foreach (var slot in e.Items.OrderBy(x => IsVital(x) ? 0 : 1).Take(Formats.Assets.Inv.Inventory.LootSlotCount))
+            loot.GetSlot(Formats.Assets.Inv.Inventory.LootSlot(i++)).Set(slot.Item, slot.Amount, slot.Flags, slot.Charges, slot.Enchantment);
+        return loot;
+    }
+
+    AlbionTask Distribute<T>(T e) where T : GameEvent, ILeftBehindEvent
     {
         if (LeftBehind(e).IsEmpty)
             return AlbionTask.CompletedTask;
@@ -82,9 +103,11 @@ public class InventoryScreenManager : Component
         return _source.Task.AsUntyped;
     }
 
-    IInventory LeftBehind(DistributeItemsEvent e) => Resolve<IGameState>().GetInventory(new InventoryId(e.PartyMemberId));
+    IInventory LeftBehind(ILeftBehindEvent e) => Resolve<IGameState>().GetInventory(e.Source);
 
-    // What the party leaves behind stays with whoever left. Nothing important may get lost that way.
+    bool IsVital(IReadOnlyItemSlot x) => x.Item.Type == AssetType.Item && (Resolve<IAssetManager>().LoadItem(x.Item).Flags & ItemFlags.PlotItem) != 0;
+
+    // What the party leaves behind stays with whoever left, or is lost after a fight. Nothing important may get lost that way.
     async AlbionTask Close()
     {
         if (TryResolve<IDialogManager>()?.HasDialogs == true || TryResolve<IConversationManager>()?.HasText == true) // First things first
@@ -104,11 +127,10 @@ public class InventoryScreenManager : Component
             return;
         }
 
-        if (_modeEvent is DistributeItemsEvent e)
+        if (_modeEvent is ILeftBehindEvent e)
         {
-            var assets = Resolve<IAssetManager>();
             var inventory = LeftBehind(e);
-            if (inventory.EnumerateAll().Any(x => x.Item.Type == AssetType.Item && (assets.LoadItem(x.Item).Flags & ItemFlags.PlotItem) != 0))
+            if (inventory.EnumerateAll().Any(IsVital))
             {
                 await RaiseA(new ShowMessageEvent(Base.SystemText.Combat_YouveLeftAVitalItem));
                 return;
@@ -117,7 +139,7 @@ public class InventoryScreenManager : Component
             if (!inventory.IsEmpty && !await RaiseQueryA(new YesNoPromptEvent(Base.SystemText.Combat_DoYouWantToLeaveTheRestOfTheItems)))
                 return;
 
-            if (_modeEvent != e) // Another game was loaded, or it was closed twice
+            if (_modeEvent != mode) // Another game was loaded, or it was closed twice
                 return;
         }
 
@@ -254,7 +276,7 @@ public class InventoryScreenManager : Component
     {
         _screen?.Remove();
         var scene = Resolve<ISceneManager>().GetScene(SceneId.Inventory);
-        _screen = new InventoryScreen(_modeEvent, _activeCharacter, () => _page, _isLocked, _modeEvent is DistributeItemsEvent e ? LeftBehind(e) : null);
+        _screen = new InventoryScreen(_modeEvent, _activeCharacter, () => _page, _isLocked, _modeEvent is ILeftBehindEvent e ? LeftBehind(e) : null);
         scene.Add(_screen);
     }
 
@@ -288,8 +310,15 @@ public class InventoryScreenManager : Component
     }
 
     // Nothing is left of it, neither in the pile nor in the hand
-    void LeaveEmptyJunkPile()
+    void LeaveWhenNothingIsLeft()
     {
+        if (_modeEvent is ILeftBehindEvent e)
+        {
+            if (LeftBehind(e) is { IsEmpty: true } && TryResolve<IInventoryManager>()?.ItemInHand.Item.IsNone != false)
+                InventoryClosed(false, false);
+            return;
+        }
+
         if (_modeEvent is not ChestEvent { IsJunkPile: true } pile
             || Resolve<IGameState>().GetInventory(new InventoryId(pile.ChestId)) is not { IsEmpty: true }
             || TryResolve<IInventoryManager>() is { } trade && !trade.ItemInHand.Item.IsNone)

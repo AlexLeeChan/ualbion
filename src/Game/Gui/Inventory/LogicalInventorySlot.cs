@@ -19,8 +19,8 @@ public class LogicalInventorySlot : UiElement
     readonly VisualInventorySlot _visual;
     int _version = 1;
 
-    /// <summary>The owner has left the party. Nobody can use his things before they are taken.</summary>
-    public bool IsLeftBehind { get; init; }
+    /// <summary>The owner has left the party or was beaten. Nobody can use his things before they are taken. Those that nobody may leave here have a blue frame.</summary>
+    public bool IsLeftBehind { get => _visual.ShowsVitalThings; init => _visual.ShowsVitalThings = value; }
     /// <summary>Things that lie around. Nobody can put anything back</summary>
     public bool IsJunkPile { get; init; }
     internal bool IsRefusingItems => IsJunkPile && !Resolve<IInventoryManager>().ItemInHand.Item.IsNone;

@@ -106,7 +106,8 @@ public partial class Battle
         if (inventory == null)
             return;
 
-        foreach (var slot in monster.Monster.Sheet.Inventory.EnumerateAll().Where(x => !x.Item.IsNone).ToList())
+        // What he wears first, as in the original
+        foreach (var slot in monster.Monster.Sheet.Inventory.EnumerateAll().Where(x => !x.Item.IsNone).OrderBy(x => x.Id.Slot >= ItemSlotId.Neck ? 0 : 1).ToList())
             LeaveBehind(slot);
 
         _lootGold += inventory.Gold?.Amount ?? 0;
@@ -119,7 +120,11 @@ public partial class Battle
     /// </summary>
     async AlbionTask ShareSpoils()
     {
-        var loot = _loot.Count > 0 || _lootGold > 0 || _lootRations > 0
+        bool isSomethingLeft = _loot.Count > 0 || _lootGold > 0 || _lootRations > 0;
+        if (isSomethingLeft)
+            await RaiseA(new CheckLeaderEvent()); // He stands in front of it
+
+        var loot = isSomethingLeft
             ? RaiseA(new ShowBattleLootEvent(_loot, _lootGold, _lootRations))
             : AlbionTask.CompletedTask;
 

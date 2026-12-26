@@ -176,6 +176,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<RestEvent>(OnRest);
         OnAsync<SleepAtInnEvent>(e => MakeCamp(0, e.Percent));
         On<HourElapsedEvent>(_ => ProcessHourElapsed());
+        On<SetCombatLootEvent>(e => _loot = e.Loot);
         On<HealEvent>(Heal);
         On<RecuperateEvent>(e => Recuperate(e.MemberId, e.Percent));
         On<ResetFatigueEvent>(_ => { if (_game != null) _game.HoursSinceResting = 0; }); // Recuperation = magical full rest
@@ -663,6 +664,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 break;
             case InventoryType.Chest: _game.Inventories.TryGetValue(id.ToAssetId(), out inventory); break;
             case InventoryType.Merchant: _game.Inventories.TryGetValue(id.ToAssetId(), out inventory); break;
+            case InventoryType.CombatLoot: return _loot;
             default:
                 throw new InvalidOperationException($"Unexpected inventory type requested: \"{id.Type}\"");
         }
@@ -677,8 +679,10 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     bool _isOver; // The party was defeated
 
     public int Session { get; private set; }
+    Inventory _loot;
     void EndSession()
     {
+        _loot = null;
         Session++;
         _isSkippingTime = false; // Whoever was waiting never finishes it
         Raise(new SessionEndingEvent());

@@ -16,7 +16,7 @@ public class InventoryRightPane : UiElement
     const int InventoryHeight = 6;
 
 #pragma warning disable CA1506 // '.ctor' is coupled with '41' different types from '15' different namespaces. Rewrite or refactor the code to decrease its class coupling below '41'.
-    public InventoryRightPane(PartyMemberId activeCharacter, bool showTotalPartyGold)
+    public InventoryRightPane(PartyMemberId activeCharacter, bool showTotalPartyGold, Base.SystemText exitHint = Base.SystemText.Misc_ExitScreen)
     {
         var header = new Header(Base.SystemText.Inv_Backpack);
 
@@ -58,7 +58,7 @@ public class InventoryRightPane : UiElement
             new Spacing(0, 2),
             moneyAndFoodStacker,
             new Spacing(0, 9),
-            new InventoryExitButton().OnClick(() => Raise(new InventoryCloseEvent()))
+            new InventoryExitButton(exitHint).OnClick(() => Raise(new InventoryCloseEvent()))
         ) { Greedy = false });
 
         AttachChild(stack);

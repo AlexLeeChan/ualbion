@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
@@ -63,11 +62,10 @@ public class PartyInventory : Component
     {
         var party = Resolve<IParty>();
         var inventoryManager = Resolve<IInventoryManager>();
-        var chest = _getInventory(new InventoryId(e.ChestId));
+        var chest = _getInventory(e.Source);
         if (chest == null)
             return;
 
-        var changedMembers = new HashSet<PartyMemberId>();
         foreach (var slot in chest.EnumerateAll())
         {
             if (slot.Item.IsNone) 
@@ -75,18 +73,16 @@ public class PartyInventory : Component
 
             foreach (var member in party.WalkOrder)
             {
-                ushort itemsGiven = inventoryManager.TryGiveItems(new InventoryId(member.Id), slot, null, false);
-                if (itemsGiven > 0)
-                    changedMembers.Add(member.Id);
+                var id = new InventoryId(member.Id);
+                if (inventoryManager.TryGiveItems(id, slot, null, false) > 0)
+                    Raise(new InventoryChangedEvent(id)); // At once: how much he carries now decides about the next thing
 
                 if (slot.Item.IsNone)
                     break;
             }
         }
 
-        foreach(var memberId in changedMembers)
-            Raise(new InventoryChangedEvent(new InventoryId(memberId)));
-        Raise(new InventoryChangedEvent(new InventoryId(e.ChestId)));
+        Raise(new InventoryChangedEvent(e.Source));
     }
 
     void Share(Func<Inventory, ItemSlot> getSlot, int amount, bool isFood = false)

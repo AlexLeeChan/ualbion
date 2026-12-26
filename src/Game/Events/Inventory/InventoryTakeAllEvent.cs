@@ -1,11 +1,10 @@
-﻿using UAlbion.Api.Eventing;
-using UAlbion.Formats.Ids;
+using UAlbion.Api.Eventing;
+using UAlbion.Formats.Assets.Inv;
 
 namespace UAlbion.Game.Events.Inventory;
 
-[Event("inv:take_all", "Take everything from the given chest")]
-public class InventoryTakeAllEvent : GameEvent
+[Event("inv:take_all", "Take everything from the given chest or from what is left behind, as much as the party can carry")]
+public class InventoryTakeAllEvent(InventoryId source) : GameEvent
 {
-    public InventoryTakeAllEvent(ChestId chestId) => ChestId = chestId;
-    [EventPart("chest_id", "The id of the chest to take from")] public ChestId ChestId { get; }
+    [EventPart("source", "The chest to take from, or CombatLoot")] public InventoryId Source { get; } = source;
 }
