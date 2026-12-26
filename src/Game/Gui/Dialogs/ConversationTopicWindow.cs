@@ -50,6 +50,7 @@ public class ConversationTopicWindow : ModalDialog
             OnWordSelected(_currentWords[e.Option - 1].Id);
         });
 
+        On<ScrollWindowEvent>(e => Scroll(e.Lines + e.Pages * MaxRows));
         On<UiScrollEvent>(e =>
         {
             e.Propagating = false;

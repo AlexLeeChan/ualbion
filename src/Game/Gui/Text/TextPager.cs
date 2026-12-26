@@ -30,6 +30,15 @@ public class TextPager : Component
         });
     }
 
+    const int LineHeight = 9;
+
+    /// <summary>With the keys. It neither begins nor ends anything</summary>
+    public void Scroll(int lines, int pages)
+    {
+        _isMoving = false;
+        _text.ScrollOffset += lines * LineHeight + pages * _text.PageSize;
+    }
+
     /// <summary>Goes on by a page. False if everything has been shown</summary>
     public bool ShowNextPage()
     {

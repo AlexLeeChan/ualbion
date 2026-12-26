@@ -122,6 +122,22 @@ sealed class MouseGame
     public void Press(MouseButton button = MouseButton.Left) { _down |= button; _buttons.Add(new MouseButtonEvent(0, 0, button, true, 1)); Frame(); }
     public void Release(MouseButton button = MouseButton.Left) { _down &= ~button; _buttons.Add(new MouseButtonEvent(0, 0, button, false, 1)); Frame(); }
     public void Click(MouseButton button = MouseButton.Left) { Press(button); Release(button); }
+    /// <summary>A key is held for so many pictures of the game</summary>
+    public void Hold(Key key, int frames, ModifierKeys modifiers = ModifierKeys.None)
+    {
+        // Shift is a key as well, and the held ones are asked for
+        Key[] keys = (modifiers & ModifierKeys.LeftShift) != 0 ? [Key.LeftShift, key] : [key];
+        Raise(new KeyboardInputEvent { KeyEvents = keys.Select(x => new KeyEvent(0, 0, true, false, x, default, modifiers)).ToList(), InputEvents = [] });
+        Frame();
+        for (int i = 1; i < frames; i++)
+        {
+            Raise(new KeyboardInputEvent { KeyEvents = [], InputEvents = [] });
+            Frame();
+        }
+
+        Raise(new KeyboardInputEvent { KeyEvents = keys.Select(x => new KeyEvent(0, 0, false, false, x, default, modifiers)).ToList(), InputEvents = [] });
+    }
+
     public void Type(Key key, ModifierKeys modifiers = ModifierKeys.None)
     {
         foreach (bool isDown in (bool[])[true, false])

@@ -154,7 +154,43 @@
   "Automap": {
     "Escape": "show_automap",
     "Tab": "show_automap",
-    "M": "show_automap"
+    "M": "show_automap",
+    "Home": "show_party_on_map",
+    "Keypad5": "show_party_on_map",
+
+    // With Shift twice as fast
+    "Left": "+scroll_map -1 0",
+    "A": "+scroll_map -1 0",
+    "Keypad4": "+scroll_map -1 0",
+    "Right": "+scroll_map 1 0",
+    "D": "+scroll_map 1 0",
+    "Keypad6": "+scroll_map 1 0",
+    "Up": "+scroll_map 0 -1",
+    "W": "+scroll_map 0 -1",
+    "Keypad8": "+scroll_map 0 -1",
+    "Down": "+scroll_map 0 1",
+    "S": "+scroll_map 0 1",
+    "Keypad2": "+scroll_map 0 1",
+    "Keypad7": "+scroll_map -1 -1",
+    "Keypad9": "+scroll_map 1 -1",
+    "Keypad1": "+scroll_map -1 1",
+    "Keypad3": "+scroll_map 1 1",
+    "Shift+Left": "+scroll_map -2 0",
+    "Shift+A": "+scroll_map -2 0",
+    "Shift+Keypad4": "+scroll_map -2 0",
+    "Shift+Right": "+scroll_map 2 0",
+    "Shift+D": "+scroll_map 2 0",
+    "Shift+Keypad6": "+scroll_map 2 0",
+    "Shift+Up": "+scroll_map 0 -2",
+    "Shift+W": "+scroll_map 0 -2",
+    "Shift+Keypad8": "+scroll_map 0 -2",
+    "Shift+Down": "+scroll_map 0 2",
+    "Shift+S": "+scroll_map 0 2",
+    "Shift+Keypad2": "+scroll_map 0 2",
+    "Shift+Keypad7": "+scroll_map -2 -2",
+    "Shift+Keypad9": "+scroll_map 2 -2",
+    "Shift+Keypad1": "+scroll_map -2 2",
+    "Shift+Keypad3": "+scroll_map 2 2"
   },
   "Inventory": {
     "Ctrl+A": "take_all",
@@ -169,7 +205,11 @@
     "F6": "inv:open_pos 5",*/
     "Ctrl+1": "inv:set_page Summary",
     "Ctrl+2": "inv:set_page Stats",
-    "Ctrl+3": "inv:set_page Misc"
+    "Ctrl+3": "inv:set_page Misc",
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1"
   },
   "Combat": {
     "Escape": "push_scene MainMenu"
@@ -185,10 +225,27 @@
     "8": "respond 8",
     "9": "respond 9",
     "0": "enter_word", // Used to trigger 'Enter word' in conversation
-    "Escape": "dismiss_message" // Close the topic window / message like a right-click
+    "Escape": "dismiss_message", // Close the topic window / message like a right-click
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
   },
   "ContextMenu": {
     "Escape": "close_window"
+  },
+  "Text": {
+    "Escape": "dismiss_message",
+    "Enter": "dismiss_message",
+    "KeypadEnter": "dismiss_message",
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
   },
   "Question": {
     "Escape": "cancel_question",
@@ -214,7 +271,13 @@
     "Keypad9": "respond 9",
     "Backspace": "delete_digit",
     "Enter": "confirm_question",
-    "KeypadEnter": "confirm_question"
+    "KeypadEnter": "confirm_question",
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
   },
   "MainMenu": {
     "Ctrl+N": "new_game TorontoBegin 31 76",

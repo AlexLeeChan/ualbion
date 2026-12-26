@@ -40,6 +40,7 @@ public class SpellPromptDialog : QuestionDialog
         On<DismissMessageEvent>(_ => Close());
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
+        On<ScrollWindowEvent>(e => Scroll(e.Lines + e.Pages * MaxRows));
         On<UiScrollEvent>(e => Scroll(-Math.Sign(e.Delta)));
 
         int count = Math.Min(MaxRows, _choices.Count);

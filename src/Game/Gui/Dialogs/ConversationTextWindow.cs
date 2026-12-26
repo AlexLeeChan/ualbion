@@ -21,6 +21,7 @@ public class ConversationTextWindow : ModalDialog
         On<UiLeftClickEvent>(e => { Complete(); e.Propagating = false; });
         On<UiRightClickEvent>(e => { Complete(); e.Propagating = false; });
         On<DismissMessageEvent>(_ => Complete());
+        On<ScrollWindowEvent>(e => _pager.Scroll(e.Lines, e.Pages));
 
         _uiText = new UiText(_text).Scrollable();
         _pager = AttachChild(new TextPager(_uiText));

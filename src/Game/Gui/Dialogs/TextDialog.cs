@@ -1,4 +1,5 @@
 ﻿using UAlbion.Api.Eventing;
+using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -24,6 +25,7 @@ public class TextDialog : ModalDialog
         On<UiLeftClickEvent>(e => { GoOn(); e.Propagating = false; });
         On<UiRightClickEvent>(e => { GoOn(); e.Propagating = false; });
         On<CloseWindowEvent>(_ => Close());
+        On<ScrollWindowEvent>(e => _pager.Scroll(e.Lines, e.Pages));
 
         var textSection = new UiText(text, Width - 6 - (portraitId.IsNone ? 0 : PortraitWidth)).Scrollable();
         _pager = AttachChild(new TextPager(textSection));
@@ -45,6 +47,19 @@ public class TextDialog : ModalDialog
 
         var stack = new FixedWidth(Width, content);
         AttachChild(new DialogFrame(stack) { Background = DialogFrameBackgroundStyle.DarkTint });
+    }
+
+    // As long as it is there the keys belong to it. Escape used to open the main menu over it, in the original any key closes a text
+    protected override void Subscribed()
+    {
+        base.Subscribed();
+        Raise(new PushInputModeEvent(InputMode.Text));
+    }
+
+    protected override void Unsubscribed()
+    {
+        base.Unsubscribed();
+        Raise(new PopInputModeEvent());
     }
 
     void GoOn()

@@ -16,11 +16,13 @@ namespace UAlbion.Game.Gui;
 /// <summary>
 /// The map of a dungeon on the whole screen above the status bar. It scrolls when the mouse is at the edge, faster the closer it is.
 /// The status bar tells what the symbols mean, a click on one of the marked points takes the party there. A right click closes the map.
+/// The keys scroll it as well, which the original doesn't know.
 /// </summary>
 public class AutomapScreen : Dialog
 {
     const int EdgeSize = 16;
     const float ScrollsPerSecond = 60; // Measured in DOSBox, also on a faster machine. On a slow one half of it. The original scrolls once per picture
+    const float KeySpeed = EdgeSize / 2f; // As the mouse in the middle of the edge zone. Twice of it, with Shift, is as fast as the mouse gets
     const float LongestStep = 0.05f; // In seconds. The original is slower when a picture takes long, it doesn't jump
     const float PicturesPerSecond = 10; // Our choice. The original takes the next one with every picture, up to 60 times per second
 
@@ -37,6 +39,8 @@ public class AutomapScreen : Dialog
     AutomapPicture _map;
     Vector2? _mouse;
     Vector2 _scroll;
+    Vector2 _keys; // Pressed for this picture
+    Vector2? _restingMouse; // Somebody has scrolled with the keys, and it has stayed there since then
     (int, int, int)? _drawn;
     (AutomapSymbol, int, int) _described;
     int _cursor;
@@ -46,6 +50,15 @@ public class AutomapScreen : Dialog
     {
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
         On<UiMouseMoveEvent>(e => _mouse = new Vector2(e.X, e.Y));
+        On<ScrollMapEvent>(e => _keys += new Vector2(e.X, e.Y));
+        On<ShowPartyOnMapEvent>(_ =>
+        {
+            if (_map == null || TryResolve<IAutomapper>() is not { } automapper)
+                return;
+
+            ShowParty(automapper);
+            _restingMouse = _mouse;
+        });
         On<UiLeftClickEvent>(e =>
         {
             e.Propagating = false;
@@ -78,13 +91,20 @@ public class AutomapScreen : Dialog
 
         Raise(new LoadPaletteEvent(automapper.PaletteId));
         Fit(automapper);
-        var (x, y) = automapper.PartyTile;
-        var (left, top) = _map.CentreOn(x, y);
-        _scroll = new Vector2(left, top);
+        ShowParty(automapper);
+        _keys = Vector2.Zero;
+        _restingMouse = null;
         _mouse = null; // Known with the next picture. If it is at an edge the map scrolls at once, without a movement of the mouse, as in the original (Touched_Automap_object)
         _drawn = null;
         _described = default;
         _cursor = 4;
+    }
+
+    void ShowParty(IAutomapper automapper)
+    {
+        var (x, y) = automapper.PartyTile;
+        var (left, top) = _map.CentreOn(x, y);
+        _scroll = new Vector2(left, top);
     }
 
     int ViewWidth => AutomapPicture.ScreenWidth + 2 * _margin;
@@ -140,16 +160,24 @@ public class AutomapScreen : Dialog
                 Raise(new SetCursorEvent(Cursors[zone]));
             _cursor = zone;
 
-            if (zone != 4)
+            if (_restingMouse != mouse)
+                _restingMouse = null;
+
+            if (zone != 4 && _keys == Vector2.Zero && _restingMouse == null)
             {
                 static float towards(float x, int size) => x < EdgeSize ? x - EdgeSize : MathF.Max(0, x - (size - EdgeSize));
-                _scroll += new Vector2(
+                Scroll(new Vector2(
                     Math.Clamp(towards(mouse.X + _margin, ViewWidth), -EdgeSize, EdgeSize),
-                    Math.Clamp(towards(mouse.Y, AutomapPicture.ScreenHeight), -EdgeSize, EdgeSize)) * ScrollsPerSecond * MathF.Min(seconds, LongestStep);
-                var (x, y) = _map.Clamp((int)_scroll.X, (int)_scroll.Y);
-                if (x != (int)_scroll.X) _scroll.X = x;
-                if (y != (int)_scroll.Y) _scroll.Y = y;
+                    Math.Clamp(towards(mouse.Y, AutomapPicture.ScreenHeight), -EdgeSize, EdgeSize)), seconds);
             }
+        }
+
+        if (_keys != Vector2.Zero)
+        {
+            // Two keys for one direction are not faster, and a mouse that has been left at an edge doesn't pull the map back afterwards
+            Scroll(Vector2.Clamp(_keys, new Vector2(-2), new Vector2(2)) * KeySpeed, seconds);
+            _keys = Vector2.Zero;
+            _restingMouse = _mouse;
         }
 
         var hovered = Hovered;
@@ -166,6 +194,14 @@ public class AutomapScreen : Dialog
 
         _drawn = state;
         automapper.Draw(_map, _texture.MutablePixelData, _texture.Width, _texture.Height, (state.Item1, state.Item2), state.Item3);
+    }
+
+    void Scroll(Vector2 step, float seconds)
+    {
+        _scroll += step * ScrollsPerSecond * MathF.Min(seconds, LongestStep);
+        var (x, y) = _map.Clamp((int)_scroll.X, (int)_scroll.Y);
+        if (x != (int)_scroll.X) _scroll.X = x;
+        if (y != (int)_scroll.Y) _scroll.Y = y;
     }
 
     public override int Selection(Rectangle extents, int order, SelectionContext context)

@@ -16,5 +16,6 @@ public enum InputMode
     Editor,
     IsoBake,
     Question,
-    Film
+    Film,
+    Text
 }

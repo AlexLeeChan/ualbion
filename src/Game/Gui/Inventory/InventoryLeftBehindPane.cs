@@ -33,6 +33,7 @@ public class InventoryLeftBehindPane : UiElement
     public InventoryLeftBehindPane(IInventory inventory)
     {
         ArgumentNullException.ThrowIfNull(inventory);
+        On<ScrollWindowEvent>(e => Scroll(e.Lines + e.Pages * VisibleRows));
         On<UiScrollEvent>(e => Scroll(-Math.Sign(e.Delta)));
         _inventory = inventory;
         _hasGold = inventory.Gold.Amount > 0;
