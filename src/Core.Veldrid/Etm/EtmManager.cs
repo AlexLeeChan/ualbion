@@ -36,6 +36,18 @@ public class EtmManager : ServiceComponent<IEtmManager>, IEtmManager, IRenderabl
         return result;
     }
 
+    public void HideTilemap(IExtrudedTilemap tilemap)
+    {
+        ArgumentNullException.ThrowIfNull(tilemap);
+        tilemap.Dispose();
+    }
+
+    public void ShowTilemap(IExtrudedTilemap tilemap)
+    {
+        ArgumentNullException.ThrowIfNull(tilemap);
+        AttachChild((ExtrudedTilemap)tilemap);
+    }
+
     public void DisposeTilemap(ExtrudedTilemap tilemap)
     {
         ArgumentNullException.ThrowIfNull(tilemap);

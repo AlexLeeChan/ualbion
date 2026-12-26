@@ -116,8 +116,12 @@ public class MapRenderable3D : GameComponent
     {
         Raise(new LoadPaletteEvent(_logicalMap.PaletteId));
 
-        if (_tilemap != null)
+        if (_tilemap != null) // Back from another screen
+        {
+            Resolve<IEtmManager>().ShowTilemap(_tilemap);
+            _fullUpdate = true;
             return;
+        }
 
         _properties.TileCount = _logicalMap.Width * _logicalMap.Height;
         _properties.DayPalette = Assets.LoadPalette(_logicalMap.PaletteId);
@@ -173,8 +177,9 @@ public class MapRenderable3D : GameComponent
         if (Camera is { } camera)
             camera.Shading = null;
 
-        _tilemap?.Dispose();
-        _tilemap = null;
+        // It is needed again as soon as the backpack or the like is closed. When the party has left the map, everything goes away together with it
+        if (_tilemap != null)
+            TryResolve<IEtmManager>()?.HideTilemap(_tilemap);
     }
 
     /// <summary>The thing on the wall of a field, or all of it, or the floor if there is no wall, see <see cref="UsableFields"/></summary>
