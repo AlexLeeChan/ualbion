@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
@@ -119,6 +120,37 @@ public class OpcodeTests
         ChainChangeRepair.Repair(save, assets);
         if (mark != 1)
             Assert.Equal(after.Append(4), save.PermanentMapChanges.Select(x => (int)x.Value));
+    }
+
+    /// <summary>The same from the file to the file. Loading what comes out must not change it again</summary>
+    [GameDataTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OldSavedGamesAreLoaded(int mark)
+    {
+        var game = NewGame();
+        game.State.PermanentMapChanges.Update(Base.Map.Drinno2D, 50, 1, IconChangeType.Chain, default, 4);
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{PartyRulesTests.SaveSlot}");
+            var file = File.ReadAllBytes(path);
+            int at = file.AsSpan().IndexOf("AlbionHD 3"u8);
+            Assert.True(at > 0);
+            if (mark == 0)
+                file.AsSpan(at, 10).Clear();
+            else
+                file[at + 9] = (byte)('0' + mark);
+            File.WriteAllBytes(path, file);
+
+            for (int i = 0; i < 2; i++)
+            {
+                game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+                game.Exchange.FlushQueuedEvents();
+                Assert.Equal(23, game.State.PermanentMapChanges.Single(x => x.ChangeType == IconChangeType.Chain && x.MapId == Base.Map.Drinno2D).Value);
+                game.Do($"save_game {PartyRulesTests.SaveSlot} test");
+            }
+        });
     }
 
     // ------------------------------------------------------------------ questions
