@@ -29,8 +29,6 @@ public class FilmPlayerTests
         Assert.True(sound.IsPaused);
         Assert.True(sound.FilmSound.IsPlaying);
 
-        game.Exchange.Raise(new SkipFilmEvent(true), null); // The mouse doesn't end it
-        Assert.False(task.IsCompleted);
         game.Exchange.Raise(new SkipFilmEvent(), null);
         Assert.True(task.IsCompleted);
         Assert.False(sound.FilmSound.IsPlaying);
@@ -55,7 +53,7 @@ public class FilmPlayerTests
     }
 
     /// <summary>A film of 20 pictures with 8 x 8 points, 0.1 s each, and nothing on them. The parts of the game that aren't needed for it stay empty</summary>
-    static SmackerFile BuildFilm(Action<byte[]> damage = null)
+    internal static SmackerFile BuildFilm(Action<byte[]> damage = null)
     {
         const int count = 20, header = 104, trees = 400;
         var data = new byte[header + 5 * count + trees];

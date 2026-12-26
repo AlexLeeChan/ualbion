@@ -379,7 +379,7 @@ public class MapMenuChainTests(ITestOutputHelper output)
             // Whoever has lost sees the last film and starts another game
             for (int i = 0; i < 300 && game.Scene != SceneId.MainMenu; i++)
             {
-                game.Exchange.Raise(new SkipFilmEvent(true), null);
+                game.Exchange.Raise(new SkipFilmEvent(), null);
                 game.Exchange.Raise(new DismissMessageEvent(), null);
                 game.Run(0.2f);
             }
@@ -442,7 +442,7 @@ public class MapMenuChainTests(ITestOutputHelper output)
                 }
 
                 listener?.Look(game);
-                game.Exchange.Raise(new SkipFilmEvent(true), null);
+                game.Exchange.Raise(new SkipFilmEvent(), null);
                 game.Exchange.Raise(new IdleClockEvent(), null);
                 game.Run(0.2f);
                 listener?.Look(game);

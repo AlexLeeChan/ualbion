@@ -36,9 +36,9 @@ static class SoundTestGame
         public void PlayJingle(SongId id) => Log.Add($"jingle {id.Id}");
     }
 
-    public static (HeadlessGame, FakeOutput) Start(string place = null)
+    public static (HeadlessGame, FakeOutput) Start(string place = null, IComponent random = null)
     {
-        var game = new HeadlessGame(true);
+        var game = new HeadlessGame(true, random);
         var sound = new FakeOutput();
         game.Exchange.Attach(sound).Attach(new SoundSystem());
         if (place != null)

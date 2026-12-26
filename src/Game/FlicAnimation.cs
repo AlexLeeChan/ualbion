@@ -18,7 +18,6 @@ namespace UAlbion.Game;
 public class FlicAnimation : GameComponent
 {
     const float LongestPause = 0.5f; // It doesn't try to make up for more
-    static readonly VideoId GameOver = Base.Video.GameOver;
 
     readonly VideoId _id;
     readonly DrawLayer _layer;
@@ -47,11 +46,7 @@ public class FlicAnimation : GameComponent
         _changesColours = changesColours;
         _isInFrontOfBlack = isInFrontOfBlack;
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
-        On<SkipFilmEvent>(_ =>
-        {
-            if (_id == GameOver) // The only one that a player can end
-                Finish();
-        });
+        On<SkipFilmEvent>(_ => SkipToEnd()); // In the original only that of the defeat can be ended
     }
 
     public int FrameCount => _player?.FrameCount ?? 0;
@@ -85,12 +80,8 @@ public class FlicAnimation : GameComponent
     {
         Finish();
         (_left, _continuation, _elapsed) = (frames, continuation, 0);
-        if (_id == GameOver)
-        {
-            Raise(new PushInputModeEvent(Formats.Config.InputMode.Film));
-            Raise(new PushMouseModeEvent(Formats.Config.MouseMode.Film));
-        }
-
+        Raise(new PushInputModeEvent(Formats.Config.InputMode.Film));
+        Raise(new PushMouseModeEvent(Formats.Config.MouseMode.Film));
         NextFrame();
     }
 
@@ -115,6 +106,25 @@ public class FlicAnimation : GameComponent
         }
     }
 
+    /// <summary>The last picture stays, and the map keeps its colours: the script goes on with both. Whoever waits is told as always</summary>
+    void SkipToEnd()
+    {
+        if (_continuation == null)
+            return;
+
+        bool hasColours = false;
+        for (; _left > 1; _left--)
+        {
+            _player.NextFrame();
+            hasColours |= _player.PaletteChanged;
+        }
+
+        if (hasColours && _changesColours)
+            UpdatePalette();
+        Draw();
+        Finish();
+    }
+
     void Finish()
     {
         if (_continuation == null)
@@ -122,12 +132,8 @@ public class FlicAnimation : GameComponent
 
         var continuation = _continuation;
         (_left, _continuation) = (0, null);
-        if (_id == GameOver)
-        {
-            Raise(new PopInputModeEvent());
-            Raise(new PopMouseModeEvent());
-        }
-
+        Raise(new PopInputModeEvent());
+        Raise(new PopMouseModeEvent());
         continuation();
     }
 
@@ -136,7 +142,11 @@ public class FlicAnimation : GameComponent
         _player.NextFrame();
         if (_player.PaletteChanged && _changesColours)
             UpdatePalette();
+        Draw();
+    }
 
+    void Draw()
+    {
         if (_texture == null)
             return;
 

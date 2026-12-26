@@ -16,7 +16,7 @@ namespace UAlbion.Game;
 
 /// <summary>
 /// One of the films on the CD, the intro or the credits. It takes the whole window and has its own sound, everything else is silent
-/// meanwhile. Escape ends it, as in the original. A damaged film ends in the same way: the intro runs at every start of the program, which must
+/// meanwhile. Any key and any click ends it, in the original only Escape does. A damaged film ends in the same way: the intro runs at every start of the program, which must
 /// never fail because of it.
 /// </summary>
 public class Film : GameComponent
@@ -46,11 +46,7 @@ public class Film : GameComponent
         _continuation = continuation;
         _film = film;
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
-        On<SkipFilmEvent>(e =>
-        {
-            if (!e.IsClick)
-                Finish();
-        });
+        On<SkipFilmEvent>(_ => Finish());
         On<GameWindowResizedEvent>(_ => Place());
     }
 

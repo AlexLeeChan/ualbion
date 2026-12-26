@@ -19,6 +19,7 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
     readonly BindingSet _bindings = new();
     readonly HashSet<Key> _pressedKeys = [];
     readonly Dictionary<Key, string> _begun = []; // What a key did when it was pressed
+    readonly FilmKeys _filmKeys = new();
     MapId _mapId = Base.Map.TestMapIskai;
 
     public bool IsAltPressed => _pressedKeys.Contains(Key.LeftAlt) || _pressedKeys.Contains(Key.RightAlt);
@@ -30,6 +31,11 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
         On<KeyboardInputEvent>(OnKeyboard);
         On<RebindInputEvent>(_ => Rebind());
         On<LoadMapEvent>(e => _mapId = e.MapId);
+        On<PushInputModeEvent>(e =>
+        {
+            if (e.Mode == InputMode.Film)
+                _filmKeys.Begin();
+        });
         On<AssetUpdatedEvent>(e =>
         {
             if (e.Id == AssetId.From(Base.Special.InputConfig))
@@ -157,6 +163,8 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             if (!keyEvent.Down)
             {
                 _pressedKeys.Remove(keyEvent.Physical);
+                if (_filmKeys.Release(keyEvent.Physical) && inputManager.InputMode == InputMode.Film)
+                    Raise(new SkipFilmEvent());
                 continue;
             }
 
@@ -164,6 +172,12 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
 
             if (IsModifier(keyEvent.Physical))
                 continue;
+
+            if (inputManager.InputMode == InputMode.Film && _filmKeys.Press(keyEvent))
+            {
+                _begun[keyEvent.Physical] = null; // If the film ends by itself meanwhile, the repeats mean nothing
+                continue;
+            }
 
             if (inputManager.InputMode == InputMode.TextEntry && !IsForWindow(keyEvent.Physical, keyEvent.Modifiers))
                 continue;
@@ -206,6 +220,9 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
         // Handle continuous bindings
         foreach (var key in _pressedKeys)
         {
+            if (_filmKeys.IsHeld(key))
+                continue;
+
             var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
             if (FindAction(mode, key, Modifiers) is not { } action || !action.StartsWith('+'))
                 continue;

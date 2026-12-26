@@ -9,13 +9,9 @@ public class PlayFilmEvent(VideoId videoId) : GameEvent
     [EventPart("id")] public VideoId VideoId { get; } = videoId;
 }
 
-/// <summary>Raised by keys and by the mouse while a film is running</summary>
+/// <summary>Raised by any key and any button of the mouse while a film is running. Everything is as if it had run to its end</summary>
 [Event("skip_film", "Ends the film that is running")]
-public class SkipFilmEvent(bool isClick = false) : GameEvent
-{
-    /// <summary>The films from the CD only end with a key</summary>
-    [EventPart("click", true, false)] public bool IsClick { get; } = isClick;
-}
+public class SkipFilmEvent : GameEvent;
 
 /// <summary>Goes on when the player clicks or presses a key</summary>
 public class WaitForClickEvent : GameEvent;
