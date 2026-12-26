@@ -35,7 +35,7 @@ public class ListPromptDialog : QuestionDialog
         _tf = tf;
         _options = options;
 
-        On<DismissMessageEvent>(_ => Close());
+        OnDismiss(() => Close());
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
         On<ScrollWindowEvent>(e => Scroll(e.Lines + e.Pages * MaxRows));

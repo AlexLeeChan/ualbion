@@ -13,7 +13,7 @@ public class InvisibleWaitForClickDialog : ModalDialog
     public InvisibleWaitForClickDialog( int depth = 0) : base(DialogPositioning.Top, depth)
     {
         TakesEveryClick = true;
-        On<DismissMessageEvent>(_ => Close());
+        OnDismiss(() => Close());
         On<CloseWindowEvent>(_ => Close());
         On<UiLeftClickEvent>(e => { Close(); e.Propagating = false; });
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });

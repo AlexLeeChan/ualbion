@@ -18,6 +18,7 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
 
     readonly BindingSet _bindings = new();
     readonly HashSet<Key> _pressedKeys = [];
+    readonly Dictionary<Key, string> _begun = []; // What a key did when it was pressed
     MapId _mapId = Base.Map.TestMapIskai;
 
     public bool IsAltPressed => _pressedKeys.Contains(Key.LeftAlt) || _pressedKeys.Contains(Key.RightAlt);
@@ -127,6 +128,9 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
     internal static bool IsForWindow(Key key, ModifierKeys modifiers) =>
         key is Key.Return or Key.KeypadEnter or Key.F4 && (modifiers & Alt) != 0 && (modifiers & Ctrl) == 0;
 
+    static readonly string[] Steps = ["scroll_window ", "e:mag ", "delete_digit", "party_look_3d ", "update ", "debug_step"];
+    static bool IsStep(string action) => Array.Exists(Steps, x => action.StartsWith(x, StringComparison.Ordinal));
+
     const ModifierKeys Alt = ModifierKeys.LeftAlt | ModifierKeys.RightAlt;
     const ModifierKeys Ctrl = ModifierKeys.LeftControl | ModifierKeys.RightControl;
 
@@ -171,8 +175,11 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             if (action.StartsWith('+')) // Continuous actions are handled later
                 continue;
 
-            // Whoever holds Alt+Enter a little longer wants the full screen once, and not back and forth many times per second
-            if (keyEvent.Repeat && new KeyBinding(keyEvent.Physical, keyEvent.Modifiers).Modifiers != ModifierKeys.None)
+            // Whoever holds a key a little longer wants one thing: the full screen, and not back and forth many times per second. The text closed, and not the main menu
+            // as well. Only what goes step by step is repeated, as long as the key still means the same
+            if (!keyEvent.Repeat)
+                _begun[keyEvent.Physical] = action;
+            else if (!IsStep(action) || _begun.GetValueOrDefault(keyEvent.Physical) != action || new KeyBinding(keyEvent.Physical, keyEvent.Modifiers).Modifiers != ModifierKeys.None)
                 continue;
 
             if (action == "!loadprevmap")

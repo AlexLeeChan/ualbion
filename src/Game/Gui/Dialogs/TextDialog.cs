@@ -21,7 +21,7 @@ public class TextDialog : ModalDialog
     public TextDialog(IText text, SpriteId portraitId = default, int depth = 0) : base(DialogPositioning.Top, depth)
     {
         TakesEveryClick = true;
-        On<DismissMessageEvent>(_ => GoOn());
+        OnDismiss(() => GoOn());
         On<UiLeftClickEvent>(e => { GoOn(); e.Propagating = false; });
         On<UiRightClickEvent>(e => { GoOn(); e.Propagating = false; });
         On<CloseWindowEvent>(_ => Close());

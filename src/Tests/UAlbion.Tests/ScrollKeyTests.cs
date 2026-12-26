@@ -11,6 +11,9 @@ using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Config;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.Events.Inventory;
+using UAlbion.Formats;
 using UAlbion.Game.Gui;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Inventory;
@@ -197,5 +200,104 @@ public class ScrollKeyTests
         game.Type(Key.Home);
         game.Type(Key.Up);
         Assert.Equal(0, Get<int>(list, field));
+    }
+
+    static List<Dialog> Open(MouseGame game) => game.Game.Windows.OfType<Dialog>().ToList();
+    static ShowMessageEvent Words(int count) => new(new LiteralText(string.Join(" ", Enumerable.Range(1, count).Select(x => $"word{x}"))));
+
+    /// <summary>One press, one thing: whoever held Escape a little too long closed the text and got the main menu, and with Enter or the space bar one ran through all pages</summary>
+    [GameDataTheory]
+    [InlineData("Map.TorontoBegin 31 76")]
+    [InlineData(Dungeon)]
+    public void AHeldKeyDoesOneThing(string map)
+    {
+        var game = new MouseGame(map);
+        var scene = game.Game.Scene;
+        foreach (var key in (Key[])[Key.Escape, Key.Return, Key.Space, Key.KeypadEnter])
+        {
+            game.Raise(Words(5));
+            game.Raise(Words(6));
+            game.Frames(2);
+            game.Type(key, repeats: 40);
+            Assert.Single(Open(game));
+            Assert.Equal(scene, game.Game.Scene);
+            game.Type(key, repeats: 40);
+            Assert.Empty(Open(game));
+            Assert.Equal(scene, game.Game.Scene);
+
+            game.Raise(Words(600));
+            game.Frames(2);
+            var text = ConversationPlayer.Descendants(Open(game).Single()).OfType<UiText>().Single(x => x.MaxScrollOffset > 0);
+            game.Type(key, repeats: 40);
+            game.Frames(10);
+            Assert.Equal(text.PageSize, text.ScrollOffset);
+            for (int i = 0; i < 20 && Open(game).Count > 0; i++)
+            {
+                game.Type(key);
+                game.Frames(10);
+            }
+
+            Assert.Empty(Open(game));
+        }
+
+        // Another press is another thing
+        game.Type(Key.Escape, repeats: 40);
+        game.Frames(3);
+        Assert.Equal(SceneId.MainMenu, game.Game.Scene);
+        Assert.Empty(game.Deeds);
+    }
+
+    /// <summary>What goes step by step does so as long as the key is held and means the same: not looking down in 3D when the text is gone</summary>
+    [GameDataFact]
+    public void StepsAreRepeated()
+    {
+        var game = new MouseGame(Dungeon);
+        game.Raise(Words(600));
+        game.Frames(2);
+        var text = ConversationPlayer.Descendants(Open(game).Single()).OfType<UiText>().Single(x => x.MaxScrollOffset > 0);
+        game.Type(Key.Down, repeats: 5);
+        Assert.Equal(6 * 9, text.ScrollOffset);
+
+        void key(bool isDown, bool isRepeated) => game.Raise(new UAlbion.Core.Veldrid.Events.KeyboardInputEvent { KeyEvents = [new KeyEvent(0, 0, isDown, isRepeated, Key.PageDown, default, default)], InputEvents = [] });
+        key(true, false);
+        ((Component)Open(game).Single()).Remove();
+        for (int i = 0; i < 20; i++)
+            key(true, true);
+        key(false, false);
+        Assert.Empty(game.Deeds);
+        game.Type(Key.PageDown, repeats: 2); // Now it means that
+        Assert.Equal(3, game.Deeds.OfType<PartyLook3DEvent>().Count());
+    }
+
+    /// <summary>One press is for one window: a text over a list, or over "Examine", takes it alone</summary>
+    [GameDataFact]
+    public void OnlyTheWindowOnTopGoesAway()
+    {
+        var game = new MouseGame(Dungeon);
+        game.Raise(new InventoryOpenEvent(Base.PartyMember.Tom));
+        game.Frames(3);
+        foreach (var behind in (Action[])[
+            () => _ = game.Exchange.RaiseQueryA(new ListPromptEvent(Base.SystemText.MsgBox_EnterNumber, Enumerable.Range(0, 30).Select(x => new ListPromptOption(new LiteralText($"Line {x}"))).ToList()), null),
+            () => _ = game.Exchange.RaiseQueryA(new PartyMemberPromptEvent(new StringId(Base.SystemText.InvMsg_ThisIsAVitalItem)), null),
+            () => _ = game.Exchange.RaiseQueryA(new YesNoPromptEvent(new StringId(Base.SystemText.InvMsg_ReallyThrowThisItemAway)), null),
+            () => game.Raise(new InventoryExamineEvent(Base.Item.Sword)),
+            () => game.Raise(Words(5)),
+            () => _ = game.Exchange.RaiseA(new WaitForClickEvent(), null)])
+            foreach (var key in (Key[])[Key.Escape, Key.Return, Key.Space, Key.Period])
+            {
+                var before = Open(game);
+                behind();
+                game.Frame();
+                var window = Open(game).Except(before).Single();
+                game.Raise(Words(5));
+                game.Frame();
+                Assert.Equal(before.Count + 2, Open(game).Count);
+                game.Type(key);
+                Assert.Equal(before.Append(window), Open(game));
+                ((Component)window).Remove();
+                game.Frame();
+            }
+
+        Assert.Equal(SceneId.Inventory, game.Game.Scene);
     }
 }

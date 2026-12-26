@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Numerics;
 using UAlbion.Core;
+using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Gui.Controls;
 
@@ -12,6 +13,16 @@ public class ModalDialog : Dialog
     protected bool TakesEveryClick { get; init; }
 
         
+    /// <summary>What Escape, the space bar and so on do. One press is for one window, the one on top</summary>
+    protected void OnDismiss(Action action) => On<DismissMessageEvent>(e =>
+    {
+        if (e.IsHandled || TryResolve<IDialogManager>()?.IsOnTop(this) == false)
+            return;
+
+        e.IsHandled = true;
+        action();
+    });
+
     protected ModalDialog(DialogPositioning position, int depth = 0) : base(position, depth)
         => _blocker = AttachChild(new UiBlocker());
 

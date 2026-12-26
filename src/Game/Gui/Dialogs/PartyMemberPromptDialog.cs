@@ -24,7 +24,7 @@ class PartyMemberPromptDialog : QuestionDialog
         : base(DialogPositioning.Center, depth)
     {
         (_textFormatter, _members, _isMandatory, _refusals) = (textFormatter, members, isMandatory, refusals);
-        On<DismissMessageEvent>(_ => Cancel());
+        OnDismiss(() => Cancel());
         On<UiRightClickEvent>(e => { Cancel(); e.Propagating = false; });
         On<CloseWindowEvent>(_ => Cancel());
 

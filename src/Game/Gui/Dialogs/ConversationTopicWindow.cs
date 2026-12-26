@@ -38,7 +38,7 @@ public class ConversationTopicWindow : ModalDialog
             OnWordSelected(WordId.None);
         });
 
-        On<DismissMessageEvent>(_ => OnWordSelected(WordId.None));
+        OnDismiss(() => OnWordSelected(WordId.None));
         OnQueryAsync<EnterWordEvent, WordId>(_ => PromptForWord());
         On<RespondEvent>(e =>
         {

@@ -138,10 +138,17 @@ sealed class MouseGame
         Raise(new KeyboardInputEvent { KeyEvents = keys.Select(x => new KeyEvent(0, 0, false, false, x, default, modifiers)).ToList(), InputEvents = [] });
     }
 
-    public void Type(Key key, ModifierKeys modifiers = ModifierKeys.None)
+    /// <param name="repeats">Windows says so many times that the key is still down. After half a second it begins with about 30 in a second</param>
+    public void Type(Key key, ModifierKeys modifiers = ModifierKeys.None, int repeats = 0)
     {
-        foreach (bool isDown in (bool[])[true, false])
-            Raise(new KeyboardInputEvent { KeyEvents = [new KeyEvent(0, 0, isDown, false, key, default, modifiers)], InputEvents = [] });
+        for (int i = 0; i <= repeats; i++)
+        {
+            Raise(new KeyboardInputEvent { KeyEvents = [new KeyEvent(0, 0, true, i > 0, key, default, modifiers)], InputEvents = [] });
+            if (repeats > 0)
+                Frame();
+        }
+
+        Raise(new KeyboardInputEvent { KeyEvents = [new KeyEvent(0, 0, false, false, key, default, modifiers)], InputEvents = [] });
         Frame();
     }
 }

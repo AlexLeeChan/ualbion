@@ -37,7 +37,7 @@ public class SpellPromptDialog : QuestionDialog
         _tf = tf;
         _choices = choices;
 
-        On<DismissMessageEvent>(_ => Close());
+        OnDismiss(() => Close());
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
         On<ScrollWindowEvent>(e => Scroll(e.Lines + e.Pages * MaxRows));

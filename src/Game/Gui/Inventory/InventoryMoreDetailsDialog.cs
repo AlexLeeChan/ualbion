@@ -21,7 +21,7 @@ public class InventoryMoreDetailsDialog : ModalDialog
         TakesEveryClick = true; // It only informs. In the original the right button and "OK" do it
         On<UiLeftClickEvent>(e => { Close(); e.Propagating = false; });
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
-        On<DismissMessageEvent>(_ => Close());
+        OnDismiss(() => Close());
         ArgumentNullException.ThrowIfNull(slot);
 
         bool isCursed = (slot.Flags & ItemSlotFlags.Cursed) != 0;

@@ -34,7 +34,7 @@ public class ItemPromptDialog : QuestionDialog
         _tf = tf;
         _options = options;
 
-        On<DismissMessageEvent>(_ => Close());
+        OnDismiss(() => Close());
         On<CloseWindowEvent>(_ => Close());
         On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
 

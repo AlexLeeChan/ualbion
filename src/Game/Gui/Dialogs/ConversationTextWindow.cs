@@ -20,7 +20,7 @@ public class ConversationTextWindow : ModalDialog
         TakesEveryClick = true;
         On<UiLeftClickEvent>(e => { Complete(); e.Propagating = false; });
         On<UiRightClickEvent>(e => { Complete(); e.Propagating = false; });
-        On<DismissMessageEvent>(_ => Complete());
+        OnDismiss(() => Complete());
         On<ScrollWindowEvent>(e => _pager.Scroll(e.Lines, e.Pages));
 
         _uiText = new UiText(_text).Scrollable();

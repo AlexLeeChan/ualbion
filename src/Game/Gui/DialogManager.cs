@@ -22,7 +22,8 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     int MaxLayer => Children.OfType<Dialog>().Select(x => (int?)x.Depth).Max() ?? 0;
 
     public bool HasDialogs => Children.OfType<Dialog>().Any();
-    public bool IsOnTop(IDialog dialog) => dialog?.Depth >= MaxLayer;
+    // Those that are seen and wait for something. The windows of a talk are there all the time, and the squares of a fight are behind everything
+    public bool IsOnTop(IDialog dialog) => dialog != null && !Children.OfType<ModalDialog>().Any(x => x.IsActive && x.Depth > dialog.Depth);
     public T AddDialog<T>(Func<int, T> constructor) where T : ModalDialog
     {
         ArgumentNullException.ThrowIfNull(constructor);
