@@ -22,6 +22,7 @@ public class RedirectionFileSystemDecorator : IFileSystem
     public bool IsReadOnly => _disk.IsReadOnly;
     public string CurrentDirectory => _disk.CurrentDirectory;
     public IFileSystem Duplicate(string currentDirectory) => _disk.Duplicate(currentDirectory);
+    public DateTime? GetLastWriteTime(string path) => _disk.GetLastWriteTime(ToAbsolutePath(path));
     public bool FileExists(string path) => _disk.FileExists(ToAbsolutePath(path));
     public bool DirectoryExists(string path) => _disk.DirectoryExists(ToAbsolutePath(path));
     public IEnumerable<string> EnumerateFiles(string path, string filter = null) => _disk.EnumerateFiles(ToAbsolutePath(path), filter);

@@ -388,6 +388,21 @@ public class SavedGame
         ActiveMember = leader;
     }
 
+    const uint ExpectedMagicNumber = 0x25051971; // Must be someone's birthday
+
+    /// <summary>What a list of saved games tells about one of them, without reading all of it. The time is null if this is no saved game</summary>
+    public static (string Name, TimeSpan? ElapsedTime) ReadHeader(ISerdes s)
+    {
+        var name = GetName(s);
+        if (s.UInt32(nameof(MagicNumber), 0) != ExpectedMagicNumber)
+            return (name, null);
+
+        s.UInt32(nameof(Version), 0);
+        s.UInt32(nameof(Unk9), 0);
+        int days = s.UInt16("Days", 0), hours = s.UInt16("Hours", 0), minutes = s.UInt16("Minutes", 0);
+        return (name, new TimeSpan(days, hours, minutes, 0));
+    }
+
     public static string GetName(ISerdes s)
     {
         ArgumentNullException.ThrowIfNull(s);
@@ -413,7 +428,7 @@ public class SavedGame
         save.Name = SavedGameName.FromBytes(s.Bytes(nameof(Name), name, nameLength));
 
         save.MagicNumber = s.UInt32(nameof(MagicNumber), save.MagicNumber);
-        ApiUtil.Assert(save.MagicNumber == 0x25051971, $"Magic number was expected to be 0x25051971 but it was 0x{save.MagicNumber:x}"); // Must be someone's birthday
+        ApiUtil.Assert(save.MagicNumber == ExpectedMagicNumber, $"Magic number was expected to be 0x{ExpectedMagicNumber:x} but it was 0x{save.MagicNumber:x}");
         save.Version = s.UInt32(nameof(Version), save.Version);
         ApiUtil.Assert(save.Version == 138, $"Expected save version to be 138, but it was {save.Version}");
 

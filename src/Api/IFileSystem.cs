@@ -11,6 +11,8 @@ public interface IFileSystem
     IFileSystem Duplicate(string currentDirectory);
     bool FileExists(string path);
     bool DirectoryExists(string path);
+    /// <summary>When the file was changed for the last time, in the time of this computer. Null if there is none, or if nobody knows</summary>
+    DateTime? GetLastWriteTime(string path);
     IEnumerable<string> EnumerateFiles(string path, string filter = null);
     IEnumerable<string> EnumerateDirectories(string path);
     void CreateDirectory(string path);

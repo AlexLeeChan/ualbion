@@ -1176,7 +1176,16 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         // Serialize NPC sprites with the LIVE map's gfx type — 3D NPCs are ObjectGroup and must NOT
         // go through the SpriteId path (which throws). Defaults to TwoD if no map is loaded.
         var npcMapType = TryResolve<IMapManager>()?.Current?.MapType ?? UAlbion.Formats.Assets.Maps.MapType.TwoD;
-        using var stream = disk.OpenWriteTruncate(IdToPath(id));
+        var path = IdToPath(id);
+        WriteSave(disk, path, spellManager, npcMapType);
+        SaveDiscoveredWords(disk, path);
+        try { SavedGameInfo.WriteTime(disk, path, DateTimeOffset.Now); }
+        catch (Exception ex) { Error($"The time of the saved game could not be written: {ex.Message}"); } // It has its own
+    }
+
+    void WriteSave(IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
+    {
+        using var stream = disk.OpenWriteTruncate(path);
         using var aw = AlbionSerdes.CreateWriter(stream);
         // Must use the same mapping the loader uses (ModApplier loads saves with
         // AssetMapping.Global) — an empty mapping throws "Type X is not currently mapped"
@@ -1185,7 +1194,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         {
             // Debug aid: write a field-by-field annotation alongside the save so writer-side
             // offsets can be diffed against the reader's annotation (DumpSave 'a' command).
-            using var annotationStream = disk.OpenWriteTruncate(IdToPath(id) + ".write.txt");
+            using var annotationStream = disk.OpenWriteTruncate(path + ".write.txt");
             using var annotationWriter = new System.IO.StreamWriter(annotationStream);
             using var annotated = new SerdesNet.AnnotationProxySerdes(aw, annotationWriter);
             SavedGame.Serdes(_game, AssetMapping.Global, annotated, spellManager, npcMapType);
@@ -1194,8 +1203,6 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         {
             SavedGame.Serdes(_game, AssetMapping.Global, aw, spellManager, npcMapType);
         }
-
-        SaveDiscoveredWords(disk, IdToPath(id));
     }
 
     async AlbionTask InitialiseGame(bool isSavedGame = false)

@@ -40,5 +40,8 @@
   "39": "Drehgeschwindigkeit",
   "40": "Normal",
   "41": "Schneller",
-  "42": "Am schnellsten"
+  "42": "Am schnellsten",
+  "43": "d.M. HH:mm",
+  "44": "d.M.yyyy HH:mm",
+  "45": "Im Spiel: Tag %s, %s Uhr"
 }

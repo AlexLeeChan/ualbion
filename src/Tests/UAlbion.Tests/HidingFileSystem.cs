@@ -13,6 +13,7 @@ sealed class HidingFileSystem(IFileSystem disk, Func<string, bool> isHidden, Tes
     public IFileSystem Duplicate(string currentDirectory) => new HidingFileSystem(disk.Duplicate(currentDirectory), isHidden, settings);
     bool IsSettings(string path) => settings != null && Path.GetFileName(path) == "settings.json";
     public bool FileExists(string path) => IsSettings(path) ? settings.Text != null : !isHidden(disk.ToAbsolutePath(path)) && disk.FileExists(path);
+    public DateTime? GetLastWriteTime(string path) => FileExists(path) && !IsSettings(path) ? disk.GetLastWriteTime(path) : null;
     public bool DirectoryExists(string path) => !isHidden(disk.ToAbsolutePath(path) + "/") && disk.DirectoryExists(path);
     public IEnumerable<string> EnumerateFiles(string path, string filter = null) => disk.EnumerateFiles(path, filter);
     public IEnumerable<string> EnumerateDirectories(string path) => disk.EnumerateDirectories(path);

@@ -27,6 +27,7 @@ public class FileSystem : IFileSystem
     public bool DirectoryExists(string path)              => Directory.Exists(ToAbsolutePath(path));
     public void CreateDirectory(string path)              => Directory.CreateDirectory(ToAbsolutePath(path));
     public bool FileExists(string path)                   => File.Exists(ToAbsolutePath(path));
+    public DateTime? GetLastWriteTime(string path)       => FileExists(path) ? File.GetLastWriteTime(ToAbsolutePath(path)) : null;
     public void DeleteFile(string path)                   => File.Delete(ToAbsolutePath(path));
     public Stream OpenRead(string path)                   => File.OpenRead(ToAbsolutePath(path));
     public Stream OpenWriteTruncate(string path)          => File.Open(ToAbsolutePath(path), FileMode.Create, FileAccess.ReadWrite);

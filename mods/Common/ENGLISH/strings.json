@@ -40,5 +40,8 @@
   "39": "Turning speed",
   "40": "Normal",
   "41": "Faster",
-  "42": "Fastest"
+  "42": "Fastest",
+  "43": "d MMM HH:mm",
+  "44": "d MMM yyyy HH:mm",
+  "45": "In the game: day %s, %s"
 }

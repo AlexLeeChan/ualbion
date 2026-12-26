@@ -44,4 +44,7 @@ public enum UAlbionString
     TurnSpeedNormal = 40, // The three in the order of UAlbion.Game.Entities.Map3D.TurnSpeed
     TurnSpeedFaster = 41,
     TurnSpeedFastest = 42,
+    SaveTime = 43, // Not shown, it tells how: day d, month M (MMM = its English name), year yyyy, hour H, minute mm. This year
+    SaveTimeWithYear = 44,
+    SaveTimeInGame = 45, // Day, time
 }

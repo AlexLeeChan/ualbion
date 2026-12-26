@@ -9,10 +9,10 @@ using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
-using UAlbion.Formats.Assets.Save;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Input;
+using UAlbion.Game.State;
 
 namespace UAlbion.Game.Gui.Menus;
 
@@ -97,15 +97,9 @@ public class ModernSaveMenu : Dialog
             if (disk.FileExists(savePath))
             {
                 slot.Exists = true;
-                try
-                {
-                    using var s = AlbionSerdes.CreateReader(disk.OpenRead(savePath));
-                    slot.Name = SavedGame.GetName(s) ?? assets.LoadStringSafe(Base.UAlbionString.UnnamedSave);
-                }
-                catch { slot.Name = assets.LoadStringSafe(Base.UAlbionString.UnnamedSave); }
-
-                try { if (System.IO.File.Exists(savePath)) slot.Date = System.IO.File.GetLastWriteTime(savePath).ToString("yyyy-MM-dd HH:mm"); }
-                catch { /* ignore */ }
+                var info = SavedGameInfo.Load(disk, savePath);
+                slot.Name = info.Name ?? assets.LoadStringSafe(Base.UAlbionString.UnnamedSave);
+                slot.Date = info.DescribeTime(DateTime.Now, assets.LoadStringSafe(Base.UAlbionString.SaveTime), assets.LoadStringSafe(Base.UAlbionString.SaveTimeWithYear));
 
                 var thumbPath = savePath + ".png";
                 if (imgLoader != null && disk.FileExists(thumbPath))

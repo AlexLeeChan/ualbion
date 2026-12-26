@@ -155,6 +155,8 @@ public class MockFileSystem : IFileSystem
         return new Regex(sb.ToString());
     }
 
+    public DateTime? GetLastWriteTime(string path) => null;
+
     public bool FileExists(string path)
     {
         lock (_syncRoot)

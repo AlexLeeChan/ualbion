@@ -1,17 +1,18 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using UAlbion.Api;
 using UAlbion.Config;
+using UAlbion.Core;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
-using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Text;
+using UAlbion.Game.State;
 using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Gui.Menus;
@@ -65,7 +66,34 @@ public class PickSaveSlotMenu : ModalDialog
     }
 
     const int MaxSaveSlotWidth = 280;
+    const int GapBeforeTime = 8;
     protected override void Subscribed() => Rebuild();
+
+    // Where the bar at the bottom has such texts as well. That bar isn't there in the main menu, but its picture is
+    static readonly Rectangle HintArea = new(181, 196, 177, 10);
+    readonly TextFilter _hint = new(x => { x.Alignment = TextAlignment.Center; return true; });
+
+    /// <summary>The number and the name on the left, and at the right edge when it was saved. A name that is too long is cut, the time never is</summary>
+    Button BuildRow(ushort slot, SavedGameInfo info, string time, int timeWidth)
+    {
+        var texts = Resolve<ITextManager>();
+        int room = MaxSaveSlotWidth - (timeWidth > 0 ? timeWidth + GapBeforeTime : 0);
+        var name = texts.Shorten($"{slot,2}    {info.Name ?? Assets.LoadStringSafe(Base.UAlbionString.UnnamedSave)}", room);
+        int height = (int)texts.Measure(new TextBlock(name)).Y;
+        IUiElement content = new FixedSize(room, height, new SimpleText(name).NoWrap()) { Position = DialogPositioning.TopLeft };
+        if (timeWidth > 0)
+            content = new HorizontalStacker(content, new FixedSize(MaxSaveSlotWidth - room, height, new SimpleText(time).NoWrap().Right()) { Position = DialogPositioning.TopLeft });
+
+        return new Button(content) { Theme = ButtonTheme.Frameless }
+            .OnClick(() => PickSlot(slot))
+            .OnHover(() => _hint.Source = DescribeGameTime(info))
+            .OnBlur(() => _hint.Source = null);
+    }
+
+    /// <summary>Which day it is in the game, counted from its beginning, and the hour</summary>
+    IText DescribeGameTime(SavedGameInfo info) => info.ElapsedTime is { } time
+        ? Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SaveTimeInGame, $"{(int)time.TotalDays + 1}", $"{time.Hours}:{time.Minutes:D2}")
+        : null;
 
     // Pages beyond the first only appear when needed: the save dialog always offers all
     // 99 slots; the load dialog pages up to the highest slot that actually has a file.
@@ -84,6 +112,7 @@ public class PickSaveSlotMenu : ModalDialog
     void Rebuild()
     {
         RemoveAllChildren();
+        _hint.Source = null;
         var disk = Resolve<IFileSystem>();
         int pageCount = PageCount(disk);
         if (_page >= pageCount) _page = pageCount - 1;
@@ -101,19 +130,22 @@ public class PickSaveSlotMenu : ModalDialog
                 return [block];
             });
 
-        var buttons = new List<IUiElement>();
+        // The column with the times is as wide as the widest one on the page
+        var saves = new Dictionary<ushort, (SavedGameInfo Info, string Time)>();
         var first = (ushort)(_page * SlotsPerPage + 1);
         var last = (ushort)Math.Min(first + SlotsPerPage - 1, MaxSaveNumber);
         for (ushort i = first; i <= last; i++)
+            if (SavedGameInfo.Load(disk, BuildSaveFilename(i)) is { } info)
+                saves[i] = (info, info.DescribeTime(DateTime.Now, Assets.LoadStringSafe(Base.UAlbionString.SaveTime), Assets.LoadStringSafe(Base.UAlbionString.SaveTimeWithYear)));
+
+        var textManager = Resolve<ITextManager>();
+        int timeWidth = saves.Values.Where(x => x.Time.Length > 0).Select(x => (int)textManager.Measure(new TextBlock(x.Time)).X).DefaultIfEmpty(0).Max();
+        var buttons = new List<IUiElement>();
+        for (ushort i = first; i <= last; i++)
         {
-            var filename = BuildSaveFilename(i);
-            if (disk.FileExists(filename))
+            if (saves.TryGetValue(i, out var save))
             {
-                using var s = AlbionSerdes.CreateReader(disk.OpenRead(filename));
-                var name = SavedGame.GetName(s) ?? Assets.LoadStringSafe(Base.UAlbionString.UnnamedSave);
-                var text = $"{i,2}    {name}";
-                ushort slotNumber = i;
-                buttons.Add(new ConversationOption(new LiteralText(text), MaxSaveSlotWidth, null, () => PickSlot(slotNumber)));
+                buttons.Add(BuildRow(i, save.Info, save.Time, timeWidth));
             }
             else if (_showEmptySlots)
             {
@@ -143,5 +175,6 @@ public class PickSaveSlotMenu : ModalDialog
 
         var stack = new VerticalStacker(elements);
         AttachChild(new DialogFrame(new Padding(stack, 4, 5, 6, 5)));
+        AttachChild(new FixedPosition(HintArea, new UiText(_hint)));
     }
 }

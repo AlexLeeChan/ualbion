@@ -40,5 +40,8 @@
   "39": "Vitesse de rotation",
   "40": "Normale",
   "41": "Plus rapide",
-  "42": "La plus rapide"
+  "42": "La plus rapide",
+  "43": "d/M HH:mm",
+  "44": "d/M/yyyy HH:mm",
+  "45": "Dans le jeu : jour %s, %s"
 }
