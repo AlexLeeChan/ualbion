@@ -106,21 +106,14 @@ public class FlicAnimation : GameComponent
         }
     }
 
-    /// <summary>The last picture stays, and the map keeps its colours: the script goes on with both. Whoever waits is told as always</summary>
+    /// <summary>The script goes on with the last picture. The colours come with the first one, in all of them. Whoever waits is told as always</summary>
     void SkipToEnd()
     {
         if (_continuation == null)
             return;
 
-        bool hasColours = false;
         for (; _left > 1; _left--)
-        {
             _player.NextFrame();
-            hasColours |= _player.PaletteChanged;
-        }
-
-        if (hasColours && _changesColours)
-            UpdatePalette();
         Draw();
         Finish();
     }

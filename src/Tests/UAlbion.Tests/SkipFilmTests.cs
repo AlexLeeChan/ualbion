@@ -118,7 +118,7 @@ public class SkipFilmTests
             {
                 total = 0;
                 var player = Field<Formats.Assets.Flic.FlicPlayer>(playing, "_player");
-                ends.Add($"{Field<VideoId>(playing, "_id")} {player.Count} {Hash(player.Pixels)} {Hash(player.Palette)}");
+                ends.Add($"{Field<VideoId>(playing, "_id")} {player.Count} {Hash(player.Pixels)} {Hash(player.Palette)} {Hash(game.Exchange.Resolve<IPaletteManager>().Day.Texture.GetLayerBuffer(0).GetRow(0).ToArray())}"); // The last one: those that the map has now
             }
 
             game.Exchange.Raise(new DismissMessageEvent(), null);
@@ -136,6 +136,22 @@ public class SkipFilmTests
     }
 
     static string Hash<T>(T[] data) where T : unmanaged => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan())))[..12];
+
+    /// <summary>That is why nobody has to look at the colours of the pictures that are left out</summary>
+    [GameDataFact]
+    public void ColoursComeWithTheFirstPicture()
+    {
+        var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+        for (int id = 1; id <= 19; id++)
+        {
+            var player = assets.LoadVideo(new VideoId(AssetType.Video, id)).Play();
+            for (int i = 0; i < player.FrameCount; i++)
+            {
+                player.NextFrame();
+                Assert.Equal(i == 0, player.PaletteChanged);
+            }
+        }
+    }
 
     static readonly Dictionary<int, (List<string> Ends, string State, DateTime Time, int Seconds)> Whole = [];
 
@@ -293,8 +309,9 @@ public class SkipFilmTests
         {
             begin();
             game.Point(place);
+            game.Press(button);
             Assert.False(isOver());
-            game.Click(button);
+            game.Release(button);
             Assert.True(isOver());
             game.Frames(20);
             Assert.True(game.Deeds.Count == 0 && !game.IsMenuOpen, $"{place}: {string.Join(", ", game.Deeds)}");
