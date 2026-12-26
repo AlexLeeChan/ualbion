@@ -38,14 +38,27 @@ public class ReplacementModTests(ITestOutputHelper output)
             """
             {
               "combg.1-*": { "Files": { "Bg": {} }, "Loader": "png32", "Container": "dir", "Pattern": "{id}_p{pal}_{name}.png", "LogicalScale": 4 },
+              "itemgfx.1-*": { "Files": { "Things.png": {} }, "Loader": "pngsheet", "Container": "raw", "Width": 64, "Height": 64, "LogicalScale": 4 },
               "3dbg.1-*": { "Files": { "Sky": {} }, "Loader": "png32", "Container": "dir", "Pattern": "{id}_p{pal}_{name}.png", "LogicalScale": 4, "FollowPalette": true }
             }
             """);
 
         var original = AssetSystem.SetupSimple(disk, AssetMapping.Global, "Albion").Resolve<IAssetManager>();
         Write(CombatBackground.Dungeon, Palette.DungeonCombat, "Bg");
+        WriteThings();
         Write(DungeonBackground.EarlyGameS, (Palette)3, "Sky");
         return AssetSystem.SetupSimple(disk, AssetMapping.Global, ModName).Resolve<IAssetManager>();
+
+        void WriteThings() // 32 in a row, as large as the sheet of the HD mod
+        {
+            var palette = original.LoadPalette(Palette.Common).GetUnambiguousPalette();
+            using var image = new Image<Rgba32>(2048, 1024);
+            for (int i = 0; i < 32 * 14; i++)
+                for (int j = 0; j < 64 * 64; j++)
+                    image[i % 32 * 64 + j % 64, i / 32 * 64 + j / 64] = new Rgba32(palette[200 + i % 40]);
+            disk.CreateDirectory(Path.Combine(dir, "Things.png")); // That is how the HD mod has it
+            disk.WriteAllBytes(Path.Combine(dir, "Things.png", "Things.png"), FormatUtil.BytesFromStream(x => image.SaveAsPng(x)));
+        }
 
         void Write(SpriteId id, Palette paletteId, string folder)
         {
@@ -80,6 +93,21 @@ public class ReplacementModTests(ITestOutputHelper output)
 
         // The palette in the file name of one background says nothing about the next fight.
         Assert.Equal((AssetId)(PaletteId)Palette.DesertCombat, assets.GetAssetProperty((SpriteId)CombatBackground.Desert, AssetProps.Palette));
+    }
+
+    /// <summary>
+    /// The pictures of all things are one sheet of 2048 x 1024 in a folder of the same name. It was not found, and if it had been, it could not have been read:
+    /// the program showed the original pictures without a word
+    /// </summary>
+    [Fact]
+    public void ALargeSheetOfThings()
+    {
+        if (Load() is not { } assets) return;
+
+        var things = Assert.IsAssignableFrom<IReadOnlyTexture<byte>>(assets.LoadTexture((SpriteId)ItemGfx.ItemSprites));
+        Assert.Equal(new System.Numerics.Vector2(16, 16), things.LogicalSize(33));
+        Assert.Equal(448, things.Regions.Count);
+        Assert.Equal(201, things.GetRegionBuffer(41).Buffer[0]);
     }
 
     [Fact]

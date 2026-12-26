@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using SerdesNet;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Png;
@@ -30,11 +29,7 @@ public class PngSheetLoader : GameComponent, IAssetLoader<IReadOnlyTexture<byte>
     {
         var pixels = new byte[image.Width * image.Height];
         var frames = new List<Region>();
-        if (!image.DangerousTryGetSinglePixelMemory(out var rgbaMemory))
-            throw new InvalidOperationException("Could not retrieve single span from Image");
-
-        var uintSpan = MemoryMarshal.Cast<Rgba32, uint>(rgbaMemory.Span);
-        var source = new ReadOnlyImageBuffer<uint>(image.Width, image.Height, image.Width, uintSpan);
+        var source = new ReadOnlyImageBuffer<uint>(image.Width, image.Height, image.Width, ImageSharpUtil.GetPixels(image));
         var dest = new ImageBuffer<byte>(image.Width, image.Height, image.Width, pixels);
         BlitUtil.UnpackSpriteSheet(palette, subItemWidth, subItemHeight, source, dest,
             (x,y,w,h) => frames.Add(new Region(x, y, w, h, image.Width, image.Height, 0)));

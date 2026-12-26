@@ -20,6 +20,15 @@ public static class ImageSharpUtil
         return Image.LoadPixelData<Rgba32>(MemoryMarshal.Cast<uint, Rgba32>(buffer), from.Width, from.Height);
     }
 
+    /// <summary>All pixels of a picture in one piece. A large one lies in several pieces of memory, then <c>DangerousTryGetSinglePixelMemory</c> has none to give</summary>
+    public static uint[] GetPixels(Image<Rgba32> image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        var result = new uint[image.Width * image.Height];
+        image.CopyPixelDataTo(MemoryMarshal.Cast<uint, Rgba32>(result));
+        return result;
+    }
+
     public static Image<Rgba32> ToImageSharp(ReadOnlyImageBuffer<uint> from)
     {
         var buffer = new uint[from.Width * from.Height];
