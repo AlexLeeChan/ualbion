@@ -8,21 +8,25 @@ namespace UAlbion.Game.Entities.Map3D;
 
 /// <summary>
 /// An extra, the original has nothing like it: on which fields of a 3D map there is something to look at, to take or to use at the moment. The same places that
-/// have a menu, see <see cref="SelectionHandler3D"/>. An event that is over doesn't count.
+/// have a menu, see <see cref="SelectionHandler3D"/>, and the people who have something to say. An event that is over doesn't count.
 /// </summary>
 public class UsableFields : GameComponent
 {
     const TriggerTypes Hands = TriggerTypes.Manipulate | TriggerTypes.Take | TriggerTypes.UseItem;
-    const TriggerTypes Any = Hands | TriggerTypes.Examine | TriggerTypes.TalkTo;
+    public const TriggerTypes Any = Hands | TriggerTypes.Examine | TriggerTypes.TalkTo;
 
     readonly LogicalMap3D _map;
     readonly Action<int, int, bool> _show;
+    readonly IReadOnlyDictionary<int, Npc3D> _people;
     readonly HashSet<int> _fields = [];
+    bool _isOn;
 
     /// <param name="map">The map</param>
+    /// <param name="people">Whoever is on it at the moment</param>
     /// <param name="show">Called with x, y and whether there is something, whenever that changes</param>
-    public UsableFields(LogicalMap3D map, Action<int, int, bool> show)
+    public UsableFields(LogicalMap3D map, IReadOnlyDictionary<int, Npc3D> people, Action<int, int, bool> show)
     {
+        _people = people ?? throw new ArgumentNullException(nameof(people));
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _show = show ?? throw new ArgumentNullException(nameof(show));
         On<SlowClockEvent>(_ => Update());
@@ -34,8 +38,12 @@ public class UsableFields : GameComponent
     void Update()
     {
         bool isOn = ReadVar(V.Game.Graphics.HighlightInteractableTiles);
-        if (!isOn && _fields.Count == 0)
+        if (!isOn && !_isOn)
             return;
+
+        _isOn = isOn;
+        foreach (var person in _people.Values)
+            person.IsHighlighted = isOn && person.CanBeAddressed;
 
         var state = TryResolve<IGameState>();
         for (int y = 0; y < _map.Height; y++)

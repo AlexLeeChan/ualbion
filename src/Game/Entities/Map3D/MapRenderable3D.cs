@@ -24,6 +24,7 @@ public class MapRenderable3D : GameComponent
     // readonly IDictionary<int, IList<int>> _tilesByDistance = new Dictionary<int, IList<int>>();
     readonly HashSet<int> _dirty = [];
     readonly HashSet<int> _highlighted = [];
+    IReadOnlyList<IReadOnlySet<int>> _things = []; // On each wall
     IExtrudedTilemap _tilemap;
     // bool _isSorting;
     bool _fullUpdate = true;
@@ -130,6 +131,7 @@ public class MapRenderable3D : GameComponent
             _tilemap.DefineFloor(i + 1, Assets.LoadTexture(floorInfo?.SpriteId ?? AssetId.None));
         }
 
+        _things = _logicalMap.Events is MapData3D map ? WallThings.Find(_labyrinthData, map, UsableFields.Any) : [];
         for (int i = 0; i < _labyrinthData.Walls.Count; i++)
         {
             var wallInfo = _labyrinthData.Walls[i];
@@ -145,13 +147,14 @@ public class MapRenderable3D : GameComponent
             byte? tint = (wallInfo.Properties & Wall.WallFlags.Transparent) != 0 ? wallInfo.TransparentColour : null;
             _tilemap.DefineWall(i + 1, wall, 0, 0, 0, isAlphaTested, tint);
 
-            foreach(var overlayInfo in wallInfo.Overlays)
+            for (int n = 0; n < wallInfo.Overlays.Count; n++)
             {
+                var overlayInfo = wallInfo.Overlays[n];
                 if (overlayInfo.SpriteId.IsNone)
                     continue;
 
                 var overlay = Assets.LoadTexture(overlayInfo.SpriteId);
-                _tilemap.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, overlayInfo.IsMasked ? 0 : null, isAlphaTested, tint);
+                _tilemap.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, overlayInfo.IsMasked ? 0 : null, isAlphaTested, tint, i < _things.Count && _things[i].Contains(n));
             }
         }
 
@@ -170,7 +173,7 @@ public class MapRenderable3D : GameComponent
         _tilemap = null;
     }
 
-    /// <summary>The wall of a field, or the floor if there is no wall, see <see cref="UsableFields"/></summary>
+    /// <summary>The thing on the wall of a field, or all of it, or the floor if there is no wall, see <see cref="UsableFields"/></summary>
     public void Highlight(int x, int y, bool isHighlighted)
     {
         int index = _logicalMap.Index(x, y);
@@ -216,7 +219,7 @@ public class MapRenderable3D : GameComponent
         }
 
         if (_highlighted.Contains(index))
-            flags |= EtmTileFlags.Highlight;
+            flags |= wallIndex > 0 && wallIndex <= _things.Count && _things[wallIndex - 1].Count > 0 ? EtmTileFlags.HighlightThing : EtmTileFlags.Highlight;
 
         _tilemap.SetTile(order, floorIndex, ceilingIndex, wallIndex, frameCount, flags);
     }

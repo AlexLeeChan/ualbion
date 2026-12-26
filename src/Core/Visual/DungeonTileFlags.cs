@@ -11,7 +11,6 @@ public enum DungeonTileFlags : uint
     TextureTypeMask = TextureTypeCeiling | TextureTypeWall,
 
     UsePalette = 0x4,
-    Highlight = 0x8,
     RedTint = 0x10,
     GreenTint = 0x20,
     BlueTint = 0x40,
@@ -30,3 +29,6 @@ public enum DungeonTileFlags : uint
 
     IndexMask = 0xffff0000 // Place in the map, row by row. Added by EtmWindow, because every pass has its own order
 }
+
+/// <summary>What is brighter on a field: nothing, the floor and the wall, or only the parts of the wall that are marked as a thing</summary>
+public enum DungeonTileHighlight : byte { None, Everything, Thing }

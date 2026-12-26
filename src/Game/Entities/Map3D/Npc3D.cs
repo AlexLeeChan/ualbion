@@ -82,6 +82,10 @@ public class Npc3D : GameComponent
     public Vector2 Position => _position;
     internal ObjectGroup Group => _map.Group();
     internal bool IsMonster => _state.Type == NpcType.Monster;
+
+    /// <summary>Does somebody who clicks here get more than the menu of the place? The same as in <see cref="SelectionHandler3D"/></summary>
+    internal bool CanBeAddressed => !IsMonster && (HasEvent ? (_state.Triggers & UsableFields.Any) != 0 : SelectionHandler3D.BuildNpcInteraction(_state, Assets) != null);
+    internal bool IsHighlighted { set { foreach (var (part, _) in _parts) part.IsHighlighted = value; } }
     internal (int X, int Y) Tile => ((int)MathF.Floor(_position.X), (int)MathF.Floor(_position.Y));
 
     /// <summary>Not switched off, and on its plan it isn't somewhere else</summary>

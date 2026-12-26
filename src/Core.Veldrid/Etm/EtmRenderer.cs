@@ -177,9 +177,9 @@ public partial struct DungeonTile : IVertexFormat, IEquatable<DungeonTile>
         set => Textures = (Textures & 0xff00ffff) | ((uint)value << 16);
     }
 
-    public byte Overlay // 0 = No overlay
+    public DungeonTileHighlight Highlight
     {
-        get => (byte)((Textures >> 24) & 0xff);
+        get => (DungeonTileHighlight)((Textures >> 24) & 0xff);
         set => Textures = (Textures & 0x00ffffff) | ((uint)value << 24);
     }
 
@@ -190,6 +190,7 @@ public partial struct DungeonTile : IVertexFormat, IEquatable<DungeonTile>
         Floor == other.Floor &&
         Ceiling == other.Ceiling && 
         Wall == other.Wall &&
+        Highlight == other.Highlight &&
         Flags == other.Flags && 
         WallSize == other.WallSize;
 

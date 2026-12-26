@@ -127,10 +127,10 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         _nightFloors?.AddTexture(id, texture, 0, 0, null, false);
     }
 
-    public void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null)
+    public void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null, bool isThing = false)
     {
-        _dayWalls.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint);
-        _nightWalls?.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint);
+        _dayWalls.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint, isMarked: isThing);
+        _nightWalls?.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint, isMarked: isThing);
     }
 
     public void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags)
@@ -154,8 +154,6 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         DungeonTileFlags dungeonFlags = 0;
         if ((flags & EtmTileFlags.Translucent) != 0)
             dungeonFlags |= DungeonTileFlags.Transparent;
-        if ((flags & EtmTileFlags.Highlight) != 0) // #65
-            dungeonFlags |= DungeonTileFlags.Highlight;
         if ((flags & EtmTileFlags.FloorUnshaded) != 0) dungeonFlags |= DungeonTileFlags.FloorUnshaded;
         if ((flags & EtmTileFlags.CeilingUnshaded) != 0) dungeonFlags |= DungeonTileFlags.CeilingUnshaded;
         if ((flags & EtmTileFlags.WallUnshaded) != 0) dungeonFlags |= DungeonTileFlags.WallUnshaded;
@@ -166,6 +164,12 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
                 Floor = (byte)_dayFloors.GetSubImageAtTime(floorSubImage, frame, (flags & EtmTileFlags.FloorBackAndForth) != 0),
                 Ceiling = (byte)_dayFloors.GetSubImageAtTime(ceilingSubImage, frame, (flags & EtmTileFlags.CeilingBackAndForth) != 0),
                 Wall = wall,
+                Highlight = (flags & (EtmTileFlags.Highlight | EtmTileFlags.HighlightThing)) switch
+                {
+                    0 => DungeonTileHighlight.None,
+                    EtmTileFlags.Highlight => DungeonTileHighlight.Everything,
+                    _ => DungeonTileHighlight.Thing
+                },
                 Flags = dungeonFlags,
                 WallSize = subImage.TexSize
             };

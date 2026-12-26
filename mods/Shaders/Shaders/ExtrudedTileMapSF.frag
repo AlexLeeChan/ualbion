@@ -32,7 +32,7 @@ void main()
 	float floorLayer   = float(iTextures & 0x000000ff);
 	float ceilingLayer = float((iTextures & 0x0000ff00) >> 8);
 	float wallLayer    = float((iTextures & 0x00ff0000) >> 16);
-	float overlayLayer = float((iTextures & 0xff000000) >> 24);
+	uint highlight     = (iTextures & 0xff000000U) >> 24; // DungeonTileHighlight
 
 	vec4 color;
 	switch (iFlags & TF_TEXTURE_TYPE_MASK)
@@ -66,13 +66,15 @@ void main()
 	// Things get darker with the distance, or turn grey in the open. Light sources in the pictures stay as they are
 	uint unshadedFlag = (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_FLOOR ? TF_FLOOR_UNSHADED
 		: (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_CEILING ? TF_CEILING_UNSHADED : TF_WALL_UNSHADED;
-	bool isLuminous = color.a > 0.99f && color.a < 0.999f;
+	float kind = round(color.a * 255.0f); // See CompositedTexture
+	bool isLuminous = kind == 250.0f || kind == 249.0f;
+	bool isThing = kind == 254.0f || kind == 249.0f;
 	bool isTint = color.a < 0.9f;
-	if ((iFlags & TF_HIGHLIGHT) != 0 && (iFlags & TF_TEXTURE_TYPE_MASK) != TF_TEXTURE_TYPE_CEILING && color.a >= 0.9f)
+	if ((highlight == 1U && (iFlags & TF_TEXTURE_TYPE_MASK) != TF_TEXTURE_TYPE_CEILING && !isTint) || (highlight == 2U && isThing))
 		color.rgb = Highlight(color.rgb);
 	if (uShade.x > 0.0f && !isTint && (iFlags & unshadedFlag) == 0 && !isLuminous)
 		color = vec4(mix(color.rgb, uShadeColor.rgb, ShadeAmount(uShade, iPlaneDepth, iShadeOffset)), color.a);
-	if (isLuminous)
+	if (isLuminous || isThing)
 		color.a = 1.0f;
 	if (isTint && uShade.x > 0.0f && (iFlags & unshadedFlag) == 0 && ShadeAmount(uShade, iPlaneDepth, iShadeOffset) >= 1.0f)
 		color.a = 0.0f; // Where it is completely dark one doesn't see any glass either

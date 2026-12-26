@@ -17,7 +17,13 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     IPalette _palette;
     bool _isMetadataDirty = true;
 
-    /// <summary>Pixels with palette entries from here on get an alpha value of 254 instead of 255, see DepthShading</summary>
+    // The alpha value of a pixel also tells what it is. The shader has to know it, and draws all of them the same. When two of them are mixed the result
+    // is never one that means something else
+    const uint Solid = 0xff000000;
+    const uint Luminous = 0xfa000000; // 250, see DepthShading
+    const uint MarkOffset = 0x01000000; // 254 or 249 for the marked parts, see AddTexture
+
+    /// <summary>Pixels with palette entries from here on are marked as luminous</summary>
     public int FirstLuminousIndex { get; set; } = 256;
     ArrayTexture<uint> _texture;
     int _formerVersions;
@@ -90,6 +96,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     /// <summary>
     /// Add a component to a logical image. Position and size are in logical pixels (those of the original graphics),
     /// so a component that has been replaced by a larger picture needs no special treatment by the caller.
+    /// The pixels of a marked component can be told from the others by the shader.
     /// </summary>
     public void AddTexture(
         int logicalId,
@@ -102,7 +109,8 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         int? h = null,
         byte alpha = 255,
         int[] regions = null,
-        byte? tint = null)
+        byte? tint = null,
+        bool isMarked = false)
     {
         if (logicalId == 0)
             throw new InvalidOperationException("Logical Subimage Index 0 is reserved for a blank / transparent state");
@@ -125,7 +133,8 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             H = h,
             Alpha = alpha,
             Regions = regions,
-            TransparentColor = transparentColor
+            TransparentColor = transparentColor,
+            IsMarked = isMarked
         });
 
         _isMetadataDirty = true;
@@ -273,9 +282,12 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 var marked = paletteRow.ToArray();
                 for (int i = FirstLuminousIndex; i < marked.Length; i++)
                     if (marked[i] >> 24 == 0xff)
-                        marked[i] = marked[i] & 0xffffff | 0xfe000000;
+                        marked[i] = marked[i] & 0xffffff | Luminous;
                 paletteRow = marked;
             }
+
+            if (component.IsMarked)
+                paletteRow = Mark(paletteRow);
 
             // In a wall with holes entry 0 is a hole, whichever picture it comes from. A picture without transparent parts replaces
             // everything below it, so it makes holes where the wall had none.
@@ -292,7 +304,10 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
                     {
                         if (isReplacing) Clear(to, empty);
-                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, transparentColor);
+                        if (component.IsMarked || FirstLuminousIndex < 256)
+                            BlitUtil.BlitTiled32(ToPixels(from, paletteRow, component.Alpha, transparentColor), to);
+                        else
+                            BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, transparentColor);
                     }
 
                     break;
@@ -313,6 +328,9 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 case IReadOnlyTexture<uint> trueColorTexture:
                 {
                     var from = BlitUtil.Enlarge(trueColorTexture.GetRegionBuffer(frame), factor);
+                    if (component.IsMarked)
+                        from = new ReadOnlyImageBuffer<uint>(from.Width, from.Height, from.Stride, Mark(from.Buffer));
+
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
                     {
                         if (isReplacing) Clear(to, empty);
@@ -323,6 +341,35 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                 }
             }
         }
+    }
+
+    // With the kinds of the pixels, see above
+    static ReadOnlyImageBuffer<uint> ToPixels(ReadOnlyImageBuffer<byte> from, ReadOnlySpan<uint> palette, byte alpha, byte? transparentColor)
+    {
+        var pixels = new uint[from.Width * from.Height];
+        for (int y = 0; y < from.Height; y++)
+        {
+            var row = from.Buffer.Slice(y * from.Stride, from.Width);
+            for (int x = 0; x < row.Length; x++)
+            {
+                if (row[x] == transparentColor)
+                    continue;
+
+                uint colour = palette[row[x]], kind = colour & Solid;
+                pixels[y * from.Width + x] = kind is Luminous or Luminous - MarkOffset or Solid - MarkOffset ? colour : colour & 0xffffff | (uint)alpha << 24;
+            }
+        }
+
+        return new ReadOnlyImageBuffer<uint>(from.Width, from.Height, from.Width, pixels);
+    }
+
+    static uint[] Mark(ReadOnlySpan<uint> pixels)
+    {
+        var result = pixels.ToArray();
+        for (int i = 0; i < result.Length; i++)
+            if ((result[i] & Solid) is Solid or Luminous)
+                result[i] -= MarkOffset;
+        return result;
     }
 
     static void Clear(ImageBuffer<uint> area, uint colour)

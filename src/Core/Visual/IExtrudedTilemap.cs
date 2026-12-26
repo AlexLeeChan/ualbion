@@ -27,7 +27,8 @@ public interface IExtrudedTilemap : IDisposable
     int FirstLuminousIndex { set; }
     ISet<int> AnimatedTiles { get; }
     void DefineFloor(int id, ITexture texture);
-    void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null);
+    /// <param name="isThing">This part of the wall is what one can do something with, see <see cref="EtmTileFlags.HighlightThing"/></param>
+    void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null, bool isThing = false);
     /// <summary>Are walls with holes also drawn from inside, where the neighbouring field is open?</summary>
     bool HasBackSides { get; set; }
     void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags);

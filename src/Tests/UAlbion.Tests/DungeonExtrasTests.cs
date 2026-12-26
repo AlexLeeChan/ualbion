@@ -1,9 +1,13 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
+using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Core.Events;
+using UAlbion.Core.Textures;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Maps;
@@ -113,5 +117,71 @@ public class DungeonExtrasTests
         int shining = Enumerable.Range(0, data.Width * data.Height).Count(i => fields.Contains(i % data.Width, i / data.Width));
         Assert.False(fields.Contains(7, 3));
         Assert.InRange(shining, 10, 60); // Out of 224 fields with an event
+    }
+
+    /// <summary>On a wall it is the door or the lever, not the rocks beside it. Where a door is painted on the wall it is all of it, also when it has a sign or lamps</summary>
+    [GameDataTheory]
+    [InlineData("Jirinaar", 12, 0)] // A door, and some stones that have lost their plaster
+    [InlineData("Jirinaar", 23, 0)] // A plate, stones, dirt
+    [InlineData("Jirinaar", 29, 0)]
+    [InlineData("Jirinaar", 28)] // Painted
+    [InlineData("Jirinaar", 5)] // One of 78 windows
+    [InlineData("Beloveno", 34, 2)] // Two posts, and the door between them
+    [InlineData("Beloveno", 8)] // A sign above a painted door
+    [InlineData("Beloveno", 24, 0)] // Open
+    [InlineData("TorontoPart1", 13)] // Two lamps on a painted door
+    [InlineData("TorontoPart2", 27, 0, 1)] // A slot for cards and a screen
+    [InlineData("TorontoPart3", 21, 0)] // A slot
+    [InlineData("Drinno2", 24, 0)] // A lever
+    [InlineData("Kenget8", 31)] // A hidden door that looks like 165 other walls
+    public void TheThingOnAWall(string name, int wall, params int[] expected)
+    {
+        var map = (MapData3D)_game.Assets.LoadMap(Enum.Parse<Base.Map>(name));
+        var labyrinth = _game.Assets.LoadLabyrinthData(map.LabDataId);
+        Assert.Equal(expected, WallThings.Find(labyrinth, map, UsableFields.Any)[wall].Order());
+    }
+
+    /// <summary>People who have something to say, but no monsters, and nobody without a word</summary>
+    [GameDataFact]
+    public void PeopleStandOut()
+    {
+        _game.Do("new_game Map.Jirinaar 45 44");
+        _game.Run(0.2f);
+        var people = Everything.OfType<Npc3D>().Where(x => ConversationPlayer.Descendants(x).OfType<MapObject>().Any()).ToList();
+        int Shining(IEnumerable<Npc3D> of) => of.Count(x => ConversationPlayer.Descendants(x).OfType<MapObject>().Any(y => y.IsHighlighted));
+        Assert.Equal(0, Shining(people));
+        V.Game.Graphics.HighlightInteractableTiles.Write(Settings, true);
+        NextStep();
+        Assert.InRange(people.Count(x => x.CanBeAddressed), 5, people.Count);
+        Assert.Equal(people.Count(x => x.CanBeAddressed), Shining(people));
+        Assert.All(people.Where(x => x.IsMonster), x => Assert.False(x.CanBeAddressed));
+        V.Game.Graphics.HighlightInteractableTiles.Write(Settings, false);
+        NextStep();
+        Assert.Equal(0, Shining(people));
+    }
+
+    /// <summary>The shader tells the pixels of the thing from the others by their alpha value. The colour stays, holes stay holes and lamps stay lamps</summary>
+    [GameDataFact]
+    public void TheMarkOfTheThing()
+    {
+        var palette = _game.Assets.LoadPalette(Base.Palette.Inventory);
+        uint Colour(int index, uint kind) => palette.Texture.PixelData[index] & 0xffffff | kind << 24;
+        SimpleTexture<byte> Picture(params byte[] pixels)
+        {
+            var texture = new SimpleTexture<byte>(AssetId.None, "p", pixels.Length, 1, pixels);
+            texture.AddRegion(Vector2.Zero, new Vector2(pixels.Length, 1), 0);
+            return texture;
+        }
+
+        uint[] Pixels(bool isMarked)
+        {
+            var wall = new CompositedTexture(AssetId.None, "wall", palette) { FirstLuminousIndex = 192 };
+            wall.AddTexture(1, Picture(1, 2, 3, 200), 0, 0, 0, false);
+            wall.AddTexture(1, Picture(5, 0, 201), 1, 0, 0, false, isMarked: isMarked);
+            return wall.GetRegionBuffer(wall.GetSubImageAtTime(1, 0, false)).Buffer[..4].ToArray();
+        }
+
+        Assert.Equal([Colour(1, 255), Colour(5, 255), Colour(3, 255), Colour(201, 250)], Pixels(false));
+        Assert.Equal([Colour(1, 255), Colour(5, 254), Colour(3, 255), Colour(201, 249)], Pixels(true));
     }
 }
