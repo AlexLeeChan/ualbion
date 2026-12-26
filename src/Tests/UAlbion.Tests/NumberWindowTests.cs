@@ -75,6 +75,11 @@ public class NumberWindowTests
         Assert.Equal(2, window.Value);
         _game.Do(new RespondEvent(7));
         Assert.Equal(7, window.Value);
+        _game.Do(new RespondEvent(10)); // The whole number, as scripts do it
+        Assert.Equal(10, window.Value);
+        Click(0);
+        _game.Do(new RespondEvent(7)); // The slider has changed it, so it begins anew
+        Assert.Equal(7, window.Value);
         Click(2);
         Assert.Equal(7, _answer.GetResult());
     }

@@ -200,7 +200,21 @@
     "6": "respond 6",
     "7": "respond 7",
     "8": "respond 8",
-    "9": "respond 9"
+    "9": "respond 9",
+    "0": "respond 0", // For numbers, digit by digit
+    "Keypad0": "respond 0",
+    "Keypad1": "respond 1",
+    "Keypad2": "respond 2",
+    "Keypad3": "respond 3",
+    "Keypad4": "respond 4",
+    "Keypad5": "respond 5",
+    "Keypad6": "respond 6",
+    "Keypad7": "respond 7",
+    "Keypad8": "respond 8",
+    "Keypad9": "respond 9",
+    "Backspace": "delete_digit",
+    "Enter": "confirm_question",
+    "KeypadEnter": "confirm_question"
   },
   "MainMenu": {
     "Ctrl+N": "new_game TorontoBegin 31 76",

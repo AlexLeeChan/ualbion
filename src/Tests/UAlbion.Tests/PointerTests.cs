@@ -237,4 +237,45 @@ public sealed class PointerTests : IDisposable
         game.Click();
         Assert.Equal(9999, answer.GetResult());
     }
+
+    /// <summary>Digit by digit with the keys, as one writes a number</summary>
+    [GameDataTheory]
+    [InlineData("1042", 0, 9999, 0, 1042)]
+    [InlineData("k1 k0 k4 k2", 0, 9999, 0, 1042)]
+    [InlineData("7", 1, 11, 1, 7)]
+    [InlineData("25", 1, 11, 1, 11)] // No more than there are
+    [InlineData("0", 1, 11, 5, 1)]
+    [InlineData("12", 10, 20, 15, 12)] // The 1 alone would be too small
+    [InlineData("104b2", 0, 9999, 0, 102)]
+    [InlineData("b", 0, 9999, 1816, 181)]
+    [InlineData("", 0, 9999, 1816, 1816)]
+    public void ANumberWithTheKeys(string typed, int min, int max, int start, int expected)
+    {
+        var game = new MouseGame(Dungeon);
+        var answer = game.Exchange.RaiseQueryA(new NumericPromptEvent((TextId)Base.SystemText.MsgBox_EnterNumber, min, max) { Start = start }, null);
+        game.Frame();
+        bool isPad = typed.StartsWith('k');
+        foreach (char c in typed.Replace("k", "").Replace(" ", ""))
+            game.Type(c == 'b' ? Key.Backspace : isPad ? (c == '0' ? Key.Keypad0 : Key.Keypad1 + (c - '1')) : c == '0' ? Key.Num0 : Key.Num1 + (c - '1'));
+        Assert.False(answer.IsCompleted);
+        game.Type(isPad ? Key.KeypadEnter : Key.Return);
+        Assert.Equal(expected, answer.GetResult());
+        Assert.Empty(game.Game.Windows);
+        Assert.Empty(game.Deeds);
+    }
+
+    /// <summary>Enter means nothing where one has to choose</summary>
+    [GameDataFact]
+    public void EnterDoesNotAnswerAQuestion()
+    {
+        var game = new MouseGame(Dungeon);
+        var answer = game.Exchange.RaiseQueryA(new YesNoPromptEvent(new StringId(Base.SystemText.InvMsg_ReallyThrowThisItemAway)), null);
+        game.Frame();
+        game.Type(Key.Return);
+        game.Type(Key.Num0);
+        game.Type(Key.Backspace);
+        Assert.False(answer.IsCompleted);
+        game.Type(Key.Num1);
+        Assert.True(answer.GetResult());
+    }
 }

@@ -17,6 +17,8 @@ public abstract class QuestionDialog : ModalDialog
     {
         On<CancelQuestionEvent>(_ => { if (IsOnTop) Cancel(); });
         On<RespondEvent>(e => { if (IsOnTop) Respond(e.Option); });
+        On<ConfirmQuestionEvent>(_ => { if (IsOnTop) Confirm(); });
+        On<DeleteDigitEvent>(_ => { if (IsOnTop) DeleteDigit(); });
     }
 
     bool IsOnTop => TryResolve<IDialogManager>()?.IsOnTop(this) != false;
@@ -24,9 +26,15 @@ public abstract class QuestionDialog : ModalDialog
     /// <summary>Escape: "no", or nothing of what is offered. Where the player has to choose it does nothing</summary>
     protected abstract void Cancel();
 
-    /// <summary>The digits</summary>
-    /// <param name="number">From 1 on</param>
+    /// <summary>The digits, also those of the number pad</summary>
+    /// <param name="number">From 1 on for the answers there are, 0 is only of use for numbers</param>
     protected abstract void Respond(int number);
+
+    /// <summary>Enter, where there is an "OK"</summary>
+    protected virtual void Confirm() { }
+
+    /// <summary>Backspace, where one types a number</summary>
+    protected virtual void DeleteDigit() { }
 
     protected override void Subscribed()
     {

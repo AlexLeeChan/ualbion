@@ -20,6 +20,7 @@ public class NumericPromptDialog : QuestionDialog
     readonly int _min;
     readonly int _max;
     readonly bool _isMandatory;
+    int? _typed; // What the digits have given so far. It can be less than what is allowed, e.g. the first 1 of 12 when it has to be 10 at least
 
     public NumericPromptDialog(
         IText text, int min, int max, int depth, int? start = null, bool isMandatory = false,
@@ -40,7 +41,7 @@ public class NumericPromptDialog : QuestionDialog
 
         int width = GetTextWidth((int)pictureSize.X);
         content.Add(new GroupingFrame(new UiText(text, width).Scrollable()), left, TextTop, width + 2 * TextBoxEdge, TextHeight);
-        content.Add(new Slider(() => Value, x => Value = x, min, max, format), 40, 42, 106, 14);
+        content.Add(new Slider(() => Value, x => { Value = x; _typed = null; }, min, max, format), 40, 42, 106, 14);
         content.Add(new Button(Base.SystemText.MsgBox_OK) { DoubleFrame = true, Margin = 0 }.OnClick(Close), 67, 60, 52, 13);
         content.Add(new Spacing(Width, Height), 0, 0);
         AttachChild(new DialogFrame(content) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
@@ -48,7 +49,24 @@ public class NumericPromptDialog : QuestionDialog
 
     public static int GetTextWidth(int pictureWidth) => Width - 2 * Left - 1 - 2 * TextBoxEdge - (pictureWidth == 0 ? 0 : pictureWidth + 4);
 
-    protected override void Respond(int number) => Value = Math.Clamp(number, _min, _max);
+    /// <summary>One digit after the other, as one writes a number. The first one replaces what the window began with. The original only knows the slider</summary>
+    protected override void Respond(int number)
+    {
+        if (number is >= 0 and <= 9)
+            Type((int)Math.Min((_typed ?? 0) * 10L + number, _max));
+        else // No key gives that. Scripts and tests answer with the whole number
+            Type(Math.Clamp(number, _min, _max));
+    }
+
+    protected override void DeleteDigit() => Type((_typed ?? Value) / 10);
+    protected override void Confirm() => Close();
+
+    void Type(int number)
+    {
+        _typed = number;
+        Value = Math.Clamp(number, _min, _max);
+    }
+
     protected override void Cancel()
     {
         if (_isMandatory)
