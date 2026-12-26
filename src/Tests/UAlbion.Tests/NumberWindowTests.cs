@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
@@ -60,6 +61,31 @@ public class NumberWindowTests
         Assert.Equal(149, NumericPromptDialog.GetTextWidth(16)); // Beside the picture of a thing
         Assert.Equal(169, NumericPromptDialog.GetTextWidth(0));
         Assert.Equal(new Vector2(200, 92), Ask(new NumericPromptEvent((TextId)Base.SystemText.MsgBox_EnterNumber, 0, 9999)).GetSize());
+    }
+
+    /// <summary>The HD pictures have four times as many pixels in each direction, but they are not larger: they covered the slider</summary>
+    [GameDataFact]
+    public void HdPictures()
+    {
+        foreach (SpriteId id in new SpriteId[] { Base.ItemGfx.ItemSprites, Base.CoreGfx.UiGold, Base.CoreGfx.UiFood })
+        {
+            var texture = _game.Exchange.Resolve<IAssetManager>().LoadTexture(id);
+            int number = texture.Regions.Count > 3 ? 3 : 0;
+            Vector2 Frame()
+            {
+                var window = Ask(new ItemQuantityPromptEvent(new StringId(Base.SystemText.InvMsg_TakeHowManyItems), id, number, 11, false));
+                var size = ConversationPlayer.Descendants(window).OfType<GroupingFrame>().Single(x => ConversationPlayer.Descendants(x).OfType<UiSpriteElement>().Any()).Parent is FixedPositionStacker stacker
+                    ? _game.Exchange.Resolve<ILayoutManager>().GetLayout().DepthFirstSearch(x => x.Element is GroupingFrame && ConversationPlayer.Descendants((Component)x.Element).OfType<UiSpriteElement>().Any()).Last().Extents.Size
+                    : default;
+                window.Remove();
+                return size;
+            }
+
+            Assert.Equal(texture.Regions[number].Size + new Vector2(2, 2), Frame());
+            TextureScale.Set(texture, 2); // As if the original had half of it
+            try { Assert.Equal(texture.Regions[number].Size / 2 + new Vector2(2, 2), Frame()); }
+            finally { TextureScale.Set(texture, 1); }
+        }
     }
 
     [GameDataFact]

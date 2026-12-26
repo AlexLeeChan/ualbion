@@ -24,6 +24,7 @@ public static class Silhouettes
             if (IsOpaque(texture, i))
                 target[i] = (byte)color;
 
+        TextureScale.Set(result, TextureScale.Get(texture));
         Known.AddOrUpdate(texture, result);
         return result;
     }
