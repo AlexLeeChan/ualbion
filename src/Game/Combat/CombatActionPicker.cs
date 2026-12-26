@@ -1,6 +1,7 @@
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Magic;
@@ -15,7 +16,7 @@ public record ShowCombatSpellMenuEvent(SheetId Actor) : EventRecord;
 public record ShowCombatItemMenuEvent(SheetId Actor) : EventRecord;
 
 /// <summary>The player has chosen what somebody shall do. The battle asks for the square if the order needs one.</summary>
-public record BeginCombatTargetPickEvent(SheetId Actor, CombatAction Action, SpellId Spell = default, ItemId Item = default) : EventRecord;
+public record BeginCombatTargetPickEvent(SheetId Actor, CombatAction Action, SpellId Spell = default, ItemId Item = default, ItemSlotId? Slot = null) : EventRecord;
 
 /// <summary>Raised by LogicalCombatTile when a combat grid tile is left-clicked.</summary>
 [Event("combat_pick", "Click on a square of the tactical map")]
@@ -65,8 +66,8 @@ public class CombatActionPicker : GameComponent
         if (choice < 0)
             return;
 
-        var item = prompt.Options[choice].Slot.Item;
-        Raise(new BeginCombatTargetPickEvent(actor, CombatAction.UseItem, Assets.LoadItem(item).Spell, item));
+        var thing = prompt.Options[choice];
+        Raise(new BeginCombatTargetPickEvent(actor, CombatAction.UseItem, Assets.LoadItem(thing.Slot.Item).Spell, thing.Slot.Item, thing.Id));
     }
 
     IPlayer Find(SheetId id) => Resolve<IParty>().StatusBarOrder.FirstOrDefault(x => x.Id.ToSheet() == id);

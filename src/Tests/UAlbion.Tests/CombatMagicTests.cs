@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
@@ -243,6 +244,27 @@ public class CombatMagicTests
         Assert.Equal(1, sheet.Inventory.Slots[0].Charges);
         Assert.False(sheet.Magic.SpellStrengths.TryGetValue(item.Spell, out var strength) && strength > 0); // No practice
         Assert.Equal(100, fight.LifePoints("Tom"));
+    }
+
+    /// <summary>Two rings with different charges: the one that was chosen is used, and when it is empty the other one</summary>
+    [GameDataFact]
+    public void TheThingThatWasChosenIsUsed()
+    {
+        var fight = Duel();
+        fight.Change("Tom", x =>
+        {
+            x.Inventory.Slots[0].Set(Base.Item.FireRing, 1, 0, 5);
+            x.Inventory.Slots[3].Set(Base.Item.FireRing, 1, 0, 1);
+        });
+        var spell = fight.Game.Assets.LoadItem(Base.Item.FireRing).Spell;
+        fight.Do(new BeginCombatTargetPickEvent(Base.PartySheet.Tom, CombatAction.UseItem, spell, Base.Item.FireRing, (ItemSlotId)3));
+        fight.Do(new CombatTilePickedEvent(0));
+        Assert.Equal((ItemSlotId)3, fight.Order("Tom").Slot);
+        (int, int) charges() => (fight.Sheet("Tom").Inventory.Slots[0].Charges, fight.Sheet("Tom").Inventory.Slots[3].Charges);
+        fight.Round();
+        Assert.Equal((5, 0), charges());
+        fight.Round();
+        Assert.Equal((4, 0), charges());
     }
 
     /// <summary>The branch of the thorns bends to the left, comes back and goes a bit to the right. The pictures themselves say how far</summary>

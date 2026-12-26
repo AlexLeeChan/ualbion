@@ -66,7 +66,6 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<ReadItemEvent>(OnReadItem);
         OnAsync<UseItemEvent>(OnUseItem);
         OnAsync<ReadSpellScrollEvent>(OnReadSpellScroll);
-        On<ConsumeItemChargeEvent>(OnConsumeCharge);
         On<ConsumeItemSlotChargeEvent>(OnConsumeSlotCharge);
         On<UseUpItemEvent>(OnUseUpItem);
         On<BreakInventorySlotEvent>(OnBreakSlot);
@@ -1042,16 +1041,6 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
 
         slot.Amount--;
         Update(e.SlotId.Id);
-    }
-
-    void OnConsumeCharge(ConsumeItemChargeEvent e)
-    {
-        var id = new InventoryId(InventoryType.Player, (ushort)e.MemberId.Id);
-        if (_getInventory(id)?.EnumerateAll().FirstOrDefault(x => x.Item == e.ItemId && x.Charges > 0) is not { } slot)
-            return;
-
-        UseUpCharge(slot);
-        Update(id);
     }
 
     // A shot, or a weapon that was thrown: taken from the backpack as long as there are any

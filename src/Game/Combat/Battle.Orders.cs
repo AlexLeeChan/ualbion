@@ -13,7 +13,7 @@ namespace UAlbion.Game.Combat;
 public partial class Battle
 {
     bool _hasAdvanced;
-    (Combatant Actor, CombatAction Action, SpellId Spell, ItemId Item, uint Allowed, int Blinking)? _pick;
+    (Combatant Actor, CombatAction Action, SpellId Spell, ItemId Item, ItemSlotId? Slot, uint Allowed, int Blinking)? _pick;
 
     Combatant FindMember(SheetId id) => Present.FirstOrDefault(x => x.IsParty && x.Participant.SheetId == id);
 
@@ -131,7 +131,7 @@ public partial class Battle
         var (action, allowed, refused, text) = FindTargets(actor, e.Action, e.Spell);
         if (!NeedsTarget(action, text))
         {
-            actor.Order = new CombatOrder(action, actor.Tile, e.Spell, e.Item);
+            actor.Order = new CombatOrder(action, actor.Tile, e.Spell, e.Item) { Slot = e.Slot };
             return;
         }
 
@@ -139,7 +139,7 @@ public partial class Battle
         if (allowed == 0)
             return;
 
-        _pick = (actor, action, e.Spell, e.Item, allowed, -1);
+        _pick = (actor, action, e.Spell, e.Item, e.Slot, allowed, -1);
         Raise(new CombatSquaresEvent(allowed, refused, text == Base.SystemText.Magic_CastSpellOnWhichRowOfMonsters));
     }
 
@@ -159,8 +159,8 @@ public partial class Battle
         }
 
         pick.Actor.Order = pick.Blinking < 0
-            ? new CombatOrder(pick.Action, tile, pick.Spell, pick.Item)
-            : new CombatOrder(pick.Action, pick.Blinking, pick.Spell, pick.Item) { Destination = tile };
+            ? new CombatOrder(pick.Action, tile, pick.Spell, pick.Item) { Slot = pick.Slot }
+            : new CombatOrder(pick.Action, pick.Blinking, pick.Spell, pick.Item) { Destination = tile, Slot = pick.Slot };
         EndPick();
         Info($"[Combat] {pick.Actor}");
     }
@@ -265,7 +265,7 @@ public partial class Battle
                        && HasSpellTarget(x, spell, order.Target);
 
             case CombatAction.UseItem:
-                return x.Sheet.Inventory.EnumerateAll().Any(y => y.Item == order.Item && y.Charges > 0)
+                return FindThing(x) != null
                        && Assets.LoadSpell(order.Spell) is { } magic
                        && HasSpellTarget(x, magic, order.Target)
                        && (!OriginalFaults || order.Spell == _lastSpellOfTheRound); // Any other item forgets its order

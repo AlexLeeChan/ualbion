@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 
 namespace UAlbion.Game.Combat;
@@ -13,6 +14,9 @@ namespace UAlbion.Game.Combat;
 /// <param name="Item">The item to use</param>
 public sealed record CombatOrder(CombatAction Action, IReadOnlyList<int> Path, SpellId Spell = default, ItemId Item = default)
 {
+    /// <summary>Which one of several things of a kind. They can have different charges</summary>
+    public ItemSlotId? Slot { get; init; }
+
     /// <summary>Where somebody is teleported to, -1 for everything else</summary>
     public int Destination { get; init; } = -1;
 

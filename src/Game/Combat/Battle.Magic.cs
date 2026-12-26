@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Magic;
 using UAlbion.Game.State;
 
@@ -96,8 +98,21 @@ public partial class Battle
 
         Say(Base.SystemText.Magic_XCastsXWithX, args: [user.Sheet, spell, Assets.LoadItem(order.Item)]);
         await Talk();
-        Raise(new ConsumeItemChargeEvent(user.MemberId, order.Item));
+        if (FindThing(user) is { } slot)
+            Raise(new ConsumeItemSlotChargeEvent(new InventorySlotId(new InventoryId(user.MemberId), slot)));
         await ApplySpell(user, spell, MagicRules.ItemStrength);
+    }
+
+    /// <summary>The thing that somebody wants to use, or another one of its kind if it isn't there any more or has no charges left</summary>
+    static ItemSlotId? FindThing(Combatant user)
+    {
+        var (order, slots) = (user.Order, user.Sheet.Inventory.Slots);
+        bool canBeUsed(int x) => slots[x].Item == order.Item && slots[x].Charges > 0;
+        if (order.Slot is { } chosen && canBeUsed((int)chosen))
+            return chosen;
+
+        int found = Enumerable.Range(0, slots.Count).Where(canBeUsed).DefaultIfEmpty(-1).First();
+        return found < 0 ? null : (ItemSlotId)found;
     }
 
     /// <summary>Whom a spell hits when it is cast at a square: always only those it is meant for.</summary>
