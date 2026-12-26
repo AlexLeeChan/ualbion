@@ -19,7 +19,10 @@ public static class ChainChangeRepair
     const int FirstMark = 3;
 
     /// <returns>What was done, or null if there was nothing to do. The mark is only raised where nobody else has to look at it any more</returns>
-    public static string Repair(SavedGame game, IAssetManager assets)
+    /// <param name="game">Is changed</param>
+    /// <param name="assets">The maps</param>
+    /// <param name="origins">Takes a second to collect. Whoever repairs several games can do it once</param>
+    public static string Repair(SavedGame game, IAssetManager assets, ChainOrigins origins = null)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(assets);
@@ -28,27 +31,31 @@ public static class ChainChangeRepair
 
         var changes = game.PermanentMapChanges.Concat(game.TemporaryMapChanges)
             .Where(x => x.ChangeType == IconChangeType.Chain && x.Value != EventNode.UnusedEventId)
-            .Select(x => (Change: x, Map: assets.LoadMap(x.MapId) as BaseMapData))
+            .GroupBy(x => x.MapId)
+            .Select(x => (Changes: x, Map: assets.LoadMap(x.Key) as BaseMapData))
             .Where(x => x.Map != null)
+            .SelectMany(x => x.Changes, (x, change) => (Change: change, x.Map))
             .ToList();
 
         bool isOurs = game.Mark > 0 || changes.Count > 0 && MapFlagRepair.IsOurs(game, assets);
         if (game.Mark == FirstMark - 1)
             game.Mark = FirstMark;
 
-        if (!isOurs)
+        if (!isOurs || changes.Count == 0)
             return null;
 
-        // Somebody may have gone on with a game of ours in the original, and that keeps the mark. What can't be a chain is from there, and then nobody knows
-        // any more where a number is from that can be both
-        static bool isChain(BaseMapData map, ushort value) => value < map.Chains.Count;
+        // The original keeps our mark. So a game that was begun there and saved by us, or the other way round, has numbers of both. The events of the game tell
+        // for each of them who has written it. No event writes what they don't know. It is ours like the mark, unless it can be the first event of a chain in a
+        // game that has something of the original
+        origins ??= new ChainOrigins(assets);
+        var owners = changes.Select(x => origins.IsOurs(x.Change)).ToList();
         static bool isFirstNode(BaseMapData map, ushort value) => map.Chains.Contains(value);
-        bool isMixed = changes.Any(x => !isChain(x.Map, x.Change.Value) && isFirstNode(x.Map, x.Change.Value));
+        bool isMixed = owners.Contains(false) || changes.Any(x => x.Change.Value >= x.Map.Chains.Count && isFirstNode(x.Map, x.Change.Value));
 
         int count = 0;
-        foreach (var (change, map) in changes)
+        foreach (var ((change, map), isOwn) in changes.Zip(owners))
         {
-            if (isMixed && isFirstNode(map, change.Value))
+            if (!(isOwn ?? !(isMixed && isFirstNode(map, change.Value))))
                 continue;
 
             change.Value = map.GetFirstNode(change.Value);

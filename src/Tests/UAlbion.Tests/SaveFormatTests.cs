@@ -96,16 +96,15 @@ public class SaveFormatTests
         var save = new SavedGame { Mark = 0 };
         SetFlags(save, original, ours);
         var map = (BaseMapData)assets.LoadMap(Drinno);
-        int[] numbers = [4, 5, 23, 30, 65535];
+        int[] numbers = [4, 5, 23, 30, 65535]; // No event of this map writes 23 or 30 as the number of a chain, so those are the original's in any case
         for (int i = 0; i < numbers.Length; i++)
             Add(save.PermanentMapChanges, Drinno, i, numbers[i]);
-        Add(save.PermanentMapChanges, Afterwards, 99, 146); // Not the beginning of any chain there
+        Add(save.PermanentMapChanges, Afterwards, 99, 146); // Copied by the original. Not the beginning of any chain there
         Add(save.TemporaryMapChanges, Drinno, 1, 4);
 
         ChainChangeRepair.Repair(save, assets);
         int First(int x) => map.GetFirstNode((ushort)x);
-        var last = ((BaseMapData)assets.LoadMap(Afterwards)).GetFirstNode(146);
-        Assert.Equal(isRepaired ? [First(4), First(5), First(23), First(30), 65535, last] : [.. numbers, 146], Values(save.PermanentMapChanges));
+        Assert.Equal(isRepaired ? [First(4), First(5), 23, 30, 65535, 146] : [.. numbers, 146], Values(save.PermanentMapChanges));
         Assert.Equal([isRepaired ? First(4) : 4], Values(save.TemporaryMapChanges));
         Assert.Equal(0, save.Mark); // MapFlagRepair has to look at it as well
     }
@@ -172,6 +171,109 @@ public class SaveFormatTests
         Assert.Equal([First(both), First(both)], Values(Build(both, both).PermanentMapChanges));
         Assert.Equal([First(both), First(only)], Values(Build(both, only).PermanentMapChanges));
         Assert.Equal([both, First(only), added, 65535], Values(Build(both, only, added, 65535).PermanentMapChanges));
+    }
+
+    /// <summary>
+    /// What the premise of <see cref="ChainOrigins"/> is: for no field of any map can a number be from both, unless it means the same. Whatever is changed beside
+    /// somebody or something can be anywhere on the map, and conversations change the map on which they are held
+    /// </summary>
+    [GameDataFact]
+    public void NoNumberCanBeFromBoth()
+    {
+        var assets = Assets;
+        var origins = new ChainOrigins(assets);
+        var both = new List<string>();
+        int count = 0;
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => (MapId)x))
+        {
+            if (assets.LoadMap(id) is not BaseMapData map)
+                continue;
+
+            foreach (var (x, y) in origins.Get(id).Fields.Keys.Append((255, 255)))
+            {
+                var numbers = origins.Get(id, x, y).ToList();
+                var chains = numbers.SelectMany(n => n.Chains).ToHashSet();
+                var nodes = numbers.SelectMany(n => n.FirstNodes).ToHashSet();
+                count += chains.Count + nodes.Count;
+                both.AddRange(chains.Where(n => nodes.Contains(n) && map.GetFirstNode(n) != n).Select(n => $"{id} {x},{y}: {n}, chain that begins with {map.GetFirstNode(n)}"));
+            }
+        }
+
+        Assert.True(both.Count == 0, $"{both.Count} of {count}: {string.Join("; ", both.Take(40))}");
+        Assert.True(count > 1000, $"{count}");
+    }
+
+    /// <summary>Every change of a chain that the data know, at its field, or at a made-up one if it is made beside somebody</summary>
+    static List<(MapId Map, byte X, byte Y, ushort Chain, ushort First)> AllChanges(IAssetManager assets)
+    {
+        var result = new List<(MapId, byte, byte, ushort, ushort)>();
+        foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => (MapId)x))
+            if (assets.LoadMap(id) is BaseMapData map)
+                foreach (var e in map.Events.Select(x => x.Event).OfType<ChangeIconEvent>().Where(x => x.ChangeType == IconChangeType.Chain && x.MapId.IsNone))
+                    result.Add(e.Scope is EventScope.AbsPerm or EventScope.AbsTemp
+                        ? (id, (byte)e.X, (byte)e.Y, e.Value, map.GetFirstNode(e.Value))
+                        : (id, (byte)201, (byte)result.Count, e.Value, map.GetFirstNode(e.Value)));
+        return result.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Begun in the original and saved by an older version, or begun by us and continued in the original: either way our mark is in the file, and numbers of both.
+    /// The maps tell which is whose, also where there is nothing else in the list
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EveryNumberKeepsItsMeaning(int mark)
+    {
+        var assets = Assets;
+        var all = AllChanges(assets);
+        var origins = new ChainOrigins(assets);
+        Assert.True(all.Count > 500, $"{all.Count}");
+        int differ = all.Count(x => x.Chain != x.First);
+        Assert.True(differ > 450, $"{differ}");
+
+        List<int> Repair(IEnumerable<((MapId Map, byte X, byte Y, ushort Chain, ushort First) Change, bool IsOurs)> what, bool isTemporary)
+        {
+            var save = new SavedGame { Mark = mark };
+            var list = isTemporary ? save.TemporaryMapChanges : save.PermanentMapChanges;
+            foreach (var (x, isOurs) in what)
+                list.Add(new MapChange { MapId = x.Map, X = x.X, Y = x.Y, ChangeType = IconChangeType.Chain, Value = isOurs ? x.Chain : x.First });
+            ChainChangeRepair.Repair(save, assets, origins);
+            return list.Select(x => (int)x.Value).ToList();
+        }
+
+        var right = all.Select(x => (int)x.First).ToList();
+        foreach (bool isTemporary in new[] { false, true })
+        {
+            Assert.Equal(right, Repair(all.Select(x => (x, false)), isTemporary)); // Nothing of ours but the mark
+            Assert.Equal(right, Repair(all.Select(x => (x, true)), isTemporary));
+            Assert.Equal(right, Repair(all.Select((x, i) => (x, i % 2 == 0)), isTemporary));
+            Assert.Equal(right, Repair(all.Select((x, i) => (x, i % 3 != 0)), isTemporary));
+        }
+
+        foreach (var x in all.Where(x => x.First != x.Chain).DistinctBy(x => (x.Map, x.Chain)).Where((_, i) => i % 3 == 0)) // Alone in the file
+            foreach (bool isOurs in new[] { false, true })
+                Assert.Equal([x.First], Repair([(x, isOurs)], false));
+    }
+
+    /// <summary>In the building of the Formers the original leaves the numbers of the other map. They are its own, whatever they do there</summary>
+    [GameDataFact]
+    public void NumbersThatTheOriginalHasCopied()
+    {
+        var assets = Assets;
+        var (old, map) = ((BaseMapData)assets.LoadMap(Before), (BaseMapData)assets.LoadMap(Afterwards));
+        const int fed = 19;
+        var (x, y, _) = Fields(old).First(z => z.Chain == fed);
+        foreach (var (number, expected) in new[] { (fed, map.GetFirstNode(fed)), (old.GetFirstNode(fed), old.GetFirstNode(fed)), (map.GetFirstNode(fed), map.GetFirstNode(fed)) })
+        {
+            var save = new SavedGame { Mark = 2 };
+            save.PermanentMapChanges.Update(Afterwards, x, y, IconChangeType.Chain, default, (ushort)number);
+            ChainChangeRepair.Repair(save, assets);
+            Assert.Equal([expected], Values(save.PermanentMapChanges));
+        }
+
+        static IEnumerable<(byte X, byte Y, int Chain)> Fields(BaseMapData map) => map.Events.Select(x => x.Event).OfType<ChangeIconEvent>()
+            .Where(x => x.ChangeType == IconChangeType.Chain).Select(x => x.Scope is EventScope.AbsPerm or EventScope.AbsTemp ? ((byte)x.X, (byte)x.Y, (int)x.Value) : ((byte)74, (byte)4, x.Value));
     }
 
     // ------------------------------------------------------------------ lists that are shorter than their place
