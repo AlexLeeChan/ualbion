@@ -64,23 +64,7 @@ public class DungeonMap : GameComponent, IMap
         On<ChangeNpcMovementEvent>(OnChangeNpcMovement);
         On<ChangeNpcSpriteEvent>(OnChangeNpcSprite);
         On<ChangeIconEvent>(ChangeIcon);
-        On<SpinnerEvent>(OnSpinner);
         // On<UnloadMapEvent>(_ => Unload());
-    }
-
-    // Spinner tile (RE docs/re/RE_OPCODES_WORLD.md, handler 0x3a8a1): sets the party's FACING — 0..3 are
-    // absolute quadrants (N/E/S/W); 4 = random direction (the classic disorientation tile). It only
-    // acts in 3D and never moves the party. The random case always turns to a DIFFERENT facing
-    // (the original re-rolls until different), so the disorientation is guaranteed.
-    void OnSpinner(SpinnerEvent e)
-    {
-        int dir = e.Unk1;
-        if (dir == 4)
-        {
-            // Pick one of the other three quadrants so the party always ends up facing somewhere new.
-            dir = ((int)PartyDirection + 1 + Resolve<UAlbion.Game.IRandom>().Generate(3)) % 4;
-        }
-        Raise(new UAlbion.Formats.ScriptEvents.PartyTurnEvent((UAlbion.Formats.Direction)(dir & 3)));
     }
 
     // Wall/floor/ceiling changes (levers, pressure plates → portcullis/wall-dissolve in

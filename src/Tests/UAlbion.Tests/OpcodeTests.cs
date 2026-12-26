@@ -186,4 +186,45 @@ public class OpcodeTests
         Assert.Equal(0, Fruit());
         Assert.True(Run(game, "modify_item_count SetToMinimum 0 Item.Fruit")); // There is none, and that is what was wanted
     }
+
+    // ------------------------------------------------------------------ the floor that spins
+
+    /// <summary>Two times round, on to another direction, the longer way, and the chain waits for it</summary>
+    [GameDataTheory]
+    [InlineData(4, null)]
+    [InlineData(1, Direction.East)]
+    [InlineData(3, Direction.West)]
+    public void TheFloorSpins(byte kind, Direction? goal)
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.Jirinaar 45 44");
+        game.Do("party_turn North");
+        game.Run(0.1f);
+        PerspectiveCamera Camera() => (PerspectiveCamera)game.Exchange.Resolve<ICameraProvider>().Camera;
+        Direction Look() => Facing.FromLookDirection(Camera().LookDirection);
+        Assert.Equal(Direction.North, Look());
+
+        var map = Map(game).MapId;
+        var task = game.Exchange.RaiseA(new TriggerChainEvent(new TestEventSet(map.ToMapText(), new EventNode(0, new SpinnerEvent(kind))), 0, new EventSource(map, TriggerType.Normal, 10, 10)), null);
+        float turned = 0, seconds = 0, last = Yaw();
+        float Yaw() => Camera().Yaw;
+        while (!task.IsCompleted && seconds < 10)
+        {
+            game.Run(0.01f);
+            seconds += 1 / 30.0f;
+            turned += MathF.Abs(MathF.IEEERemainder(Yaw() - last, MathF.Tau));
+            last = Yaw();
+        }
+
+        Assert.Empty(game.Observer.Errors);
+        Assert.True(task.IsCompleted, $"{seconds} {turned}");
+        Assert.True(Look() != Direction.North, $"{seconds} s, {turned}, {Yaw()}");
+        if (goal is { } direction)
+            Assert.Equal(direction, Look());
+        Assert.InRange(turned / MathF.Tau, 2.49f, 2.76f);
+        Assert.InRange(seconds, 1.8f, 2.6f); // 16 pictures for each time round, 20 per second
+
+        game.Run(1);
+        Assert.Equal(last, Yaw(), 0.001f);
+    }
 }

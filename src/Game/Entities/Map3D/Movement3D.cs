@@ -5,6 +5,7 @@ using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
@@ -30,12 +31,15 @@ public class Movement3D : Component
     const float TurnSpeed = 40 * TicksPerSecond / 16384 * MathF.Tau; // 70 degrees per second
     const float QuickTurnSpeed = 225 * MathF.PI / 180; // 11.25 degrees per picture, about 20 pictures per second
 
+    const float SpinSpeed = MathF.Tau / 16 * GameTime.PicturesPerSecond;
+
     const float LongestFrame = 0.25f;
     const float LongestStep = 0.02f; // In fields. Shorter than the margin at the walls, so nothing can be jumped over
 
     readonly ICamera _camera;
     bool _noClip;
     float _remainingTurn;
+    AlbionTaskCore _spin; // While the floor spins
     float _frameSeconds = 1 / 60.0f;
     int _tileX = -1;
     int _tileY = -1;
@@ -59,6 +63,7 @@ public class Movement3D : Component
             _remainingTurn = MathF.IEEERemainder(difference, MathF.Tau);
         });
         On<PartyTurnEvent>(OnTurn);
+        OnAsync<SpinnerEvent>(Spin);
         On<CameraJumpEvent>(e => (_tileX, _tileY) = (e.X, e.Y)); // Whoever sends the party somewhere says so himself
         On<EngineUpdateEvent>(e =>
         {
@@ -154,14 +159,42 @@ public class Movement3D : Component
         return true;
     }
 
+    /// <summary>Two times round and then on to a direction, always the longer way (Spinner_event). Direction 4 is any other than the one before</summary>
+    AlbionTask Spin(SpinnerEvent e)
+    {
+        const int any = 4;
+        int now = (int)Facing.FromLookDirection(_camera.LookDirection);
+        int goal = e.Unk1 == any ? (now + 1 + Resolve<IRandom>().Generate(3)) % 4 : e.Unk1 & 3;
+
+        float toTheLeft = (Facing.ToYaw((Direction)goal) - _camera.Yaw) % MathF.Tau;
+        if (toTheLeft < 0)
+            toTheLeft += MathF.Tau;
+        if (toTheLeft is < 1e-4f or > MathF.Tau - 1e-4f)
+            return AlbionTask.CompletedTask;
+
+        _remainingTurn = toTheLeft > MathF.PI ? 2 * MathF.Tau + toTheLeft : toTheLeft - 3 * MathF.Tau;
+        _spin = new AlbionTaskCore("Movement3D.Spin");
+        return _spin.UntypedTask;
+    }
+
     void ContinueQuickTurn()
     {
         if (_remainingTurn == 0)
             return;
 
-        float step = MathF.Min(QuickTurnSpeed * _frameSeconds, MathF.Abs(_remainingTurn)) * MathF.Sign(_remainingTurn);
+        float step = MathF.Min((_spin == null ? QuickTurnSpeed : SpinSpeed) * _frameSeconds, MathF.Abs(_remainingTurn)) * MathF.Sign(_remainingTurn);
         _camera.Yaw += step;
-        _remainingTurn = MathF.Abs(_remainingTurn - step) < 1e-4f ? 0 : _remainingTurn - step;
+        _remainingTurn -= step;
+        if (MathF.Abs(_remainingTurn) < 1e-4f)
+            EndTurn();
+    }
+
+    void EndTurn()
+    {
+        _remainingTurn = 0;
+        var spin = _spin;
+        _spin = null;
+        spin?.Complete();
     }
 
     void OnLook(PartyLook3DEvent e)
@@ -182,7 +215,7 @@ public class Movement3D : Component
             return;
 
         _camera.Yaw = Facing.ToYaw(e.Direction);
-        _remainingTurn = 0;
+        EndTurn();
     }
 
     void ShowOverloadWarning(IPlayer member)
