@@ -2106,6 +2106,13 @@ public sealed class HarnessHttpServer : Component, IDisposable
             _ => MouseButton.Left
         };
         var pos = new Vector2(x, y);
+        if (buttonName.Equals("none", StringComparison.OrdinalIgnoreCase)) // Only points there, and stays. The real mouse has no say meanwhile
+        {
+            Raise(new HoldPointerEvent(pos));
+            WriteJson(ctx, $"{{\"ok\":true,\"x\":{x},\"y\":{y},\"button\":\"none\"}}");
+            return;
+        }
+
         // MouseButtonEvent(uint timestamp, uint windowID, MouseButton button, bool down, byte clicks)
         var down = new MouseInputEvent { MousePosition = pos, MouseEvents = new List<MouseButtonEvent> { new(0, 0, button, true, 1) } };
         var up   = new MouseInputEvent { MousePosition = pos, MouseEvents = new List<MouseButtonEvent> { new(0, 0, button, false, 1) } };
