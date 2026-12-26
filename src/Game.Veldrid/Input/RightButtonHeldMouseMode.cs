@@ -15,7 +15,7 @@ namespace UAlbion.Game.Veldrid.Input;
 
 public class RightButtonHeldMouseMode : Component
 {
-    static readonly PopMouseModeEvent PopMouseModeEvent = new();
+    static readonly PopMouseModeEvent PopMouseModeEvent = new() { IsOfButton = true };
     static readonly ShowMapMenuEvent ShowMapMenuEvent = new();
     readonly List<Selection> _hits = [];
     readonly Sprite _cursor;

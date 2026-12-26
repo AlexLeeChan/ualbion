@@ -29,6 +29,7 @@ public class StatusBar : Dialog
     public StatusBar() : base(DialogPositioning.StatusBar)
     {
         On<HoverTextEvent>(e => _hoverSource.Source = e.Source);
+        On<SessionEndingEvent>(_ => Forget());
         OnAsync<DescriptionTextEvent>(Describe);
         On<EngineUpdateEvent>(e =>
         {
@@ -59,8 +60,10 @@ public class StatusBar : Dialog
     protected override void Subscribed()
     {
         base.Subscribed();
-        _hoverSource.Source = null;
+        Forget();
     }
+
+    void Forget() => (_hoverSource.Source, _descriptionSource.Source, _remainingSeconds) = (null, null, 0);
 
     /// <summary>There is room for three lines. A longer text gets a window of its own, and whoever has something to say then waits until it is closed (Set_Permanent_text_object)</summary>
     async AlbionTask Describe(DescriptionTextEvent e)

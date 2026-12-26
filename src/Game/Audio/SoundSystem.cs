@@ -37,6 +37,8 @@ public class SoundSystem : GameServiceComponent<ISoundSystem>, ISoundSystem
     SoundMixer _mixer;
     ISoundOutput _output;
     float _elapsed;
+    bool _areEffectsOn = true; // Unless a script, the end or silence has switched them off
+    bool _isPaused; // By the main menu or a film, which know nothing about that
 
     public int MapMusic { get; private set; }
     public SongId Song { get; private set; }
@@ -66,8 +68,8 @@ public class SoundSystem : GameServiceComponent<ISoundSystem>, ISoundSystem
         On<PauseSoundEvent>(e =>
         {
             if (!Prepare()) return;
-            _output.IsPaused = e.IsPaused;
-            _mixer.SwitchEffects(!e.IsPaused);
+            _output.IsPaused = _isPaused = e.IsPaused;
+            SwitchEffects(_areEffectsOn);
         });
         On<MuteEvent>(_ => Silence());
         On<SessionEndingEvent>(_ =>
@@ -101,8 +103,9 @@ public class SoundSystem : GameServiceComponent<ISoundSystem>, ISoundSystem
 
     void SwitchEffects(bool on)
     {
+        _areEffectsOn = on;
         if (Prepare())
-            _mixer.SwitchEffects(on);
+            _mixer.SwitchEffects(on && !_isPaused);
     }
 
     void Silence()

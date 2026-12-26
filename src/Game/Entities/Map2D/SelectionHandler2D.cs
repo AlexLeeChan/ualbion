@@ -42,7 +42,9 @@ sealed class SelectionHandler2D : GameComponent
     {
         On<WorldCoordinateSelectEvent>(OnSelect);
         On<ShowMapMenuEvent>(e => ShowMapMenu(e.X ?? _lastHighlightIndex % _map.Width, e.Y ?? _lastHighlightIndex / _map.Width, e.X == null && e.Y == null ? _lastPoint : null));
+        On<BeginFrameEvent>(_ => _cursorMode = UAlbion.Game.Input.CursorMode.Normal); // Comes again with every picture as long as the key is held
         On<CursorModeEvent>(e => _cursorMode = e.Mode);
+        On<MouseModeEvent>(e => _isHeld &= e.Mode == MouseMode.RightButtonHeld); // Another screen or a film has come
         On<UiLeftClickEvent>(OnLeftClick); // #5: click-to-walk (A* path to the clicked tile)
         On<UAlbion.Game.Events.PartyGotoEvent>(e => StartGoto(e.X, e.Y)); // harness: walk like a click
         On<UAlbion.Game.Events.FastClockEvent>(_ => FollowPath());
@@ -50,6 +52,8 @@ sealed class SelectionHandler2D : GameComponent
         // sender's own subscriptions, so FollowPath's own PartyMoveEvent never triggers this — only
         // a keyboard/other-source move does.
         On<UAlbion.Formats.ScriptEvents.PartyMoveEvent>(_ => _path.Clear());
+        On<UAlbion.Formats.ScriptEvents.PartyJumpEvent>(_ => _path.Clear()); // It led there from somewhere else
+        On<UAlbion.Formats.MapEvents.DoScriptEvent>(_ => _path.Clear()); // Now the scene says where they go
         On<UiRightClickEvent>(e =>
         {
             e.Propagating = false;

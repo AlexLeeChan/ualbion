@@ -51,6 +51,7 @@ public sealed class SelectionHandler3D : GameComponent
 
         On<WorldCoordinateSelectEvent>(OnSelect);
         On<ShowMapMenuEvent>(_ => ShowMapMenu());
+        On<MouseModeEvent>(e => _isHeld &= e.Mode == MouseMode.RightButtonHeld); // Another screen or a film has come
         On<UiRightClickEvent>(e =>
         {
             _isHeld = true;
@@ -61,7 +62,7 @@ public sealed class SelectionHandler3D : GameComponent
     }
 
     protected override void Subscribed() => _picker ??= new FieldPicker(_map, Assets);
-    protected override void Unsubscribed() => _isHeld = false;
+    protected override void Unsubscribed() => (_isHeld, _hint) = (false, null); // The line is another one afterwards
 
     void OnSelect(WorldCoordinateSelectEvent e)
     {

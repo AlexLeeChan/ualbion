@@ -32,13 +32,17 @@ public class InputManager : ServiceComponent<IInputManager>, IInputManager
         });
         On<PushMouseModeEvent>(e =>
         {
-            _mouseModeStack.Push(MouseMode);
+            if (MouseMode != MouseMode.RightButtonHeld) // That one never comes back, nobody knows whether the button is still held then
+                _mouseModeStack.Push(MouseMode);
             var setEvent = new MouseModeEvent(e.Mode);
             SetMouseMode(setEvent.Mode);
             Raise(setEvent);
         });
-        On<PopMouseModeEvent>(_ =>
+        On<PopMouseModeEvent>(e =>
         {
+            if (MouseMode == MouseMode.RightButtonHeld && !e.IsOfButton && _mouseModeStack.Count > 1) // The screen goes away, and the button that is held with it
+                _mouseModeStack.Pop();
+
             if (_mouseModeStack.Count == 0) 
                 return;
 
