@@ -41,6 +41,7 @@ public class SceneEdgeAudit
         {
             On<NpcJumpEvent>(e => _led.Add($"npc{e.NpcNum}"));
             On<NpcMoveEvent>(e => _led.Add($"npc{e.NpcNum}"));
+            On<NpcUnlockEvent>(e => _led.Remove($"npc{e.NpcNum}")); // He goes about his business, and that is different every time
             On<ScriptEndedEvent>(_ => IsOver = true);
         }
     }
