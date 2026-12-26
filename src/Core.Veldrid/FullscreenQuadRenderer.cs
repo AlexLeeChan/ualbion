@@ -123,8 +123,8 @@ internal sealed partial class FullscreenQuadFragmentShader : IFragmentShader { }
 
 sealed partial class FullscreenQuadResourceSet : ResourceSetHolder
 {
-    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler;
     [Texture("uTexture", ShaderStages.Fragment)] ITextureHolder _texture;
+    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler; // After it: with OpenGL it only counts for the pictures that were named before
     [UniformBuffer("_Uniform", ShaderStages.Vertex | ShaderStages.Fragment)] IBufferHolder<FullscreenQuadUniformInfo> _uniform; // #71: gamma read in fragment
 }
 

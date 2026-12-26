@@ -85,8 +85,8 @@ sealed partial class SkyboxPipeline : PipelineHolder { }
 
 sealed partial class SkyboxResourceSet : ResourceSetHolder
 {
-    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler;
     [Texture("uTexture", ShaderStages.Fragment)] ITextureHolder _texture;
+    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler; // After it: with OpenGL it only counts for the pictures that were named before
     [UniformBuffer("_Uniform", ShaderStages.Vertex | ShaderStages.Fragment)] IBufferHolder<SkyboxUniformInfo> _uniform;
 }
 

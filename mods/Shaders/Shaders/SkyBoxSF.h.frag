@@ -43,8 +43,8 @@ layout(set = 1, binding = 0) uniform _Camera {
     vec4 uShadeWalls;
 };
 
-layout(set = 2, binding = 0) uniform sampler uSampler; //!
-layout(set = 2, binding = 1) uniform texture2D uTexture; //!
+layout(set = 2, binding = 0) uniform texture2D uTexture; //!
+layout(set = 2, binding = 1) uniform sampler uSampler; //!
 layout(set = 2, binding = 2) uniform _Uniform {
     float uYaw;
     float uPicturesPerRadian;
