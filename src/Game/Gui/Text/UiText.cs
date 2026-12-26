@@ -194,7 +194,7 @@ public class UiText : UiElement
             AttachChild(new ScrollBar(
                 CommonColor.BlueGrey1,
                 ScrollBarWidth,
-                () => (_scrollOffset, _totalHeight, _lastExtents.Height)));
+                () => (_scrollOffset, _totalHeight, _lastExtents.Height)) { Scroll = x => ScrollOffset = x });
         }
         else _scrollOffset = 0;
     }

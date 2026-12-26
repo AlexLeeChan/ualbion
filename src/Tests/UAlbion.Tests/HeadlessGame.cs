@@ -140,6 +140,8 @@ sealed class HeadlessGame
             scene.Add(new PaletteManager());
             if (scene is not (EmptyScene or TestMenuScene))
                 scene.Add(new ConversationManager());
+            if (scene is InventoryScene)
+                scene.Add(new UAlbion.Game.Gui.Inventory.InventoryInspector());
             if (scene is CombatScene)
                 scene.Add(new MonsterFactory());
             manager.Add(scene);

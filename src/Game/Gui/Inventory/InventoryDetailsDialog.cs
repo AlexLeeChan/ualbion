@@ -27,9 +27,13 @@ public class InventoryDetailsDialog : ModalDialog
     |                 Technician                         |
     \---------------------------------------------------*/
 #pragma warning disable CA1506 // '.ctor' is coupled with '41' different types from '12' different namespaces. Rewrite or refactor the code to decrease its class coupling below '41'.
-    public InventoryDetailsDialog(ItemData item, IReadOnlyItemSlot slot) : base(DialogPositioning.Center, 1)
+    public InventoryDetailsDialog(ItemData item, IReadOnlyItemSlot slot, int depth = 1) : base(DialogPositioning.Center, depth)
     {
         ArgumentNullException.ThrowIfNull(item);
+        TakesEveryClick = true; // It only informs. In the original the right button and "OK" do it
+        On<UiLeftClickEvent>(e => { Close(); e.Propagating = false; });
+        On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
+        On<DismissMessageEvent>(_ => Close());
 
         // What a curse does can be seen as soon as somebody has examined the thing by magic. Until then it looks harmless
         bool isKnown = ((slot?.Flags ?? 0) & ItemSlotFlags.ExtraInfo) != 0;

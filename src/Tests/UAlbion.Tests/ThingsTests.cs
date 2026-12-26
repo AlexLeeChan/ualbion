@@ -596,8 +596,8 @@ public class ThingsTests
         var item = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Item).Select(x => _game.Assets.LoadItem(x))
             .First(x => x is { Protection: > 0, AttributeBonus: > 0 } && (x.Flags & ItemFlags.Cursed) != 0);
 
-        var inspector = new InventoryInspector();
-        _game.Exchange.Attach(inspector);
+        _game.Exchange.Attach(new InventoryInspector());
+        var inspector = (Component)_game.Exchange.Resolve<UAlbion.Game.Gui.IDialogManager>();
         List<string> Lines()
         {
             Raise(new LayoutEvent());

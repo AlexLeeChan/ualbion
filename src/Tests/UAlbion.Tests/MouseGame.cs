@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
@@ -33,6 +34,8 @@ sealed class MouseGame
     public EventExchange Exchange => Game.Exchange;
     public InputManager Input { get; } = new();
     public CursorManager Cursor { get; } = new();
+    public UAlbion.Game.Gui.Controls.ContextMenu Menu { get; } = new();
+    public bool IsMenuOpen => ConversationPlayer.Descendants(Menu).Any();
     public List<IEvent> Deeds { get; } = []; // What the party does because of the mouse
 
     // Over a text at the top, the map, a portrait, the middle of the status bar, two corners, and beside the picture of the original in a wide window
@@ -51,7 +54,7 @@ sealed class MouseGame
             .RegisterMouseMode(MouseMode.RightButtonHeld, new RightButtonHeldMouseMode())
             .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode())
             .RegisterMouseMode(MouseMode.Film, new FilmMouseMode()));
-        Exchange.Attach(new InputBinder()).Attach(new StatusBar()).Attach(new UAlbion.Game.Gui.Controls.ContextMenu());
+        Exchange.Attach(new InputBinder()).Attach(new StatusBar()).Attach(Menu);
         Game.Do($"new_game {map}");
         Game.Do("dismiss_message");
         for (byte i = 0; i < 96; i++) // Nobody comes along and begins to talk
@@ -66,7 +69,7 @@ sealed class MouseGame
             x.On<PartyLook3DEvent>(Deeds.Add);
             x.On<InventoryOpenEvent>(Deeds.Add);
             x.On<SetPartyLeaderEvent>(Deeds.Add);
-            x.On<PushMouseModeEvent>(Deeds.Add);
+            x.On<PushMouseModeEvent>(e => { if (e.Mode == MouseMode.RightButtonHeld) Deeds.Add(e); });
         }));
     }
 
@@ -97,6 +100,23 @@ sealed class MouseGame
         _pointer = Window.NormToPixel(Window.UiToNorm(new Vector2(place.X + 0.5f, place.Y + 0.5f)));
         Raise(new SetCursorPositionEvent((int)_pointer.X, (int)_pointer.Y));
         Frame();
+    }
+
+    /// <summary>Where the pointer meets such a part of the screen: the middle of it</summary>
+    public (int X, int Y) Find(Func<IComponent, bool> isIt)
+    {
+        var places = new List<(int X, int Y)>();
+        var hits = new List<Selection>();
+        for (int y = 1; y < 240; y += 3)
+            for (int x = 1; x < 360; x += 3)
+            {
+                hits.Clear();
+                Exchange.Resolve<ISelectionManager>().CastRayFromScreenSpace(hits, Window.NormToPixel(Window.UiToNorm(new Vector2(x + 0.5f, y + 0.5f))), false, false);
+                if (hits.Exists(h => h.Target is IComponent c && isIt(c)))
+                    places.Add((x, y));
+            }
+
+        return places.Count == 0 ? throw new InvalidOperationException("Nowhere on the screen") : ((places.Min(x => x.X) + places.Max(x => x.X)) / 2, (places.Min(x => x.Y) + places.Max(x => x.Y)) / 2);
     }
 
     public void Press(MouseButton button = MouseButton.Left) { _down |= button; _buttons.Add(new MouseButtonEvent(0, 0, button, true, 1)); Frame(); }

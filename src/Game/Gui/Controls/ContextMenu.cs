@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
+using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Config;
@@ -13,11 +14,16 @@ public class ContextMenu : Dialog
     ContextMenuEvent _event;
     bool _wasClockRunning;
     Vector2 _uiPosition;
+    bool _isPointed; // Is the pointer on the menu?
 
     public ContextMenu() : base(DialogPositioning.TopLeft, int.MaxValue)
     {
         On<ContextMenuEvent>(Display);
         On<CloseWindowEvent>(_ => Display(null));
+
+        // Beside it a click closes it and does nothing else. In the original only the right button does that (Close_Window_object), and also on the menu
+        On<UiLeftClickEvent>(e => CloseByClick(e, !_isPointed)); // On the heading it does nothing, and nothing to what is under the menu either
+        On<UiRightClickEvent>(e => CloseByClick(e, true));
         On<SessionEndingEvent>(_ =>
         {
             _wasClockRunning = false; // The clock of the next game is none of its business
@@ -29,6 +35,7 @@ public class ContextMenu : Dialog
     {
         ArgumentNullException.ThrowIfNull(context);
         // Just the default condition without the extents check, as the use of a fixed position stack means the extents passed in are ignored.
+        _isPointed = false;
         var maxOrder = DoLayout(extents, order, context, SelectChildDelegate);
         context.AddHit(order, this);
         return maxOrder;
@@ -46,6 +53,8 @@ public class ContextMenu : Dialog
 
             var size = childElement.GetSize();
             var childExtents = Place(_uiPosition, (int)size.X, (int)size.Y);
+            if (context is SelectionContext selection)
+                _isPointed |= childExtents.Contains((int)selection.UiPosition.X, (int)selection.UiPosition.Y);
 
             maxOrder = Math.Max(maxOrder, func(childElement, childExtents, order + 1, context));
         }
@@ -66,6 +75,16 @@ public class ContextMenu : Dialog
             y = TextsY - height - 1;
 
         return new Rectangle(Math.Max(x, 0), Math.Max(y, 0), width, height);
+    }
+
+    void CloseByClick(ICancellableEvent e, bool isBeside)
+    {
+        if (_event == null)
+            return;
+
+        e.Propagating = false;
+        if (isBeside)
+            Display(null);
     }
 
     void OnButton(ContextMenuOption option, bool keepOpen)

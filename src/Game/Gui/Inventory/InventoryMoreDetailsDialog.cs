@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
 using UAlbion.Game.Text;
@@ -14,9 +15,13 @@ namespace UAlbion.Game.Gui.Inventory;
 /// </summary>
 public class InventoryMoreDetailsDialog : ModalDialog
 {
-    public InventoryMoreDetailsDialog(ItemData item, IReadOnlyItemSlot slot, IText spellName) : base(DialogPositioning.Center, 2)
+    public InventoryMoreDetailsDialog(ItemData item, IReadOnlyItemSlot slot, IText spellName, int depth = 2) : base(DialogPositioning.Center, depth)
     {
         ArgumentNullException.ThrowIfNull(item);
+        TakesEveryClick = true; // It only informs. In the original the right button and "OK" do it
+        On<UiLeftClickEvent>(e => { Close(); e.Propagating = false; });
+        On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
+        On<DismissMessageEvent>(_ => Close());
         ArgumentNullException.ThrowIfNull(slot);
 
         bool isCursed = (slot.Flags & ItemSlotFlags.Cursed) != 0;
