@@ -312,6 +312,19 @@ public sealed class ScreenTests : IDisposable
         Assert.Equal((Place, isMaximized, isFullscreen), Saved);
     }
 
+    /// <summary>It was a small window in the corner of the screen</summary>
+    [GameDataTheory]
+    [InlineData(1920, 1032, 420, 171, 1080, 720)]
+    [InlineData(3840, 2112, 660, 231, 2520, 1680)]
+    [InlineData(1366, 720, 323, 135, 720, 480)]
+    public void TheFirstWindowIsInTheMiddle(int width, int height, int x, int y, int windowWidth, int windowHeight)
+    {
+        var mode = new WindowMode();
+        Game.Exchange.Attach(mode);
+        Assert.Equal((new Rectangle(x, y, windowWidth, windowHeight), WindowState.Normal), mode.GetStart([new Rectangle(0, 0, width, height)]));
+        Assert.Equal((x, y), (Vars.WindowPosX.Read(Settings), Vars.WindowPosY.Read(Settings)));
+    }
+
     [Fact]
     public void AWindowThatNobodyCanReachComesBack()
     {

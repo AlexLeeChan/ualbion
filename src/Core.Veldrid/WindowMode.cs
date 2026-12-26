@@ -77,7 +77,10 @@ sealed class WindowMode : Component
     public (Rectangle Place, WindowState State) GetStart(IReadOnlyList<Rectangle> screens)
     {
         var saved = new Rectangle(ReadVar(V.Core.Ui.WindowPosX), ReadVar(V.Core.Ui.WindowPosY), ReadVar(V.Core.Ui.WindowWidth), ReadVar(V.Core.Ui.WindowHeight));
-        var (place, fillsScreen) = Fit(saved, screens);
+        var nobodyHasChosen = new Rectangle(V.Core.Ui.WindowPosX.DefaultValue, V.Core.Ui.WindowPosY.DefaultValue, V.Core.Ui.WindowWidth.DefaultValue, V.Core.Ui.WindowHeight.DefaultValue);
+        var (place, fillsScreen) = saved == nobodyHasChosen && screens.Count > 0
+            ? (InTheMiddle(screens[0], LargestOn(screens[0])), false) // The first start
+            : Fit(saved, screens);
         bool isMaximized = ReadVar(V.Core.Ui.WindowMaximized) || fillsScreen;
         var settings = Resolve<ISettings>();
         V.Core.Ui.WindowMaximized.Write(settings, isMaximized);
@@ -102,11 +105,22 @@ sealed class WindowMode : Component
             return (place, false);
 
         screen = screen.Width > 0 ? screen : screens[0];
-        int scale = Math.Max(1, Math.Min(screen.Width * 8 / 10 / UiWidth, screen.Height * 8 / 10 / UiHeight));
         bool isTooLarge = fills || place.Width < Reachable || place.Height < Reachable || place.Width > screen.Width || place.Height + TitleHeight > screen.Height;
-        var (width, height) = isTooLarge ? (UiWidth * scale, UiHeight * scale) : (place.Width, place.Height);
-        return (new Rectangle(screen.X + (screen.Width - width) / 2, screen.Y + TitleHeight + (screen.Height - TitleHeight - height) / 2, width, height), fills);
+        return (InTheMiddle(screen, isTooLarge ? LargestOn(screen) : (place.Width, place.Height)), fills);
     }
+
+    /// <summary>With some room around it</summary>
+    static (int Width, int Height) LargestOn(Rectangle screen)
+    {
+        int scale = Math.Max(1, Math.Min(screen.Width * 8 / 10 / UiWidth, screen.Height * 8 / 10 / UiHeight));
+        return (UiWidth * scale, UiHeight * scale);
+    }
+
+    static Rectangle InTheMiddle(Rectangle screen, (int Width, int Height) size) => new(
+        screen.X + (screen.Width - size.Width) / 2,
+        screen.Y + TitleHeight + (screen.Height - TitleHeight - size.Height) / 2,
+        size.Width,
+        size.Height);
 
     const int UiWidth = 360, UiHeight = 240; // The picture of the game is sharp in multiples of it
 
