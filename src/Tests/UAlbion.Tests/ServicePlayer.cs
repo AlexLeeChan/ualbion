@@ -149,7 +149,7 @@ class ServicePlayer : Component
                     if (!queue.TryDequeue(out var answer))
                         throw new InvalidOperationException($"No answer for {window}. {this}");
 
-                    bool isNumber = window is NumericPromptDialog or ItemQuantityDialog;
+                    bool isNumber = window is NumericPromptDialog;
                     if (answer != 0 || isNumber)
                         Raise(new RespondEvent(answer));
                     if (answer == 0 || isNumber)

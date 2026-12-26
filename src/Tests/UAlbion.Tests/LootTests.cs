@@ -69,7 +69,7 @@ public class LootTests
         // Split, into the hand of Tom
         var torches = Inventory.LootSlot(Enumerable.Range(0, 24).Single(i => fight.Game.State.GetInventory(InventoryId.CombatLoot).Slots[i].Item == Base.Item.Torch));
         Click(fight, InventoryId.CombatLoot, torches);
-        var question = Assert.Single(fight.Game.Windows.OfType<ItemQuantityDialog>());
+        var question = Assert.Single(fight.Game.Windows.OfType<NumericPromptDialog>());
         question.Remove();
         fight.Do(new InventoryPickupEvent(4, InventoryId.CombatLoot, torches));
         Assert.Equal(Base.Item.Torch, Trade(fight).ItemInHand.Item);
@@ -86,7 +86,7 @@ public class LootTests
 
         // It can be put back, also to another place
         Click(fight, Drirr, Things(fight, "Drirr").Slots.First(x => x.Item == Base.Item.Torch).Id.Slot);
-        fight.Game.Windows.OfType<ItemQuantityDialog>().SingleOrDefault()?.Remove();
+        fight.Game.Windows.OfType<NumericPromptDialog>().SingleOrDefault()?.Remove();
         TakeAll(fight, Drirr, Things(fight, "Drirr").Slots.First(x => x.Item == Base.Item.Torch).Id.Slot);
         Click(fight, InventoryId.CombatLoot, (ItemSlotId)20);
         Assert.Equal(3, fight.Game.State.GetInventory(InventoryId.CombatLoot).Slots[20].Amount);

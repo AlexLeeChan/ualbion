@@ -13,8 +13,8 @@ namespace UAlbion.Game.Gui.Controls;
 public class DialogFrame : UiElement
 {
     const int TileSize = 16;
-    const int FrameOffsetX = 7;
-    const int FrameOffsetY = 7;
+    public const int FrameOffsetX = 7; // From the edge to what is in it
+    public const int FrameOffsetY = 7;
     const int ShadowX = 10;
     const int ShadowY = 10;
     static readonly int[] Region1Only = [1]; // Just the black region

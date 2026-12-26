@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Numerics;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Text;
@@ -6,37 +7,46 @@ using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Gui.Dialogs;
 
+/// <summary>"How many?", for everything: things, money, hours, points. Size and places are those of the original</summary>
 public class NumericPromptDialog : QuestionDialog
 {
+    const int Width = 200 - 2 * DialogFrame.FrameOffsetX;
+    const int Height = 92 - 2 * DialogFrame.FrameOffsetY;
+    const int Left = 6;
+    const int TextTop = 5;
+    const int TextHeight = 32; // Three lines
+    const int TextBoxEdge = 2;
+
     readonly int _min;
     readonly int _max;
     readonly bool _isMandatory;
 
-    public NumericPromptDialog(IText text, int min, int max, int depth, int? start = null, bool isMandatory = false) : base(DialogPositioning.Center, depth)
+    public NumericPromptDialog(
+        IText text, int min, int max, int depth, int? start = null, bool isMandatory = false,
+        UiElement picture = null, Vector2 pictureSize = default, Func<int, string> format = null) : base(DialogPositioning.Center, depth)
     {
         On<CloseWindowEvent>(_ => Close());
         (_min, _max, _isMandatory) = (min, max, isMandatory);
-        var textSection = new UiText(text);
-        var slider = new Slider(() => Value, x => Value = x, min, max);
-        var button = new Button(Base.SystemText.MsgBox_OK).OnClick(Close);
         Value = Math.Clamp(start ?? min, min, max);
 
-        // 30
-        var stack = new VerticalStacker(
-            new ButtonFrame(
-                new HorizontalStacker(
-                    textSection,
-                    new Spacing(0, 31)))
-            {
-                State = ButtonState.Pressed
-            },
-            new Spacing(0, 5),
-            slider,
-            new Spacing(0, 5),
-            button,
-            new Spacing(186, 0));
-        AttachChild(new DialogFrame(stack) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
+        var content = new FixedPositionStacker();
+        int left = Left;
+        if (picture != null)
+        {
+            var (w, h) = ((int)pictureSize.X, (int)pictureSize.Y);
+            content.Add(new GroupingFrame(picture) { Padding = 0 }, left, TextTop + (TextHeight - 2 - w) / 2, w + 2, h + 2); // All of them are as wide as they are high, more or less
+            left += w + 4;
+        }
+
+        int width = GetTextWidth((int)pictureSize.X);
+        content.Add(new GroupingFrame(new UiText(text, width).Scrollable()), left, TextTop, width + 2 * TextBoxEdge, TextHeight);
+        content.Add(new Slider(() => Value, x => Value = x, min, max, format), 40, 42, 106, 14);
+        content.Add(new Button(Base.SystemText.MsgBox_OK) { DoubleFrame = true, Margin = 0 }.OnClick(Close), 67, 60, 52, 13);
+        content.Add(new Spacing(Width, Height), 0, 0);
+        AttachChild(new DialogFrame(content) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
     }
+
+    public static int GetTextWidth(int pictureWidth) => Width - 2 * Left - 1 - 2 * TextBoxEdge - (pictureWidth == 0 ? 0 : pictureWidth + 4);
 
     protected override void Respond(int number) => Value = Math.Clamp(number, _min, _max);
     protected override void Cancel()

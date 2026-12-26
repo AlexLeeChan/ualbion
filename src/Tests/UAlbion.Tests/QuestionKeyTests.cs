@@ -355,7 +355,7 @@ public class QuestionKeyTests
         Assert.Equal(SceneId.Inventory, _game.Scene);
 
         Raise(new InventoryDiscardEvent(0, 0, tom, slot.Id.Slot));
-        Assert.IsType<ItemQuantityDialog>(Questions.Single());
+        Assert.IsType<NumericPromptDialog>(Questions.Single());
         Press(Digit(3));
         Press(Key.Escape);
         Assert.Empty(Questions);
@@ -369,7 +369,7 @@ public class QuestionKeyTests
         Assert.Equal(SceneId.Inventory, _game.Scene);
 
         Raise(new InventorySwapEvent(tom, slot.Id.Slot)); // "Take how many?"
-        Assert.IsType<ItemQuantityDialog>(Questions.Single());
+        Assert.IsType<NumericPromptDialog>(Questions.Single());
         Press(Key.Escape);
         Assert.Equal(7, slot.Amount);
         Assert.Equal(0, _menus);

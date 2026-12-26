@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using UAlbion.Api.Eventing;
+using UAlbion.Formats;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
@@ -77,7 +78,9 @@ public class DialogManager  : ServiceComponent<IDialogManager>, IDialogManager
     AlbionTask<int> OnItemQuantityPrompt(ItemQuantityPromptEvent e)
     {
         var source = new AlbionTaskCore<int>("DialogManager.OnItemQuantityPrompt");
-        var dialog = AttachChild(new ItemQuantityDialog(MaxLayer + 1, e.Text, e.Icon, e.IconSubId, e.Max, e.UseTenths));
+        var size = Resolve<IAssetManager>().LoadTexture(e.Icon).Regions[e.IconSubId].Size;
+        var dialog = AttachChild(new NumericPromptDialog(Resolve<ITextFormatter>().Format(e.Text), 0, e.Max, MaxLayer + 1, 1,
+            picture: new UiSpriteElement(e.Icon) { SubId = e.IconSubId }, pictureSize: size, format: e.UseTenths ? x => $"{x / 10}.{x % 10}" : null));
         dialog.Closed += (_, _) => source.SetResult(dialog.Value);
         return source.Task;
     }

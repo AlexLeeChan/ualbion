@@ -33,8 +33,8 @@ public class Slider : UiElement
         _min = min;
         _max = max;
 
-        _decrement = new Button("<") { Typematic = true }.OnClick(Decrement);
-        _increment = new Button(">") { Typematic = true }.OnClick(Increment);
+        _decrement = new Button("<") { Typematic = true, DoubleFrame = true, Margin = 0 }.OnClick(Decrement);
+        _increment = new Button(">") { Typematic = true, DoubleFrame = true, Margin = 0 }.OnClick(Increment);
 
         var track = new SliderTrack(getter, x => _setter(Math.Clamp(x, _min, _max)), min, max, format);
 
@@ -69,24 +69,10 @@ public class Slider : UiElement
     protected override int DoLayout<T>(Rectangle extents, int order, T context, LayoutFunc<T> func)
     {
         ArgumentNullException.ThrowIfNull(func);
-        int maxOrder = order;
-        var decWidth = (int)_decrement.GetSize().X;
-        var incWidth = (int)_increment.GetSize().X;
-
-        maxOrder = Math.Max(maxOrder, func(_decrement,
-            new Rectangle(extents.X, extents.Y, decWidth, extents.Height),
-            order + 1, context));
-
-        maxOrder = Math.Max(maxOrder, func(_frame, new Rectangle(
-            extents.X + decWidth,
-            extents.Y,
-            extents.Width - decWidth - incWidth,
-            extents.Height
-        ), order + 1, context));
-
-        maxOrder = Math.Max(maxOrder, func(_increment,
-            new Rectangle(extents.X + extents.Width - incWidth, extents.Y, incWidth, extents.Height),
-            order + 1, context));
+        const int buttonWidth = 12;
+        int maxOrder = Math.Max(order, func(_decrement, new Rectangle(extents.X, extents.Y, buttonWidth, extents.Height), order + 1, context));
+        maxOrder = Math.Max(maxOrder, func(_frame, new Rectangle(extents.X + buttonWidth, extents.Y, extents.Width - 2 * buttonWidth, extents.Height), order + 1, context));
+        maxOrder = Math.Max(maxOrder, func(_increment, new Rectangle(extents.Right - buttonWidth, extents.Y, buttonWidth, extents.Height), order + 1, context));
 
         return maxOrder;
     }

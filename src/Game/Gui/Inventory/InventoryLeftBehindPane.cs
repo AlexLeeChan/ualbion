@@ -19,10 +19,10 @@ public class InventoryLeftBehindPane : UiElement
     const int Columns = 6;
     const int LeastRows = 4;
     const int MostRows = 7;
-    const int Top = 14;
+    const int Top = 13;
     const int SlotWidth = 17; // With the gap to the next one
     const int SlotHeight = 21;
-    const int Bottom = 25; // Money and food are so far above the status bar
+    const int Bottom = 26; // Money and food are so far above the status bar
 
     readonly IInventory _inventory;
     readonly ItemSlotId[] _slots; // Doesn't change, whatever is taken: the others stay at their places
@@ -66,10 +66,10 @@ public class InventoryLeftBehindPane : UiElement
     void Build()
     {
         int width = Columns * SlotWidth + 1;
-        int left = (135 - width) / 2;
+        int left = (135 - width) / 2 - 1;
         var pane = new FixedPositionStacker();
         pane.Add(new UiSpriteElement(Base.Picture.LootPile), 0, 0);
-        pane.Add(new Header(Base.SystemText.Combat_ItemsLeftBehind), 0, 0, 135, 12);
+        pane.Add(new Header(Base.SystemText.Combat_ItemsLeftBehind), 3, 1, 132, 12);
 
         if (Rows > 0)
         {
@@ -89,9 +89,9 @@ public class InventoryLeftBehindPane : UiElement
         int bottom = UiConstants.ActiveAreaExtents.Height - Bottom;
         bool isFull = VisibleRows == MostRows;
         if (_hasGold)
-            pane.Add(Slot(ItemSlotId.Gold), isFull ? 3 : left, bottom);
+            pane.Add(Slot(ItemSlotId.Gold), isFull ? 3 : left - 1, bottom);
         if (_hasFood)
-            pane.Add(Slot(ItemSlotId.Rations), isFull ? 135 - 37 : left + width - 35, bottom);
+            pane.Add(Slot(ItemSlotId.Rations), isFull ? 135 - 37 : left + width - 36, bottom);
         pane.Add(new Button((UiElement)new UiTextBuilder(TextId.From(Base.UAlbionString.TakeAll)).Center()).OnClick(() => Raise(new InventoryTakeAllEvent(_inventory.Id))),
             isFull ? 40 : 20, isFull ? bottom + 1 : bottom - 15, isFull ? 56 : 95, isFull ? 22 : 13); // Two lines in some languages, where it is narrow
         AttachChild(pane);
