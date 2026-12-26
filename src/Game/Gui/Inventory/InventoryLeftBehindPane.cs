@@ -81,7 +81,7 @@ public class InventoryLeftBehindPane : UiElement
             {
                 int bar = left + width + 3, height = VisibleRows * SlotHeight;
                 pane.Add(new Button("<").OnClick(() => Scroll(-1)), bar, Top, 12, 12);
-                pane.Add(new ScrollBar(Formats.Assets.CommonColor.BlueGrey1, 4, () => (_firstRow, Rows, VisibleRows)), bar + 4, Top + 14, 4, height - 28);
+                pane.Add(new ScrollBar(Formats.Assets.CommonColor.BlueGrey1, 4, () => (_firstRow, Rows, VisibleRows)) { Scroll = x => Scroll(x - _firstRow) }, bar + 4, Top + 14, 4, height - 28);
                 pane.Add(new Button(">").OnClick(() => Scroll(1)), bar, Top + height - 12, 12, 12);
             }
         }

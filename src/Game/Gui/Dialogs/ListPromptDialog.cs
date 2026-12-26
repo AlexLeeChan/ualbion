@@ -54,7 +54,7 @@ public class ListPromptDialog : QuestionDialog
                     new FixedSize(ScrollBarWidth, count * RowHeight - 26, new ScrollBar(
                         CommonColor.BlueGrey4,
                         ScrollBarWidth,
-                        () => (_first, _options.Count, MaxRows))),
+                        () => (_first, _options.Count, MaxRows)) { Scroll = x => Scroll(x - _first) }),
                     new Button(">") { Typematic = true }.OnClick(() => Scroll(1))));
         }
 

@@ -300,4 +300,62 @@ public class ScrollKeyTests
 
         Assert.Equal(SceneId.Inventory, game.Game.Scene);
     }
+
+    /// <summary>The bars of the lists only showed something</summary>
+    [GameDataFact]
+    public void TheBarOfAList()
+    {
+        var game = new MouseGame(Dungeon);
+        _ = game.Exchange.RaiseQueryA(new ListPromptEvent(Base.SystemText.MsgBox_EnterNumber, Enumerable.Range(0, 30).Select(x => new ListPromptOption(new LiteralText($"Line {x}"))).ToList()), null);
+        game.Frame();
+        CheckBar(game, game.Game.Windows.OfType<ListPromptDialog>().Single(), "_first", 20);
+        Assert.Single(game.Game.Windows.OfType<ListPromptDialog>()); // Nothing was chosen
+        ((Component)game.Game.Windows.OfType<ListPromptDialog>().Single()).Remove();
+
+        var things = Enumerable.Range(0, Inventory.LootSlotCount).Select(_ => new ItemSlot(default).Set(Base.Item.Torch, 1)).ToArray();
+        _ = game.Exchange.RaiseA(new ShowBattleLootEvent(things, 0, 0), null);
+        game.Frames(5);
+        var loot = game.Exchange.AllSubscribers.OfType<IComponent>().Concat(ConversationPlayer.Descendants((IComponent)game.Exchange.Resolve<UAlbion.Game.State.ISceneManager>().ActiveScene)).OfType<InventoryLeftBehindPane>().First();
+        int last = (int)typeof(InventoryLeftBehindPane).GetProperty("Rows", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(loot)! - (int)typeof(InventoryLeftBehindPane).GetProperty("VisibleRows", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(loot)!;
+        CheckBar(game, loot, "_firstRow", last);
+    }
+
+    static void CheckBar(MouseGame game, object list, string field, int last)
+    {
+        Rectangle bar = game.Exchange.Resolve<ILayoutManager>().GetLayout().DepthFirstSearch(x => x.Element is ScrollBar).Last().Extents;
+        game.Point((bar.X + 1, bar.Bottom - 2));
+        game.Click();
+        Assert.Equal(last, Get<int>(list, field));
+        game.Point((bar.X + 1, bar.Y + 1));
+        game.Click();
+        Assert.Equal(0, Get<int>(list, field));
+    }
+
+    [GameDataFact]
+    public void ANumberWithTheArrows()
+    {
+        var game = new MouseGame(Dungeon);
+        var answer = game.Exchange.RaiseQueryA(new NumericPromptEvent((TextId)Base.SystemText.MsgBox_EnterNumber, 1, 30) { Start = 5 }, null);
+        game.Frame();
+        var window = game.Game.Windows.OfType<NumericPromptDialog>().Single();
+        void type(Key key, int expected, int repeats = 0)
+        {
+            game.Type(key, repeats: repeats);
+            Assert.Equal(expected, window.Value);
+        }
+
+        type(Key.Up, 6);
+        type(Key.Down, 5);
+        type(Key.PageUp, 15);
+        type(Key.Up, 19, 3);
+        type(Key.PageUp, 29);
+        type(Key.PageUp, 30);
+        type(Key.PageDown, 20);
+        type(Key.Num1, 1); // A new number, and not 201
+        type(Key.Num2, 12);
+        type(Key.Home, 30);
+        type(Key.End, 1);
+        game.Type(Key.Return);
+        Assert.Equal(1, answer.GetResult());
+    }
 }

@@ -27,6 +27,11 @@ public class NumericPromptDialog : QuestionDialog
         UiElement picture = null, Vector2 pictureSize = default, Func<int, string> format = null) : base(DialogPositioning.Center, depth)
     {
         On<CloseWindowEvent>(_ => Close());
+        On<ScrollWindowEvent>(e => // As the small buttons, up is more. A page is ten
+        {
+            _typed = null;
+            Value = (int)Math.Clamp(Value - e.Lines - 10L * e.Pages, _min, _max);
+        });
         (_min, _max, _isMandatory) = (min, max, isMandatory);
         Value = Math.Clamp(start ?? min, min, max);
 
