@@ -194,6 +194,7 @@ public class Party : ServiceComponent<IParty>, IParty
 
         // Never leave the party without a leader, even while the question is on the screen
         SetLeader((next ?? _walkOrder[0]).Id);
+        Raise(new PartyChangedEvent()); // The map has only heard that somebody left, not who goes first now
         if (!isDark)
             await RaiseA(new SelectLeaderEvent());
     }

@@ -58,6 +58,7 @@ public class DungeonMap : GameComponent, IMap
         OnAsync<StepElapsedEvent>(_ => OnStep());
         OnAsync<HourElapsedEvent>(_ => FireEventChains(TriggerType.EveryHour, false));
         OnAsync<DayElapsedEvent>(_ => FireEventChains(TriggerType.EveryDay, false));
+        On<PartyChangedEvent>(_ => TellWhereTheyAre());
         On<PartyJumpEvent>(e => _jumpGoal = (e.X, e.Y));
         OnAsync<PlayerEnteredTileEvent>(OnPlayerEnteredTile);
         On<NpcEnteredTileEvent>(OnNpcEnteredTile);
@@ -346,14 +347,20 @@ public class DungeonMap : GameComponent, IMap
         _things[(x, y)] = things;
     }
 
+    // Also whoever joins on this map, as Rainer does in Jirinaar. Everybody asks the leader where the party is, and somebody without an answer ended the program
+    void TellWhereTheyAre()
+    {
+        foreach (var player in Resolve<IGameState>().Party?.StatusBarOrder ?? [])
+            player.SetPositionFunc(() => _camera.Position / TileSize);
+    }
+
     protected override void Subscribed()
     {
         var state = Resolve<IGameState>();
         if (state.Party == null)
             return;
 
-        foreach (var player in state.Party.StatusBarOrder)
-            player.SetPositionFunc(() => _camera.Position / TileSize);
+        TellWhereTheyAre();
 
         if (_labyrinthData == null)
             Setup(state);
