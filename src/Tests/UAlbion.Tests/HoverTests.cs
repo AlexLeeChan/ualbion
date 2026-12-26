@@ -402,6 +402,7 @@ public class HoverTests
         game.Raise(new InventoryCloseEvent());
         game.Frames(3);
         Assert.Equal("", Text(game));
+        Assert.Null(Field<object>(game.Exchange.AllSubscribers.OfType<HoverKeeper>().First(), "_shown")); // Otherwise nothing would be told again, for the sake of a reason that nobody sees
     }
 
     /// <summary>During a round the window of the fight is switched off. Meanwhile the pointer goes elsewhere</summary>

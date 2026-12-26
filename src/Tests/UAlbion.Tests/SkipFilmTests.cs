@@ -132,7 +132,7 @@ public class SkipFilmTests
         var people = Enumerable.Range(0, state.Npcs.Count).Select(i => state.Npcs[i] == null ? "" : $"{i}{(state.IsNpcDisabled(MapId.None, (byte)i) ? "off" : "on")}");
         var current = game.Exchange.Resolve<IMapManager>().Current;
         return (ends, $"{current.MapId} {current.PartyPosition} {string.Join(",", game.Members)} {string.Join(" ", people)} | {string.Join(", ", game.Observer.Texts)} | {string.Join(", ", sound.Log)} | paused {sound.IsPaused} clock {game.Exchange.Resolve<IClock>().IsRunning} "
-            + $"map {game.Exchange.Resolve<IVideoManager>().HidesMap} {game.Exchange.Resolve<IVideoManager>().IsMapFrozen} colours {game.Exchange.Resolve<IPaletteManager>().Day?.Name}", state.Time, pictures / 30);
+            + $"map {game.Exchange.Resolve<IVideoManager>().HidesMap} {game.Exchange.Resolve<IVideoManager>().IsMapFrozen} dark {game.Exchange.Resolve<IScreenFade>().IsDark} colours {game.Exchange.Resolve<IPaletteManager>().Day?.Name}", state.Time, pictures / 30);
     }
 
     static string Hash<T>(T[] data) where T : unmanaged => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan())))[..12];
