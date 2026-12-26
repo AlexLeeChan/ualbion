@@ -37,6 +37,8 @@ namespace UAlbion.Tests;
 sealed class HeadlessGame
 {
     static bool _isInitialised;
+    /// <summary>With everything that Albion.cs has: every screen with its own bar, the real menu, sound, clock, compass, eye and autosave</summary>
+    public static bool Full { get; set; }
 
     /// <summary>
     /// Where the games of the tests look for settings. Nothing is there, so they have the usual ones: with the settings of whoever plays on
@@ -87,6 +89,7 @@ sealed class HeadlessGame
         State = new GameState();
         Observer = new TestObserver(!isComplete);
         Maps = isComplete ? null : new TestMapManager();
+        if (Full) Exchange.Attach(new HoverKeeper());
         Exchange
             .Register<ICommonColors>(new CommonColors())
             .Register<IBatchManager<SpriteKey, SpriteInfo>>(new BatchManager<SpriteKey, SpriteInfo>(static (key, f) => f.CreateSpriteBatch(key)))
@@ -97,6 +100,7 @@ sealed class HeadlessGame
             .Attach(BuildScenes())
             // From here on in the same order as in Albion.cs, as that decides who handles an event first
             .Attach(State)
+            .Attach(Full ? new UAlbion.Game.State.Autosaver() : new Container("none"))
             .Attach(new UAlbion.Game.Magic.FieldMagic())
             .Attach(random ?? new RandomNumberGenerator())
             .Attach(new VideoManager());
@@ -104,7 +108,9 @@ sealed class HeadlessGame
         if (isComplete)
         {
             Exchange
-                .Attach(new PlaceActionManager())
+                .Attach(new PlaceActionManager());
+            if (Full) Exchange.Attach(new SoundTestGame.FakeOutput()).Attach(new UAlbion.Game.Audio.SoundSystem()).Attach(new UAlbion.Game.Gui.Menus.MainMenuLogic()).Attach(new UAlbion.Game.Gui.Menus.ExtrasMenuManager());
+            Exchange
                 .Attach(new SlowClock())
                 .Attach(new IdleClock())
                 .Attach(new CombatClock())
@@ -133,13 +139,16 @@ sealed class HeadlessGame
     static SceneManager BuildScenes()
     {
         var manager = new SceneManager();
-        IScene[] scenes = [new EmptyScene(), new FlatScene(), new DungeonScene(), new InventoryScene(), new AutomapScene(), new CombatScene(), new TestMenuScene()];
+        IScene[] scenes = [new EmptyScene(), new FlatScene(), new DungeonScene(), new InventoryScene(), new AutomapScene(), new CombatScene(), Full ? new MenuScene() : new TestMenuScene()];
         foreach (var scene in scenes)
         {
+            if (Full && scene is AutomapScene) scene.Add(new UAlbion.Game.Gui.AutomapScreen());
+            if (Full && scene is not MenuScene) scene.Add(new UAlbion.Game.Gui.Status.StatusBar());
             scene.Add(new DialogManager());
             scene.Add(new PaletteManager());
-            if (scene is not (EmptyScene or TestMenuScene))
+            if (scene is not (EmptyScene or TestMenuScene or MenuScene) && !(Full && scene is AutomapScene))
                 scene.Add(new ConversationManager());
+            if (Full && scene is FlatScene or DungeonScene) { scene.Add(new UAlbion.Game.Gui.Status.ClockWidget()); if (scene is DungeonScene) scene.Add(new UAlbion.Game.Gui.Status.Compass()); scene.Add(new UAlbion.Game.Gui.Status.MonsterEye()); }
             if (scene is InventoryScene)
                 scene.Add(new UAlbion.Game.Gui.Inventory.InventoryInspector());
             if (scene is CombatScene)

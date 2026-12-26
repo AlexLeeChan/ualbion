@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -45,7 +45,7 @@ sealed class MouseGame
     {
         Resize(width, height);
         ((MockCursorManager)Exchange.Resolve<ICursorManager>()).Remove();
-        Exchange.Attach(Cursor).Attach(new SelectionManager()).Attach(new UAlbion.Game.Gui.HoverKeeper()).Attach(Input
+        Exchange.Attach(Cursor).Attach(new SelectionManager()).Attach(HeadlessGame.Full ? new Container("none") : new UAlbion.Game.Gui.HoverKeeper()).Attach(Input
             .RegisterInputMode(InputMode.World2D, new World2DInputMode())
             .RegisterInputMode(InputMode.ContextMenu, new ContextMenuInputMode())
             .RegisterMouseMode(MouseMode.Normal2D, new Normal2DMouseMode())
@@ -54,7 +54,7 @@ sealed class MouseGame
             .RegisterMouseMode(MouseMode.RightButtonHeld, new RightButtonHeldMouseMode())
             .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode())
             .RegisterMouseMode(MouseMode.Film, new FilmMouseMode()));
-        Exchange.Attach(new InputBinder()).Attach(new StatusBar()).Attach(Menu);
+        Exchange.Attach(new InputBinder()).Attach(HeadlessGame.Full ? new Container("none") : new StatusBar()).Attach(Menu);
         Game.Do($"new_game {map}");
         Game.Do("dismiss_message");
         for (byte i = 0; i < 96; i++) // Nobody comes along and begins to talk
