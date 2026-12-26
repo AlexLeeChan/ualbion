@@ -126,6 +126,7 @@ public class ResizeTests
 
     void Begin()
     {
+        V.Game.Ui.Transitions.InventoryChangLerpSeconds.Write(_game.Exchange.Resolve<UAlbion.Api.Settings.ISettings>(), 0); // The weight glides to its new value by the real clock, and the PC may be slow
         _game.Do("new_game Map.TorontoBegin 31 76");
         _game.Do("dismiss_message");
         _game.Do("add_party_member PartyMember.Drirr");
