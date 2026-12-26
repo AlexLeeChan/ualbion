@@ -288,15 +288,34 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         return hands > (isIskai ? HandsOfIskai : Hands) ? Base.SystemText.InvMsg_NotEnoughHandsFree : TextId.None;
     }
 
-    static bool BelongsInto(ItemSlotId slotId, ItemData item) => slotId switch
+    /// <summary>
+    /// Where somebody can wear a thing, the usual place first (Find_target_body_slot_for_item). A ring fits on both hands, and what Iskai
+    /// hold with the tail everybody else takes into the right hand. The others have no tail: nobody would see it there again.
+    /// </summary>
+    static ItemSlotId[] PlacesFor(ICharacterSheet sheet, ItemData item) => item.SlotType switch
     {
-        ItemSlotId.Tail => item.TypeId == ItemType.CloseRangeWeapon && item.SlotType is ItemSlotId.Tail or ItemSlotId.RightHandOrTail,
-        ItemSlotId.RightHand => item.SlotType is ItemSlotId.RightHand or ItemSlotId.RightHandOrTail,
-        _ => item.SlotType == slotId
+        ItemSlotId.RightHandOrTail => sheet.Race == PlayerRace.Iskai ? [ItemSlotId.RightHand, ItemSlotId.Tail] : [ItemSlotId.RightHand],
+        ItemSlotId.RightFinger => [ItemSlotId.RightFinger, ItemSlotId.LeftFinger],
+        ItemSlotId.LeftFinger => [ItemSlotId.LeftFinger, ItemSlotId.RightFinger],
+        var x => x.IsBodyPart() ? [x] : []
     };
 
-    bool DoesSlotAcceptItem(ICharacterSheet sheet, ItemSlotId slotId, ItemData item) =>
-        BelongsInto(slotId, item) && WhyNotWear(sheet, slotId, item).IsNone;
+    /// <summary>
+    /// The place that was clicked if it is free, otherwise the first free one. If there is none the thing changes places with another. The original
+    /// doesn't look at what was clicked, but nobody clicks on the ring that he wants to keep
+    /// </summary>
+    static ItemSlotId FindPlace(ICharacterSheet sheet, ItemSlotId clicked, ItemData item)
+    {
+        var places = PlacesFor(sheet, item);
+        if (places.Contains(clicked) && sheet.Inventory.GetSlot(clicked).Item.IsNone)
+            return clicked;
+
+        foreach (var place in places)
+            if (sheet.Inventory.GetSlot(place).Item.IsNone)
+                return place;
+
+        return places.Contains(clicked) ? clicked : places.Length == 0 ? ItemSlotId.None : places[0];
+    }
 
     /// <summary>Tells why the thing in the hand can't be worn by the one whose picture was clicked</summary>
     void ShowWhyNotWear(InventorySlotId id)
@@ -305,10 +324,9 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return;
 
         var item = _getItem(_hand.Item);
-        var place = item.SlotType == ItemSlotId.RightHandOrTail ? ItemSlotId.RightHand : item.SlotType;
-        IsRefused(place.IsBodyPart()
-            ? WhyNotWear(Resolve<IGameState>().GetSheet(id.Id.ToSheetId()), place, item)
-            : Base.SystemText.InvMsg_YouCannotEquipThisItem);
+        var sheet = Resolve<IGameState>().GetSheet(id.Id.ToSheetId());
+        var place = FindPlace(sheet, id.Slot, item);
+        IsRefused(place == ItemSlotId.None ? Base.SystemText.InvMsg_YouCannotEquipThisItem : WhyNotWear(sheet, place, item));
     }
 
     bool DoesSlotAcceptItemInHand(InventoryId id, ItemSlotId slotId)
@@ -325,7 +343,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
                 var item = _getItem(_hand!.Item);
                 var state = Resolve<IGameState>();
                 var sheet = state.GetSheet(id.ToSheetId());
-                return DoesSlotAcceptItem(sheet, slotId, item);
+                return PlacesFor(sheet, item).Contains(slotId) && WhyNotWear(sheet, slotId, item).IsNone;
             }
 
             default:
@@ -346,18 +364,8 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         var sheet = state.GetSheet(id.Id.ToSheetId());
         var item = _getItem(_hand.Item);
 
-        if (DoesSlotAcceptItem(sheet, id.Slot, item)) return id.Slot;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.Head, item)) return ItemSlotId.Head;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.Neck, item)) return ItemSlotId.Neck;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.Tail, item)) return ItemSlotId.Tail;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.RightHand, item)) return ItemSlotId.RightHand;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.LeftHand, item)) return ItemSlotId.LeftHand;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.Chest, item)) return ItemSlotId.Chest;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.RightFinger, item)) return ItemSlotId.RightFinger;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.LeftFinger, item)) return ItemSlotId.LeftFinger;
-        if (DoesSlotAcceptItem(sheet, ItemSlotId.Feet, item)) return ItemSlotId.Feet;
-
-        return ItemSlotId.None;
+        var place = FindPlace(sheet, id.Slot, item);
+        return place != ItemSlotId.None && WhyNotWear(sheet, place, item).IsNone ? place : ItemSlotId.None;
     }
 
     static bool CanItemBeTaken(ItemSlot slot)
@@ -614,10 +622,11 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         var slotId = new InventorySlotId(e.Id, e.SlotId);
         bool redirected = false;
 
-        if (!DoesSlotAcceptItemInHand(e.Id, e.SlotId))
+        bool isWorn = _hand.Item.Type == AssetType.Item && e.Id.Type == InventoryType.Player && e.SlotId.IsBodyPart();
+        if (isWorn || !DoesSlotAcceptItemInHand(e.Id, e.SlotId))
         {
             slotId = new InventorySlotId(slotId.Id, GetBestSlot(slotId));
-            redirected = true;
+            redirected = slotId.Slot != e.SlotId;
             if (slotId.Slot == ItemSlotId.None)
                 ShowWhyNotWear(new InventorySlotId(e.Id, e.SlotId));
         }

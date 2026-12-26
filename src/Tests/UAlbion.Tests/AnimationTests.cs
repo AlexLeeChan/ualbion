@@ -129,6 +129,8 @@ public class AnimationTests(ITestOutputHelper output)
     [InlineData(Base.CombatBackground.Forest, 4, Base.Palette.ForestCombat, Base.CombatBackground.Forest)]
     [InlineData(Base.CombatBackground.Desert, 0, Base.Palette.DesertNightCombat, Base.CombatBackground.DesertNight)]
     [InlineData(Base.CombatBackground.Town, 0, Base.Palette.TownNightCombat, Base.CombatBackground.TownNight)]
+    [InlineData(Base.CombatBackground.Town, 18, Base.Palette.TownCombat, Base.CombatBackground.Town)]
+    [InlineData(Base.CombatBackground.Desert, 18, Base.Palette.DesertCombat, Base.CombatBackground.Desert)]
     [InlineData(Base.CombatBackground.Plains2, 0, Base.Palette.ForestNightCombat2, Base.CombatBackground.ForestNight2)]
     [InlineData(Base.CombatBackground.Plains, 0, Base.Palette.PlainsCombat, Base.CombatBackground.Plains)]
     [InlineData(Base.CombatBackground.Plains3, 0, Base.Palette.PlainsCombat3, Base.CombatBackground.Plains3)]

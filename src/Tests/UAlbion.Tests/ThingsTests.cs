@@ -75,6 +75,9 @@ public class ThingsTests
     [InlineData("Drirr", "IskaiLance", "RightHand", true, null, "LeftHand", "IskaiShield")]
     [InlineData("Drirr", "IskaiShield", "LeftHand", true, null, "RightHand", "IskaiSword", "Tail", "BigIskaiDagger")]
     [InlineData("Drirr", "IskaiShield", "LeftHand", false, "hands", "RightHand", "IskaiLance", "Tail", "BigIskaiDagger")]
+    [InlineData("Drirr", "IskaiKnife", "Tail", true)] // Whoever clicks on a free place means it
+    [InlineData("Tom", "IskaiKnife", "RightHand", true)]
+    [InlineData("Drirr", "IskaiKnife", "Tail", false, "hands", "RightHand", "IskaiLance", "LeftHand", "IskaiShield")]
     public void WhoCanWearWhatTest(string who, string thing, string place, bool isWorn, string reason = null, params string[] worn)
     {
         GoTo(Base.Map.TorontoBegin, 33, 77);
@@ -107,6 +110,178 @@ public class ThingsTests
             "hands" => Base.SystemText.InvMsg_NotEnoughHandsFree,
             _ => Base.SystemText.InvMsg_YouCannotEquipThisItem
         }), string.Concat(shown.GetBlocks().Select(x => x.Text)));
+    }
+
+    static readonly ItemSlotId[] HandsAndTail = [ItemSlotId.RightHand, ItemSlotId.LeftHand, ItemSlotId.Tail];
+
+    /// <summary>
+    /// Where a thing goes when somebody's picture is clicked, or why it doesn't. The rule of the original written down a second time, in its order
+    /// (Find_target_body_slot_for_item, Drop_on_body_item, Do_put_item_in_char)
+    /// </summary>
+    (ItemSlotId Place, TextId Reason) Expected(CharacterSheet sheet, ItemData item, bool isBroken)
+    {
+        bool isIskai = sheet.Race == PlayerRace.Iskai;
+        bool IsFree(ItemSlotId x) => sheet.Inventory.GetSlot(x).Item.IsNone;
+        ItemSlotId place = item.SlotType;
+        if (place == ItemSlotId.None)
+            return (ItemSlotId.None, Base.SystemText.InvMsg_YouCannotEquipThisItem);
+        if (place == ItemSlotId.RightHandOrTail)
+            place = !IsFree(ItemSlotId.RightHand) && isIskai && IsFree(ItemSlotId.Tail) ? ItemSlotId.Tail : ItemSlotId.RightHand;
+        else if (place == ItemSlotId.RightFinger && !IsFree(place) && IsFree(ItemSlotId.LeftFinger))
+            place = ItemSlotId.LeftFinger;
+        else if (place == ItemSlotId.LeftFinger && !IsFree(place) && IsFree(ItemSlotId.RightFinger))
+            place = ItemSlotId.RightFinger;
+
+        if (isBroken) return (ItemSlotId.None, Base.SystemText.InvMsg_ThisItemIsBroken);
+        if (!item.Class.IsAllowed(sheet.PlayerClass)) return (ItemSlotId.None, Base.SystemText.InvMsg_ThisCharacterHasTheWrongClassForThisItem);
+        int hands = item.Hands + HandsAndTail.Where(x => x != place && !IsFree(x)).Sum(x => _game.Assets.LoadItem(sheet.Inventory.GetSlot(x).Item).Hands);
+        return hands > (isIskai ? 3 : 2) ? (ItemSlotId.None, Base.SystemText.InvMsg_NotEnoughHandsFree) : (place, TextId.None);
+    }
+
+    /// <summary>
+    /// Every thing on eight people who wear ten sets of other things. A knife of the Iskai disappeared on whoever had no tail, and the second
+    /// ring for the same finger changed places with the first one instead of going to the other finger
+    /// </summary>
+    [GameDataFact]
+    public void EveryThingFindsItsPlaceTest()
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        var things = Enum.GetValues<Base.Item>().Select(x => _game.Assets.LoadItem((ItemId)x)).Where(x => x != null).ToList();
+        (ItemSlotId Place, Base.Item Item)[][] sets =
+        [
+            [],
+            [(ItemSlotId.RightHand, Base.Item.Sword)],
+            [(ItemSlotId.LeftHand, Base.Item.RoundShield)],
+            [(ItemSlotId.RightHand, Base.Item.Sword), (ItemSlotId.LeftHand, Base.Item.RoundShield)],
+            [(ItemSlotId.RightHand, Base.Item.TwoHander)],
+            [(ItemSlotId.RightHand, Base.Item.IskaiSword), (ItemSlotId.LeftHand, Base.Item.IskaiShield), (ItemSlotId.Tail, Base.Item.BigIskaiDagger)],
+            [(ItemSlotId.RightHand, Base.Item.IskaiLance), (ItemSlotId.Tail, Base.Item.BigIskaiDagger)],
+            [(ItemSlotId.RightFinger, Base.Item.IceRing)],
+            [(ItemSlotId.LeftFinger, Base.Item.GoldRing)],
+            [(ItemSlotId.RightFinger, Base.Item.IceRing), (ItemSlotId.LeftFinger, Base.Item.GoldRing), (ItemSlotId.Head, Base.Item.LeatherCap), (ItemSlotId.Neck, Base.Item.GoldChain)]
+        ];
+
+        IText shown = null;
+        _game.Exchange.Attach(new HoverListener(x => shown = x ?? shown));
+        var wrong = new List<string>();
+        int count = 0;
+        foreach (var who in (Base.PartyMember[])[Base.PartyMember.Tom, Base.PartyMember.Rainer, Base.PartyMember.Drirr, Base.PartyMember.Sira,
+            Base.PartyMember.Mellthas, Base.PartyMember.Khunag, Base.PartyMember.Siobhan, Base.PartyMember.Harriet])
+        {
+            var id = new InventoryId((PartyMemberId)who);
+            var sheet = (CharacterSheet)_game.State.GetSheet(id.ToSheetId());
+            var places = sheet.Inventory.EnumerateAll().Where(x => !x.Id.Slot.IsSpecial()).ToList();
+            foreach (var set in sets.Where(x => sheet.Race == PlayerRace.Iskai || x.All(y => y.Place != ItemSlotId.Tail)))
+            foreach (var item in things.Where(x => set.Length == 0 || x.SlotType != ItemSlotId.None))
+            foreach (bool isBroken in (bool[])[false, true])
+            {
+                foreach (var slot in places) slot.Clear();
+                foreach (var (place, thing) in set) sheet.Inventory.GetSlot(place).Set(thing, 1);
+                sheet.Inventory.Slots[0].Set(item.Id, 1, isBroken ? ItemSlotFlags.Broken : 0);
+                Raise(new InventoryChangedEvent(id));
+                _game.Do(new InventorySwapEvent(id, ItemSlotId.Slot0)); // Some things have something to say first
+                if (Trade.ItemInHand.Item.IsNone) // Somebody doesn't want to give away the seed and the like (EventSet.InventoryItems)
+                {
+                    Assert.True((item.Flags & ItemFlags.PlotItem) != 0 && item.SlotType == ItemSlotId.None, $"{who} doesn't let go of {item.Id}");
+                    continue;
+                }
+
+                var expected = Expected(sheet, item, isBroken);
+                var before = places.ToDictionary(x => x.Id.Slot, x => x.Item);
+                shown = null;
+                _game.Do(new InventorySwapEvent(id, ItemSlotId.CharacterBody));
+
+                var inHand = Trade.ItemInHand.Item;
+                bool isRight = expected.Place == ItemSlotId.None
+                    ? inHand == item.Id && shown != null && string.Concat(shown.GetBlocks().Select(x => x.Text)) == Text(expected.Reason)
+                    : sheet.Inventory.GetSlot(expected.Place).Item == item.Id && inHand == before[expected.Place];
+                isRight &= places.All(x => x.Id.Slot == expected.Place || x.Item == before[x.Id.Slot]);
+                if (!isRight)
+                    wrong.Add($"{who} [{string.Join(", ", set.Select(x => x.Item))}] {item.Id}{(isBroken ? "!" : "")}: not {expected.Place} {expected.Reason}, in the hand {inHand}, {string.Join(" ", places.Where(x => !x.Item.IsNone).Select(x => $"{x.Id.Slot}={x.Item}"))}, {(shown == null ? "" : string.Concat(shown.GetBlocks().Select(x => x.Text)))}");
+                count++;
+
+                foreach (var slot in places) slot.Clear(); // Empties the hand
+                if (!Trade.ItemInHand.Item.IsNone)
+                    _game.Do(new InventorySwapEvent(id, ItemSlotId.Slot0));
+            }
+        }
+
+        Assert.True(wrong.Count == 0, $"{wrong.Count} of {count}: {string.Join("; ", wrong.Take(12))}");
+        Assert.True(count > 20000, $"{count} tries");
+    }
+
+    /// <summary>With both fingers taken the clicked ring is the one that changes places</summary>
+    [GameDataTheory]
+    [InlineData(ItemSlotId.LeftFinger, ItemSlotId.LeftFinger)]
+    [InlineData(ItemSlotId.RightFinger, ItemSlotId.RightFinger)]
+    [InlineData(ItemSlotId.CharacterBody, ItemSlotId.RightFinger)]
+    public void ThirdRingTest(ItemSlotId clicked, ItemSlotId place)
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        Tom.GetSlot(ItemSlotId.LeftFinger).Set(Base.Item.GoldRing, 1);
+        Tom.GetSlot(ItemSlotId.RightFinger).Set(Base.Item.IceRing, 1);
+        Tom.Slots[0].Set(Base.Item.FireRing, 1);
+        Changed();
+        var old = Tom.GetSlot(place).Item;
+        Raise(new InventorySwapEvent(TomId, ItemSlotId.Slot0));
+        Raise(new InventorySwapEvent(TomId, clicked));
+        Assert.Equal((ItemId)Base.Item.FireRing, Tom.GetSlot(place).Item);
+        Assert.Equal(old, Trade.ItemInHand.Item);
+    }
+
+    /// <summary>No thing of the game is only for men or only for women, but the rule is there (Do_put_item_in_char)</summary>
+    [GameDataTheory]
+    [InlineData(Genders.Male, true)]
+    [InlineData(Genders.Female, false)]
+    public void ThingsForOneSexTest(Genders allowed, bool isWorn)
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        var sword = _game.Assets.LoadItem(Base.Item.Sword);
+        var before = sword.AllowedGender;
+        IText shown = null;
+        _game.Exchange.Attach(new HoverListener(x => shown = x ?? shown));
+        try
+        {
+            sword.AllowedGender = allowed;
+            Tom.Slots[0].Set(Base.Item.Sword, 1);
+            Changed();
+            Raise(new InventorySwapEvent(TomId, ItemSlotId.Slot0));
+            Raise(new InventorySwapEvent(TomId, ItemSlotId.CharacterBody));
+            Assert.Equal(isWorn, Tom.GetSlot(ItemSlotId.RightHand).Item == Base.Item.Sword);
+            if (!isWorn)
+                Assert.Equal(Text(Base.SystemText.InvMsg_ThisCharacterHasTheWrongGenderForThisItem), string.Concat(shown.GetBlocks().Select(x => x.Text)));
+        }
+        finally { sword.AllowedGender = before; }
+    }
+
+    /// <summary>In saved games of older versions somebody without a tail can wear a knife there. Nobody can see it, and it counted in fights</summary>
+    [GameDataTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HiddenTailTest(bool hasRoom)
+    {
+        GoTo(Base.Map.TorontoBegin, 33, 77);
+        Inventory Of(Base.PartySheet x) => ((CharacterSheet)_game.State.GetSheet(x)).Inventory;
+        foreach (var x in (Base.PartySheet[])[Base.PartySheet.Tom, Base.PartySheet.Drirr])
+        {
+            Of(x).GetSlot(ItemSlotId.RightHand).Clear();
+            Of(x).GetSlot(ItemSlotId.Tail).Set(Base.Item.BradirsStiletto, 1);
+        }
+
+        for (int i = 0; i < (int)ItemSlotId.NormalSlotCount; i++)
+            if (hasRoom && i == 3) Tom.Slots[i].Clear(); else Tom.Slots[i].Set(Base.Item.LargeDagger, 1);
+
+        Raise(new SaveGameEvent(SaveSlot, "tail"));
+        try
+        {
+            Raise(new LoadGameEvent(SaveSlot));
+            _game.Run(1);
+        }
+        finally { File.Delete(_game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{SaveSlot:D3}")); }
+
+        Assert.True(Of(Base.PartySheet.Tom).GetSlot(ItemSlotId.Tail).Item.IsNone);
+        Assert.Equal((ItemId)Base.Item.BradirsStiletto, Tom.GetSlot(hasRoom ? (ItemSlotId)3 : ItemSlotId.RightHand).Item);
+        Assert.Equal((ItemId)Base.Item.BradirsStiletto, Of(Base.PartySheet.Drirr).GetSlot(ItemSlotId.Tail).Item); // He has one
     }
 
     /// <summary>A machine makes a longer blade of the one that is used. It also takes the one in the hand (Change_Used_Item_event)</summary>
@@ -266,7 +441,7 @@ public class ThingsTests
         Raise(new ContextMenuEvent(default, new LiteralText("Menu"),
         [
             new ContextMenuOption(new LiteralText("Not now"), new HoverTextEvent(new LiteralText("Why")), ContextMenuGroup.Actions, true),
-            new ContextMenuOption(new LiteralText("Now"), null, ContextMenuGroup.Actions)
+            new ContextMenuOption(new LiteralText("Now"), new StopClockEvent(), ContextMenuGroup.Actions)
         ]));
 
         void Click(int number)

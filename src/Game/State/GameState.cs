@@ -850,6 +850,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             Info(spells);
         if (MapFlagRepair.Repair(loaded, Assets) is { } report)
             Info(report);
+        if (HiddenTailRepair.Repair(loaded) is { } tails)
+            Info(tails);
 
         EndSession();
         _game = loaded;
