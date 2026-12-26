@@ -31,7 +31,8 @@ public class StatusConditionTicker : GameComponent
         foreach (var x in party.StatusBarOrder.Where(x => Has(x, PlayerConditions.Poisoned) && !Has(x, PlayerConditions.Unconscious)).ToList())
             Hurt(x, Math.Max(1, random.Generate(MaxPoisonDamage + 1))); // So 1 comes up twice as often
 
-        if (_growsTired() && state.Time.Hour % 2 == 1)
+        // The hours count in a scene as well, but only afterwards anybody notices
+        if (_growsTired() && state.Time.Hour % 2 == 1 && !TryResolve<IEventManager>().IsInScript())
             CheckTiredness(party, state.HoursSinceResting);
     }
 

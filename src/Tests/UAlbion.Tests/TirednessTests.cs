@@ -1,6 +1,12 @@
 using System.Linq;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Sheets;
+using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Game;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
 using Xunit;
@@ -11,6 +17,27 @@ namespace UAlbion.Tests;
 [Collection(GameDataCollection.Name)]
 public class TirednessTests
 {
+    /// <summary>In the middle of a scene nobody says that he is tired, and nobody collapses (Do_camp_logic). The hours count all the same</summary>
+    [GameDataFact]
+    public void NobodyIsTiredInAScene()
+    {
+        var player = new WildernessPlayer("Drirr");
+        player.SetTime(8);
+        player.Hours(24);
+        var end = new AlbionTaskCore("End of the scene");
+        player.Game.Exchange.Attach(new AdHocComponent("scene", x => x.OnAsync<WaitForClickEvent>(_ => end.UntypedTask)));
+        var scene = new ScriptEventSet(new ScriptId(AssetType.Script, 1), default, [new EventNode(0, new WaitForClickEvent())]);
+        player.Game.Exchange.Raise(new TriggerChainEvent(scene, 0, new EventSource(MapId.None, TriggerType.Default)), null);
+        Assert.True(player.Game.Exchange.Resolve<IEventManager>().IsInScript());
+        player.Hours(4);
+        Assert.Equal(0, player.CountMessages(Base.SystemText.Misc_EveryoneIsGettingTired));
+        Assert.Equal(28, player.Game.State.HoursSinceResting);
+        end.Complete();
+        Assert.False(player.Game.Exchange.Resolve<IEventManager>().IsInScript());
+        player.Hours(4);
+        Assert.Equal(2, player.CountMessages(Base.SystemText.Misc_EveryoneIsGettingTired));
+    }
+
     [GameDataFact] // H4 to H6
     public void TirednessTest()
     {

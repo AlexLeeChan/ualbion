@@ -479,7 +479,7 @@ public class Npc2D : GameComponent
     }
 
     (int X, int Y)? PartySquare => TryResolve<IMapManager>()?.Current?.PartyPosition;
-    bool IsInScript => TryResolve<IEventManager>()?.Contexts.Any(x => x.EventSet is ScriptEventSet) == true;
+    bool IsInScript => TryResolve<IEventManager>().IsInScript();
 
     bool CanSee((int X, int Y) party)
     {
