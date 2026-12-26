@@ -1,0 +1,111 @@
+﻿using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using UAlbion.Api.Eventing;
+using UAlbion.Core;
+using UAlbion.Core.Events;
+using UAlbion.Core.Veldrid.Events;
+using UAlbion.Core.Visual;
+using UAlbion.Formats.Config;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
+using UAlbion.Game.Gui.Status;
+using UAlbion.Game.Input;
+using UAlbion.Game.Tests;
+using UAlbion.Game.Veldrid.Input;
+using Veldrid.Sdl2;
+
+namespace UAlbion.Tests;
+
+/// <summary>The game with the mouse as it is in the real one: a pointer in pixels of the window, buttons that are pressed, held and released, and everything that listens to them</summary>
+sealed class MouseGame
+{
+    readonly List<MouseButtonEvent> _buttons = [];
+    MouseButton _down;
+    Vector2 _pointer;
+
+    public HeadlessGame Game { get; } = new(true);
+    public EventExchange Exchange => Game.Exchange;
+    public InputManager Input { get; } = new();
+    public CursorManager Cursor { get; } = new();
+    public List<IEvent> Deeds { get; } = []; // What the party does because of the mouse
+
+    // Over a text at the top, the map, a portrait, the middle of the status bar, two corners, and beside the picture of the original in a wide window
+    public static readonly (int X, int Y)[] Places = [(180, 12), (180, 120), (60, 100), (18, 215), (270, 215), (3, 3), (356, 188), (-20, 100), (375, 60)];
+
+    public MouseGame(string map, int width = 1920, int height = 1080)
+    {
+        Resize(width, height);
+        ((MockCursorManager)Exchange.Resolve<ICursorManager>()).Remove();
+        Exchange.Attach(Cursor).Attach(new SelectionManager()).Attach(Input
+            .RegisterInputMode(InputMode.World2D, new World2DInputMode())
+            .RegisterInputMode(InputMode.ContextMenu, new ContextMenuInputMode())
+            .RegisterMouseMode(MouseMode.Normal2D, new Normal2DMouseMode())
+            .RegisterMouseMode(MouseMode.Normal3D, new Normal3DMouseMode())
+            .RegisterMouseMode(MouseMode.MouseLook, new MouseLookMouseMode())
+            .RegisterMouseMode(MouseMode.RightButtonHeld, new RightButtonHeldMouseMode())
+            .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode())
+            .RegisterMouseMode(MouseMode.Film, new FilmMouseMode()));
+        Exchange.Attach(new InputBinder()).Attach(new StatusBar()).Attach(new UAlbion.Game.Gui.Controls.ContextMenu());
+        Game.Do($"new_game {map}");
+        Game.Do("dismiss_message");
+        for (byte i = 0; i < 96; i++) // Nobody comes along and begins to talk
+            Raise(new NpcOffEvent(i));
+        Game.Run(0.3f);
+        Game.Observer.Errors.Clear();
+        Exchange.Attach(new AdHocComponent("deeds", x =>
+        {
+            x.On<PartyMoveEvent>(Deeds.Add);
+            x.On<PartyMove3DEvent>(e => { if (e.Velocity != Vector2.Zero || e.Yaw != 0) Deeds.Add(e); });
+            x.On<PartyTurn3DEvent>(Deeds.Add);
+            x.On<PartyLook3DEvent>(Deeds.Add);
+            x.On<InventoryOpenEvent>(Deeds.Add);
+            x.On<SetPartyLeaderEvent>(Deeds.Add);
+            x.On<PushMouseModeEvent>(Deeds.Add);
+        }));
+    }
+
+    public IGameWindow Window => Exchange.Resolve<IGameWindow>();
+    public void Raise(IEvent e) => Exchange.Raise(e, null);
+    public void Resize(int width, int height) => ((GameWindow)Window).ResizeWindow(width, height);
+
+    /// <summary>One picture of the game</summary>
+    public void Frame()
+    {
+        Raise(new MouseInputEvent
+        {
+            DeltaSeconds = 1 / 30.0f,
+            MousePosition = _pointer,
+            MouseEvents = _buttons.ToList(),
+            Snapshot = new InputSnapshot { MousePosition = _pointer, MouseDown = _down }
+        });
+        _buttons.Clear();
+        Game.Run(0.03f);
+        Raise(new PrepareFrameEvent());
+    }
+
+    public void Frames(int count) { for (int i = 0; i < count; i++) Frame(); }
+
+    /// <param name="place">In points of the original</param>
+    public void Point((int X, int Y) place)
+    {
+        _pointer = Window.NormToPixel(Window.UiToNorm(new Vector2(place.X + 0.5f, place.Y + 0.5f)));
+        Raise(new SetCursorPositionEvent((int)_pointer.X, (int)_pointer.Y));
+        Frame();
+    }
+
+    public void Press(MouseButton button = MouseButton.Left) { _down |= button; _buttons.Add(new MouseButtonEvent(0, 0, button, true, 1)); Frame(); }
+    public void Release(MouseButton button = MouseButton.Left) { _down &= ~button; _buttons.Add(new MouseButtonEvent(0, 0, button, false, 1)); Frame(); }
+    public void Click(MouseButton button = MouseButton.Left) { Press(button); Release(button); }
+    public void Type(Key key, ModifierKeys modifiers = ModifierKeys.None)
+    {
+        foreach (bool isDown in (bool[])[true, false])
+            Raise(new KeyboardInputEvent { KeyEvents = [new KeyEvent(0, 0, isDown, false, key, default, modifiers)], InputEvents = [] });
+        Frame();
+    }
+}

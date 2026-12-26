@@ -87,10 +87,9 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     void SetCursor(SpriteId cursorId)
     {
         var window = Resolve<IGameWindow>();
-        var config = Assets.GetAssetInfo(cursorId);
 
         CursorId = cursorId;
-        var hotspot = CursorHotspot.Parse(config?.GetProperty(Hotspot, null));
+        var hotspot = CursorHotspot.Parse(Assets.GetAssetProperty(cursorId, Hotspot)); // From whoever knows it. A mod with other pictures doesn't have to repeat it
         _hotspot = hotspot == null
             ? Vector2.Zero
             : window.GuiScale * new Vector2(hotspot.X, hotspot.Y);
