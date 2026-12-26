@@ -1,4 +1,5 @@
 ﻿using UAlbion.Api.Eventing;
+using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
@@ -63,7 +64,11 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         }
 
         // Remove old map
+        bool hadMap = Current != null;
         RemoveAllChildren();
+        Current = null;
+        if (hadMap)
+            Raise(new GarbageCollectionEvent()); // Its pictures take hundreds of MB with HD. Nobody notices the moment here, and otherwise they would only be given back long after the next maps have come
 
         var map = BuildMap(mapId);
         Current = map;
