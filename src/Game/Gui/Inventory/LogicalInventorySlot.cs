@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Formats.Assets.Inv;
@@ -283,28 +284,26 @@ public class LogicalInventorySlot : UiElement
             return;
         }
 
+        var whyNot = inventoryManager.WhyNotUse(_id);
+        ContextMenuOption Option(TextId name, IEvent e) => new(
+            S(name, !whyNot.IsNone),
+            whyNot.IsNone ? e : new HoverTextEvent(tf.Format(whyNot)),
+            ContextMenuGroup.Actions,
+            !whyNot.IsNone);
+
         if (item.TypeId == ItemType.Document && _id.Id.Type == InventoryType.Player)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_Read),
-                new ReadItemEvent(_id),
-                ContextMenuGroup.Actions));
+            options.Add(Option(Base.SystemText.InvPopup_Read, new ReadItemEvent(_id)));
         }
 
-        if (item.TypeId == ItemType.SpellScroll && _id.Id.Type == InventoryType.Player)
+        if (item.TypeId == ItemType.SpellScroll && _id.Id.Type == InventoryType.Player && TryResolve<Game.Combat.ICombatManager>()?.IsFighting != true)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_LearnSpell),
-                new ReadSpellScrollEvent(_id),
-                ContextMenuGroup.Actions));
+            options.Add(Option(Base.SystemText.InvPopup_LearnSpell, new ReadSpellScrollEvent(_id)));
         }
 
         if (item.TypeId == ItemType.Drink && _id.Id.Type == InventoryType.Player)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_Drink),
-                new DrinkItemEvent(_id),
-                ContextMenuGroup.Actions));
+            options.Add(Option(Base.SystemText.InvPopup_Drink, new DrinkItemEvent(_id)));
         }
 
         // The generic "Use" verb (torches, tools, quest items): offered when the item has a
@@ -314,10 +313,7 @@ public class LogicalInventorySlot : UiElement
             && item.TypeId is not (ItemType.Document or ItemType.SpellScroll or ItemType.Drink)
             && (TryResolve<IInventoryManager>()?.HasUseChain(item.Id) ?? false))
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.InvPopup_Use),
-                new UseItemEvent(_id),
-                ContextMenuGroup.Actions));
+            options.Add(Option(Base.SystemText.InvPopup_Use, new UseItemEvent(_id)));
         }
 
         if (item.TypeId == ItemType.HeadsUpDisplayItem && _id.Id.Type == InventoryType.Player)

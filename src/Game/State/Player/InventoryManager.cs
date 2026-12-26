@@ -971,7 +971,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     public TextId WhyNotActivateSpecial(InventorySlotId id)
     {
         var slot = _getInventory(id.Id).GetSlot(id.Slot);
-        if (TryResolve<UAlbion.Game.Combat.ICombatManager>()?.IsFighting == true)
+        if (IsFighting)
             return Base.SystemText.InvPopup_NotDuringCombat;
         if ((slot.Flags & ItemSlotFlags.Broken) != 0)
             return Base.SystemText.InvMsg_ItemIsBroken;
@@ -979,6 +979,16 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         var active = TryResolve<IGameState>()?.ActiveItems ?? 0;
         return SpecialItems.Any(x => x.Item == slot.Item && (active & x.Flag) != 0) ? Base.SystemText.InvMsg_ThisItemIsAlreadyActivated : TextId.None;
     }
+
+    public TextId WhyNotUse(InventorySlotId id)
+    {
+        var slot = _getInventory(id.Id).GetSlot(id.Slot);
+        if (IsFighting && _getItem(slot.Item)?.TypeId != ItemType.Drink)
+            return Base.SystemText.InvPopup_NotDuringCombat;
+        return (slot.Flags & ItemSlotFlags.Broken) != 0 ? Base.SystemText.InvMsg_ItemIsBroken : TextId.None;
+    }
+
+    bool IsFighting => TryResolve<UAlbion.Game.Combat.ICombatManager>()?.IsFighting == true;
 
     void OnActivateItem(ActivateItemEvent e)
     {
@@ -1060,10 +1070,16 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return;
 
         var item = _getItem(slot.Item);
-        if (item.TypeId != ItemType.Drink)
+        if (item.TypeId != ItemType.Drink || !WhyNotUse(e.SlotId).IsNone)
             return;
 
-        var result = await RaiseQueryA(new PartyMemberPromptEvent(Base.SystemText.InvMsg_WhoShouldDrinkThis));
+        // Whoever falls in a fight is out of it until its end, so nothing is wasted on him (Healable_member_evaluator)
+        var refusals = IsFighting
+            ? Resolve<IParty>().StatusBarOrder
+                .Where(x => (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) != 0)
+                .ToDictionary(x => x.Id, _ => (TextId)Base.SystemText.Misc_IsTooHurtToBeHealed)
+            : [];
+        var result = await RaiseQueryA(new PartyMemberPromptEvent(Base.SystemText.InvMsg_WhoShouldDrinkThis) { Refusals = refusals });
 
         if (result == PartyMemberId.None)
             return;
@@ -1188,7 +1204,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return AlbionTask.CompletedTask;
 
         var item = _getItem(slot.Item);
-        if (item.TypeId != ItemType.Document)
+        if (item.TypeId != ItemType.Document || !WhyNotUse(e.SlotId).IsNone)
             return AlbionTask.CompletedTask;
 
         return TriggerItemChain(item.Id);
@@ -1200,7 +1216,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     {
         var inv = _getInventory(e.SlotId.Id);
         var slot = inv.GetSlot(e.SlotId.Slot);
-        if (slot.Item.Type != AssetType.Item)
+        if (slot.Item.Type != AssetType.Item || !WhyNotUse(e.SlotId).IsNone)
             return AlbionTask.CompletedTask;
 
         var item = _getItem(slot.Item);
@@ -1226,7 +1242,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
             return;
 
         var item = _getItem(slot.Item);
-        if (item.TypeId != ItemType.SpellScroll)
+        if (item.TypeId != ItemType.SpellScroll || !WhyNotUse(e.SlotId).IsNone)
             return;
 
         var spell = Assets.LoadSpell(item.Spell);
