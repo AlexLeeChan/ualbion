@@ -54,7 +54,7 @@ public class ResizeTests
     [
         "main menu", "options", "extras", "save", "picture of the menu", "new extras", "new options", "new save",
         "text", "question", "number", "quantity", "person", "word", "map number", "positions", "list", "thing",
-        "backpack", "backpack 2", "backpack 3", "chest", "door", "things after a fight", "details", "fight", "talk", "menu of a place", "map", "town", "rest", "land"
+        "backpack", "backpack 2", "backpack 3", "chest", "door", "things after a fight", "details", "fight", "talk", "menu of a place", "map", "town", "rest", "land", "in the hand"
     ];
 
     void Open(string screen)
@@ -98,6 +98,13 @@ public class ResizeTests
             case "town": _game.Do("new_game Map.Jirinaar 45 54"); _game.Do("set_special_item_active Item.Compass true"); Attach(new Compass()); break;
             case "rest": Attach(new RestingScreen()); break;
             case "land": Raise(new HoverTextEvent(Text("Something"))); Raise(new DescriptionTextEvent(Text("A description at the bottom, long enough for two lines of the status bar"))); break;
+            case "in the hand": // The real pointer, with seven torches
+                if (_game.Exchange.Resolve<UAlbion.Game.Input.ICursorManager>() is MockCursorManager mock)
+                    mock.Remove();
+                Attach(new UAlbion.Game.Veldrid.Input.CursorManager());
+                Raise(new SetCursorEvent(Base.CoreGfx.Cursor));
+                Raise(new SetHeldItemCursorEvent((SpriteId)Base.ItemGfx.ItemSprites, 3, 1, 7, false));
+                break;
             default: throw new ArgumentOutOfRangeException(nameof(screen), screen, null);
         }
 
@@ -106,6 +113,10 @@ public class ResizeTests
 
     void Close()
     {
+        Raise(new SetHeldItemCursorEvent(SpriteId.None, 0, 0, 0, false));
+        Raise(new ShowCursorEvent(false));
+        Raise(new PrepareFrameEvent());
+        Raise(new ShowCursorEvent(true));
         (_attached as Component)?.Remove();
         _attached = null;
         foreach (var window in _game.Windows.Reverse().ToList())
@@ -135,6 +146,7 @@ public class ResizeTests
             Raise(new LayoutEvent());
         }
 
+        Raise(new SetCursorPositionEvent(300, 200));
         Raise(new PrepareFrameEvent());
         var window = _game.Exchange.Resolve<IGameWindow>();
         var batches = _game.Exchange.AllSubscribers

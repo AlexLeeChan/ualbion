@@ -34,7 +34,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     int _heldItemCount;
     bool _heldItemCountUsesTenths;
 
-    int _lastAmount;
+    (string Text, Vector2 Window) _lastAmount; // What the number beside the thing in the hand was built for
     bool _dirty = true;
     bool _showCursor = true;
     // bool _relative;
@@ -183,23 +183,15 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
 
     void RenderItemInHandCursor(IAssetManager assets, IBatchManager<SpriteKey, SpriteInfo> sm, IGameWindow gameWindow, Vector3 normPosition)
     {
-        if (_lastAmount != _heldItemCount)
+        // Its size is a share of the window, so another window needs another one, whatever the number is
+        var amount = (Text: _heldItemId.IsNone ? null : GetAmountText(), gameWindow.Size);
+        if (_lastAmount != amount)
         {
-            var tm = Resolve<ITextManager>();
-            _lastAmount = _heldItemCount;
+            _lastAmount = amount;
             _itemAmountSprite?.Dispose();
-
-            var itemAmountText = GetAmountText();
-            _itemAmountSprite = itemAmountText == null
+            _itemAmountSprite = amount.Text == null
                 ? null
-                : tm.BuildRenderable(new TextBlock(itemAmountText), DrawLayer.MaxLayer, null, this);
-        }
-
-        if (_heldItemId.IsNone)
-        {
-            _itemSprite?.Dispose(); _itemSprite = null;
-            _itemAmountSprite?.Dispose(); _itemAmountSprite = null;
-            return;
+                : Resolve<ITextManager>().BuildRenderable(new TextBlock(amount.Text), DrawLayer.MaxLayer, null, this);
         }
 
         if (_heldItemId.IsNone)
