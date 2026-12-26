@@ -160,6 +160,8 @@ public class MainMenuTests
     [GameDataFact]
     public void EndOfTheStoryTest()
     {
+        if (!System.IO.File.Exists(System.IO.Path.Combine(GameDataFactAttribute.BasePath, "ALBION", "CD", "VIDEO", "CREDITS.SMK"))) return; // Not every copy of the game has the films
+
         var (game, _, watcher) = Start(true);
         var task = game.Exchange.RaiseA(new TeleportEvent(MapId.None, 0, 0, Direction.Unchanged, 255, (byte)MapExitType.EndSequence), null);
         game.Run(0.5f);
