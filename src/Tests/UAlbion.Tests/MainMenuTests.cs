@@ -156,6 +156,25 @@ public class MainMenuTests
         finally { File.Delete(path); }
     }
 
+    /// <summary>
+    /// After the death of the party Escape led from the menu back to the map of the game that was over. The clock stood still, but one could
+    /// open doors and pull handles there
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)] // At the start of the program there is no game either
+    public void EscapeOnlyGoesBackToAGameTest(bool isPlaying, bool isOver, bool goesBack)
+    {
+        var (game, _, _) = Start(isPlaying);
+        if (isOver)
+            game.Exchange.Raise(new GameOverEvent(), null);
+        int back = 0;
+        game.Exchange.Attach(new AdHocComponent("back", x => x.On<PopSceneEvent>(_ => back++))).Attach(new MainMenu());
+        game.Exchange.Raise(new CloseWindowEvent(), null);
+        Assert.Equal(goesBack ? 1 : 0, back);
+    }
+
     /// <summary>At the end of the story the credits run, then there is only the main menu and nothing to continue</summary>
     [GameDataFact]
     public void EndOfTheStoryTest()

@@ -15,7 +15,11 @@ public class MainMenu : Dialog
 {
     public MainMenu() : base(DialogPositioning.Center)
     {
-        On<CloseWindowEvent>(_ => Raise(new PopSceneEvent()));
+        On<CloseWindowEvent>(_ =>
+        {
+            if (Resolve<IGameState>().Loaded) // Otherwise there is nothing to go back to, see the button
+                Raise(new PopSceneEvent());
+        });
     }
 
     protected override void Subscribed()
