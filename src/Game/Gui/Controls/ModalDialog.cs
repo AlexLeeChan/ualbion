@@ -7,6 +7,10 @@ namespace UAlbion.Game.Gui.Controls;
 public class ModalDialog : Dialog
 {
     readonly UiBlocker _blocker;
+
+    /// <summary>For whatever only waits for a click: it counts wherever the pointer is, also beside the window (Wait_4_user)</summary>
+    protected bool TakesEveryClick { get; init; }
+
         
     protected ModalDialog(DialogPositioning position, int depth = 0) : base(position, depth)
         => _blocker = AttachChild(new UiBlocker());
@@ -51,10 +55,11 @@ public class ModalDialog : Dialog
 
                 maxOrder = Math.Max(maxOrder, childElement.Selection(extents, order + 2, context));
             }
-
-            // Add one to prevent a tie between the dialog and its UiBlocker
-            context.AddHit(order + 1, this);
         }
+
+        // Add one to prevent a tie between the dialog and its UiBlocker
+        if (TakesEveryClick || extents.Contains((int)context.UiPosition.X, (int)context.UiPosition.Y))
+            context.AddHit(order + 1, this);
 
         _blocker.Selection(extents, order, context);
         return maxOrder;

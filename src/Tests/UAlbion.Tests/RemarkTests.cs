@@ -108,7 +108,7 @@ public class RemarkTests(ITestOutputHelper output)
                 {
                     var window = Windows(game).OfType<TextDialog>().SingleOrDefault();
                     wasSeen |= window != null;
-                    (int, int) place = window == null ? (180, 100) : clicks % 2 == 0 ? (180, 15) : (100, 12); // On the text that waits
+                    var place = MouseGame.Places[(shown + clicks) % MouseGame.Places.Length]; // Wherever the pointer is
                     game.Point(place);
                     var state = window == null ? null : Texts(window).Select(x => x.ScrollOffset).ToList();
                     game.Click();

@@ -17,7 +17,9 @@ public class ConversationTextWindow : ModalDialog
 
     public ConversationTextWindow(int depth) : base(DialogPositioning.Bottom, depth)
     {
+        TakesEveryClick = true;
         On<UiLeftClickEvent>(e => { Complete(); e.Propagating = false; });
+        On<UiRightClickEvent>(e => { Complete(); e.Propagating = false; });
         On<DismissMessageEvent>(_ => Complete());
 
         _uiText = new UiText(_text).Scrollable();
