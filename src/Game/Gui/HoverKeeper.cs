@@ -40,6 +40,8 @@ public class HoverKeeper : GameComponent
                 Raise(new SetCursorEvent(TryResolve<IInventoryManager>()?.ItemInHand.Item.IsNone == false ? Base.CoreGfx.CursorSmall : Base.CoreGfx.Cursor));
             _isGolden = false;
         });
+        // A reason belongs to the screen where it was given
+        On<SetSceneEvent>(_ => Clear());
         On<HoverRefreshEvent>(e =>
         {
             Forget();
@@ -49,7 +51,13 @@ public class HoverKeeper : GameComponent
 
     void Forget()
     {
-        if (!_isOfPointer || _shown == null)
+        if (_isOfPointer)
+            Clear();
+    }
+
+    void Clear()
+    {
+        if (_shown == null)
             return;
 
         Raise(new HoverTextEvent(null));

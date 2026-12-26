@@ -55,6 +55,13 @@ public class StatusBar : Dialog
         _descriptionTextContainer = AttachChild(new FixedPosition(DescriptionArea, descriptionText));
     }
 
+    /// <summary>What was told when this screen was last there doesn't count any more</summary>
+    protected override void Subscribed()
+    {
+        base.Subscribed();
+        _hoverSource.Source = null;
+    }
+
     /// <summary>There is room for three lines. A longer text gets a window of its own, and whoever has something to say then waits until it is closed (Set_Permanent_text_object)</summary>
     async AlbionTask Describe(DescriptionTextEvent e)
     {

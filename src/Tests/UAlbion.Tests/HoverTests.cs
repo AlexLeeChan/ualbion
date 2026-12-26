@@ -83,14 +83,17 @@ public class HoverTests
         int changes = 0;
         var counter = new AdHocComponent("changes", x => x.On<InventoryChangedEvent>(_ => changes++));
         game.Exchange.Attach(counter);
-        for (int i = 0, last = -1; i < 300 && last != changes; i++)
+        int quiet = 0;
+        for (int i = 0; i < 300 && quiet < 10; i++)
         {
-            last = changes;
+            int last = changes;
             System.Threading.Thread.Sleep(10);
             game.Frame();
+            quiet = last == changes ? quiet + 1 : 0;
         }
 
         counter.Remove();
+        Assert.Equal(10, quiet);
     }
 
     static void Leave(MouseGame game) => game.Point((-900, -900));
@@ -254,11 +257,14 @@ public class HoverTests
         ["the shop is closed"] = ("shop", g => Slot(g, InventoryType.Merchant, 3), g => g.Raise(new InventoryCloseEvent())),
         ["the door is left"] = ("locked door", g => g.Find(x => x is Button && IsInLock(x)), g => g.Raise(new InventoryCloseEvent())),
         ["the positions are left"] = ("positions", _ => (126, 50), g => g.Raise(new InventoryOpenEvent(Base.PartyMember.Drirr))),
+        ["a position is taken"] = ("positions", _ => (126, 50), g => { g.Click(); g.Frames(5); }),
         ["a window comes"] = ("backpack", g => Slot(g, InventoryType.Player, 3), g => Ask(g, new YesNoPromptEvent(new StringId(Base.SystemText.InvMsg_ReallyThrowThisItemAway)))),
         ["a window comes and goes"] = ("backpack", g => Slot(g, InventoryType.Player, 3), g => { g.Raise(new ShowMessageEvent(Base.SystemText.InvMsg_ThisIsAVitalItem)); g.Frames(2); g.Raise(new DismissMessageEvent()); }),
         ["a menu comes and goes"] = ("backpack", g => Slot(g, InventoryType.Player, 3), g => { g.Click(Veldrid.Sdl2.MouseButton.Right); g.Frames(3); g.Raise(new CloseWindowEvent()); }),
         ["a question is answered"] = ("who", _ => (142, 62), g => g.Raise(new RespondEvent(2))),
-        ["the spells are scrolled"] = ("spells", _ => (180, 86), g => { for (int i = 0; i < 3; i++) g.Raise(new ScrollWindowEvent(1, 0)); }),
+        ["the spells are scrolled"] = ("spells", _ => (230, 86), g => { for (int i = 0; i < 3; i++) g.Raise(new ScrollWindowEvent(1, 0)); }),
+        // There over the bar. The letters of a row are made anew, and what the pointer was on is gone then
+        ["the names of spells are scrolled"] = ("spells", _ => (180, 86), g => g.Raise(new ScrollWindowEvent(3, 0))),
         ["the things are scrolled"] = ("much after a fight", _ => (34, 46), g => g.Raise(new ScrollWindowEvent(1, 0))),
         ["somebody is hurt"] = ("map in 2D", _ => (18, 215), g => g.Raise(new DataChangeEvent(Base.PartyMember.Tom, ChangeProperty.Health, NumericOperation.SubtractAmount, 3))),
         ["a fight begins"] = ("map in 2D", _ => (18, 215), g => g.Raise(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon))),
@@ -309,6 +315,74 @@ public class HoverTests
         game.Raise(new HoverTextEvent(new LiteralText("No room")));
         game.Frames(5);
         Assert.Equal("No room", Text(game));
+    }
+
+    /// <summary>Windows and the menus empty the line when they close, also those that lie beside the pointer</summary>
+    [GameDataFact]
+    public void AnEmptiedLineIsWrittenAgain()
+    {
+        var game = Open("backpack");
+        Settle(game);
+        var before = LookAnew(game, Slot(game, InventoryType.Player, 3));
+        Assert.StartsWith("\"sword\"", before, StringComparison.Ordinal);
+        game.Raise(new HoverTextEvent(null));
+        Assert.Equal("", Text(game));
+        game.Frame();
+        Assert.Equal(before, Look(game));
+    }
+
+    /// <summary>Every screen has its own bar, and that of the backpack sleeps as long as the map is there</summary>
+    [GameDataFact]
+    public void ABarThatComesBackIsEmpty()
+    {
+        var game = Open("backpack");
+        Settle(game);
+        LookAnew(game, (300, 180));
+        var bar = Bar(game);
+        game.Raise(new HoverTextEvent(new LiteralText("No room")));
+        Assert.Equal("No room", Text(game));
+        bar.IsActive = false;
+        game.Frame();
+        bar.IsActive = true;
+        Assert.Equal("", Text(game));
+    }
+
+    [GameDataTheory]
+    [InlineData("backpack")]
+    [InlineData("shop")]
+    public void AReasonStaysInItsScreen(string screen)
+    {
+        var game = Open(screen);
+        game.Point((300, 180)); // Nothing is there, on the map neither
+        Settle(game);
+        game.Raise(new HoverTextEvent(new LiteralText("No room")));
+        game.Frames(3);
+        Assert.Equal("No room", Text(game));
+        game.Raise(new InventoryCloseEvent());
+        game.Frames(3);
+        Assert.Equal("", Text(game));
+    }
+
+    /// <summary>During a round the window of the fight is switched off. Meanwhile the pointer goes elsewhere</summary>
+    [GameDataTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NothingStaysLitAfterARound(bool isButton)
+    {
+        var game = Open("fight");
+        Settle(game);
+        var dark = LookAnew(game, (300, 180));
+        bool IsTile(IComponent x) => x is Button && FindTile(x) is { } tile && Field<int>(tile, "_tileIndex") == 21;
+        var place = isButton ? game.Find(x => x == Field<Button>(game.Exchange.AllSubscribers.OfType<CombatDialog>().First(), "_startRoundButton")) : game.Find(IsTile);
+        Assert.NotEqual(dark, LookAnew(game, place));
+        game.Raise(new CombatDialog.ShowCombatDialogEvent(false));
+        game.Frames(3);
+        game.Point((300, 180));
+        game.Frames(3);
+        game.Raise(new CombatDialog.ShowCombatDialogEvent(true));
+        game.Frames(1);
+        Assert.Equal(dark, Look(game));
+        Assert.NotEqual(dark, LookAnew(game, place));
     }
 
     static bool IsInLock(IComponent x)

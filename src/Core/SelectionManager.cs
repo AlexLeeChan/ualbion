@@ -20,6 +20,7 @@ public class SelectionManager : ServiceComponent<ISelectionManager>, ISelectionM
     readonly Func<object, IComponent> _blurSelectorDelegate;
     bool _isAgain; // Everything counts as new the next time
     bool _isRefreshing;
+    readonly List<WeakReference<IComponent>> _switchedOff = []; // While the pointer was over them. Most of them never come back
 
     public SelectionManager()
     {
@@ -33,8 +34,30 @@ public class SelectionManager : ServiceComponent<ISelectionManager>, ISelectionM
 
     void ForgetWhatIsGone()
     {
+        SayGoodbye();
+        foreach (var x in _selection.Front)
+            if (x is IComponent { IsSubscribed: false } component)
+                _switchedOff.Add(new WeakReference<IComponent>(component));
+
         if (_selection.Front.RemoveAll(static x => x is IComponent { IsSubscribed: false }) > 0)
             Raise(_lostEvent);
+    }
+
+    /// <summary>The window of a fight is only switched off during a round. When it is back, the button that was lit at that time has to learn that the pointer has left</summary>
+    void SayGoodbye()
+    {
+        for (int i = _switchedOff.Count - 1; i >= 0; i--)
+        {
+            if (_switchedOff[i].TryGetTarget(out var component))
+            {
+                if (!component.IsSubscribed)
+                    continue;
+
+                component.Receive(_blurEvent, this);
+            }
+
+            _switchedOff.RemoveAt(i);
+        }
     }
 
     bool IsRefreshing()
