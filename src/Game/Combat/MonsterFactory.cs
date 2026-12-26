@@ -15,9 +15,10 @@ public class MonsterFactory : ServiceComponent<IMonsterFactory>, IMonsterFactory
 
         // No two monsters are quite the same. In the original only the life points really vary: the attributes and
         // skills should as well, but a mistake in keeping them within their limits puts them back to the maximum.
+        // The speed never varies: a few points less would cost most monsters a whole step in every round.
         bool onlyLifePoints = ReadVar(V.User.Debug.OriginalFaults);
         foreach (var attribute in sheet.Attributes.Enumerate())
-            Vary(attribute, onlyLifePoints, true);
+            Vary(attribute, onlyLifePoints || attribute == sheet.Attributes.Speed, true);
 
         foreach (var skill in sheet.Skills.Enumerate())
             Vary(skill, onlyLifePoints, true);
