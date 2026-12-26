@@ -80,7 +80,11 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
 
         });
 
-        On<FastClockEvent>(_ => Update());
+        On<FastClockEvent>(_ =>
+        {
+            if (TryResolve<IClock>() is not { IsRunning: false }) // A monster has attacked in this moment. The next square has to wait
+                Update();
+        });
         On<PartyMoveEvent>(e =>
         {
             // The context alone doesn't say who gives the order: it stays that of the scene while the scene waits, and a key that is

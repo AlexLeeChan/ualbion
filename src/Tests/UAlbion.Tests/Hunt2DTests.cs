@@ -106,6 +106,45 @@ public class Hunt2DTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A monster stops the time when it attacks. The party finished its step in the same moment all the same, so the scene at the
+    /// shrine of Srimalinar began behind the window "Attack!"
+    /// </summary>
+    [GameDataTheory]
+    [InlineData("Map.Nakiridaani")] // Small figures
+    [InlineData("Map.TorontoBegin")] // Large ones
+    public void AnAttackComesBeforeTheNextStep(string map)
+    {
+        var game = Play($"{map} 20 20");
+        var ground = game.Exchange.Resolve<ICollisionManager>();
+        var (x, y) = Enumerable.Range(0, 60 * 60).Select(i => (X: 10 + i % 60, Y: 10 + i / 60)) // Somewhere with a free way to the east
+            .First(q => Enumerable.Range(0, 6).All(i => !ground.IsOccupied(q.X + i, q.Y, q.X + i + 1, q.Y)));
+        for (int i = 0; i < Data(game).Npcs.Count; i++)
+            game.Exchange.Raise(new NpcOffEvent((byte)i), null);
+        game.Do($"party_jump {x} {y}");
+        game.Exchange.Raise(new PartyTurnEvent(Formats.Direction.East), null);
+        var squares = new List<PlayerEnteredTileEvent>();
+        game.Exchange.Attach(new AdHocComponent("squares", x => x.On<PlayerEnteredTileEvent>(squares.Add)));
+        void Tick() => game.Exchange.Raise(new FastClockEvent(1), null);
+        void Walk() => game.Exchange.Raise(new PartyMoveEvent(1, 0), null);
+
+        Walk();
+        Tick();
+        Assert.Single(squares);
+        for (int i = 0; i < 60; i++) // Until it is there
+            Tick();
+
+        Walk();
+        game.Exchange.Raise(new StopClockEvent(), null); // As a monster does that hears of the tick before the party
+        Tick();
+        Assert.Single(squares);
+
+        game.Exchange.Raise(new StartClockEvent(), null);
+        Walk();
+        Tick();
+        Assert.Equal(2, squares.Count); // Afterwards it goes on
+    }
+
+    /// <summary>
     /// Straight at the party, a square with every step, and then the right fight begins: after "Attack!" and not before the two are a
     /// square apart with small figures, or two with large ones
     /// </summary>
