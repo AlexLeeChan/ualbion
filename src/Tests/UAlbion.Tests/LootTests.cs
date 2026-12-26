@@ -104,6 +104,54 @@ public class LootTests
         Assert.Empty(fight.Game.Observer.Errors);
     }
 
+    /// <summary>Whoever wants something can put it on at once. The rules are those of the character screen: nothing broken, a knife of the Iskai into the hand, a second ring on the other finger</summary>
+    [GameDataFact]
+    public void PutOnAtOnce()
+    {
+        var fight = Win(x =>
+        {
+            x.Inventory.Slots[0].Set(Base.Item.Sword, 1, ItemSlotFlags.Broken);
+            x.Inventory.Slots[1].Set(Base.Item.IskaiKnife, 1);
+            x.Inventory.Slots[2].Set(Base.Item.IceRing, 1);
+            x.Inventory.Slots[3].Set(Base.Item.FireRing, 1);
+            x.Inventory.Slots[4].Set(Base.Item.Torch, 1);
+        });
+        var tom = Things(fight, "Tom");
+        ItemSlotId Of(Base.Item x) => fight.Loot.Single(y => y.Item == (ItemId)x).Id.Slot;
+        void PutOn(Base.Item x)
+        {
+            TakeAll(fight, InventoryId.CombatLoot, Of(x));
+            Click(fight, Tom, ItemSlotId.CharacterBody);
+        }
+
+        var place = Of(Base.Item.Sword);
+        PutOn(Base.Item.Sword);
+        Assert.Equal(Base.Item.Sword, Trade(fight).ItemInHand.Item); // It's broken
+        Assert.True(tom.RightHand.Item.IsNone);
+        Assert.True(Trade(fight).PutItemInHandBack()); // The right button
+        Assert.Equal((place, ItemSlotFlags.Broken), (Of(Base.Item.Sword), fight.Loot.Single(x => x.Item == Base.Item.Sword).Flags));
+
+        PutOn(Base.Item.IskaiKnife);
+        PutOn(Base.Item.IceRing);
+        PutOn(Base.Item.FireRing);
+        Assert.True(Trade(fight).ItemInHand.Item.IsNone);
+        Assert.Equal(((ItemId)Base.Item.IskaiKnife, (ItemId)Base.Item.IceRing, (ItemId)Base.Item.FireRing), (tom.RightHand.Item, tom.RightFinger.Item, tom.LeftFinger.Item));
+        Assert.True(tom.GetSlot(ItemSlotId.Tail).Item.IsNone);
+
+        // What he wears goes into the loot, and changes places with something of it
+        fight.Do(new InventoryPickupEvent(null, Tom, ItemSlotId.RightHand));
+        Click(fight, InventoryId.CombatLoot, Of(Base.Item.Torch));
+        Assert.Equal(Base.Item.Torch, Trade(fight).ItemInHand.Item);
+        Click(fight, Tom, tom.BackpackSlots.First(x => x.Item.IsNone).Id.Slot);
+        Assert.Equal([Base.Item.IskaiKnife, Base.Item.Sword], fight.Loot.Select(x => x.Item).OrderBy(x => x == Base.Item.Sword));
+
+        fight.Do(new InventoryCloseEvent());
+        fight.Do(new RespondEvent(1));
+        Assert.True(fight.IsOver);
+        Assert.Equal((0, 0, 1), (Count(fight, "Tom", Base.Item.Sword), Count(fight, "Tom", Base.Item.IskaiKnife), Count(fight, "Tom", Base.Item.Torch)));
+        Assert.Empty(fight.Game.Observer.Errors);
+    }
+
     /// <summary>A fight in the middle of the story: the chain goes on when the party has left the things, not before, and nobody can save so long</summary>
     [GameDataTheory]
     [InlineData(Base.Map.TorontoBegin, SceneId.World2D)]

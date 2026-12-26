@@ -10,6 +10,7 @@ using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game;
@@ -122,7 +123,10 @@ public class OpcodeTests
             Assert.Equal(after.Append(4), save.PermanentMapChanges.Select(x => (int)x.Value));
     }
 
-    /// <summary>The same from the file to the file. Loading what comes out must not change it again</summary>
+    /// <summary>
+    /// The same from the file to the file, together with a knife on a tail that nobody can see (HiddenTailRepair). Loading what comes out must not change
+    /// anything again
+    /// </summary>
     [GameDataTheory]
     [InlineData(0)]
     [InlineData(1)]
@@ -131,6 +135,9 @@ public class OpcodeTests
     {
         var game = NewGame();
         game.State.PermanentMapChanges.Update(Base.Map.Drinno2D, 50, 1, IconChangeType.Chain, default, 4);
+        Inventory Tom() => ((CharacterSheet)game.State.GetSheet(Base.PartySheet.Tom)).Inventory;
+        int free = Tom().BackpackSlots.TakeWhile(x => !x.Item.IsNone).Count();
+        Tom().GetSlot(ItemSlotId.Tail).Set(Base.Item.BradirsStiletto, 1, ItemSlotFlags.Broken);
         PartyRulesTests.WithSavedGame(game, () =>
         {
             var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{PartyRulesTests.SaveSlot}");
@@ -143,10 +150,12 @@ public class OpcodeTests
                 file[at + 9] = (byte)('0' + mark);
             File.WriteAllBytes(path, file);
 
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < 3; i++)
             {
                 game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
                 game.Exchange.FlushQueuedEvents();
+                var knife = Assert.Single(Tom().EnumerateAll(), x => x.Item == Base.Item.BradirsStiletto);
+                Assert.Equal(((ItemSlotId)free, 1, ItemSlotFlags.Broken), (knife.Id.Slot, (int)knife.Amount, knife.Flags));
                 Assert.Equal(23, game.State.PermanentMapChanges.Single(x => x.ChangeType == IconChangeType.Chain && x.MapId == Base.Map.Drinno2D).Value);
                 game.Do($"save_game {PartyRulesTests.SaveSlot} test");
             }
