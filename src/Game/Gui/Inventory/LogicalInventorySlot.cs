@@ -211,6 +211,9 @@ public class LogicalInventorySlot : UiElement
 
     void OnRightClick()
     {
+        if (Resolve<IInventoryManager>().PutItemInHandBack())
+            return;
+
         var inventory = Resolve<IGameState>().GetInventory(_id.Id);
         var slotInfo = inventory.GetSlot(_id.Slot);
         if (slotInfo?.Item.Type != AssetType.Item)

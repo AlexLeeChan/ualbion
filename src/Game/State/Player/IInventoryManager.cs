@@ -20,5 +20,7 @@ public interface IInventoryManager
     /// <param name="canBeTooHeavy">In the original nobody asks for the weight before the party wants to walk. Only our "take all" does</param>
     ushort TryGiveItems(InventoryId id, ItemSlot donor, ushort? amount, bool canBeTooHeavy = true); // Return the number of items that were given
     ushort TryTakeItems(InventoryId id, ItemSlot acceptor, ItemId item, ushort? amount); // Return the number of items that were taken
+    /// <summary>The right button: what is in the hand goes back to where it was taken from. False if there is nothing</summary>
+    bool PutItemInHandBack();
     bool HasUseChain(ItemId itemId); // gates the context menu's generic "Use" verb
 }

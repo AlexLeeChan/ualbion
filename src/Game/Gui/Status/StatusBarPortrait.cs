@@ -77,6 +77,9 @@ public class StatusBarPortrait : UiElement
             return;
 
         e.Propagating = false;
+        if (TryResolve<IInventoryManager>()?.PutItemInHandBack() == true)
+            return;
+
         var party = Resolve<IParty>();
         var window = Resolve<IGameWindow>();
         var cursorManager = Resolve<ICursorManager>();

@@ -78,6 +78,15 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         ItemInHand = new ReadOnlyItemSlot(_hand);
     }
 
+    public bool PutItemInHandBack()
+    {
+        if (_hand.Item.IsNone)
+            return false;
+
+        _ = ReturnItemInHand();
+        return true;
+    }
+
     /// <summary>
     /// The original doesn't let anybody leave the screen while there is something in his hand, and puts it back with the
     /// right button. Here it goes back by itself: to where it was taken from or, when there is something else by now, to

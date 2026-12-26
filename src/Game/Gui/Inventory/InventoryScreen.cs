@@ -7,6 +7,7 @@ using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.State.Player;
 
 namespace UAlbion.Game.Gui.Inventory;
 
@@ -21,6 +22,8 @@ public class InventoryScreen : Dialog
     {
         ArgumentNullException.ThrowIfNull(modeEvent);
         ArgumentNullException.ThrowIfNull(getPage);
+
+        On<UiRightClickEvent>(e => e.Propagating = !Resolve<IInventoryManager>().PutItemInHandBack());
 
         var leftPane =
             modeEvent switch

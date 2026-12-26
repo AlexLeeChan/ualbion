@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Core.Events;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Sheets;
@@ -9,6 +10,9 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
+using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.Gui.Inventory;
+using UAlbion.Game.Gui.Status;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -51,6 +55,42 @@ public class HandTests
         player.Close();
         Assert.False(player.IsScreenOpen);
         AssertHandIsEmpty(player);
+    }
+
+    /// <summary>With the right button, wherever it is clicked. The menus are for an empty hand</summary>
+    [GameDataTheory]
+    [InlineData("slot", 1)]
+    [InlineData("portrait", 1)]
+    [InlineData("screen", 0)]
+    public void TheRightButtonPutsItBackTest(string where, int expectedMenus)
+    {
+        var player = OpenInventory();
+        var torches = Slot(player, "Tom", 7).Set(Base.Item.Torch, 8);
+        Slot(player, "Tom", 5).Set(Base.Item.Sword, 1);
+        int menus = 0;
+        player.Game.Exchange.Attach(new AdHocComponent("menus", x => x.On<ContextMenuEvent>(_ => menus++)));
+        var portrait = new StatusBarPortrait(0);
+        player.Game.Exchange.Attach(portrait);
+        var all = ConversationPlayer.Descendants((Component)player.Game.Exchange.Resolve<Game.State.ISceneManager>().ActiveScene).ToList();
+        IComponent target = where switch
+        {
+            "slot" => ConversationPlayer.Descendants(all.OfType<LogicalInventorySlot>().Single(x => x.ToString().EndsWith("Tom:5", StringComparison.Ordinal))).OfType<Button>().Single(),
+            "portrait" => portrait,
+            _ => all.OfType<InventoryScreen>().Single()
+        };
+
+        void RightClick()
+        {
+            foreach (var e in new IEvent[] { new HoverEvent(), new UiRightClickEvent(), new UiRightReleaseEvent() })
+                target.Receive(e, null);
+        }
+
+        PickUp(player, torches, 5);
+        RightClick();
+        Assert.Equal((8, 0), (torches.Amount, menus));
+        AssertHandIsEmpty(player);
+        RightClick();
+        Assert.Equal(expectedMenus, menus);
     }
 
     [GameDataFact]
