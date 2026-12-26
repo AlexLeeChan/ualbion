@@ -422,22 +422,20 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
             _zoneTypeLookup.Remove(zone.Trigger);
     }
 
-    public void SetZoneChain(byte x, byte y, ushort value)
+    /// <param name="x">The field</param>
+    /// <param name="y">The field</param>
+    /// <param name="node">The event that comes first from now on. Those that don't exist mean that nothing happens there any more</param>
+    public void SetZoneNode(byte x, byte y, ushort node)
     {
-        var zone = Zones[Index(x, y)];
-        if (zone == null)
+        if (Zones[Index(x, y)] is not { } zone)
             return;
 
-        zone.Chain = value;
-        zone.Node = null;
-
-        if (value < Chains.Count)
-        {
-            var nodeId = Chains[value];
-            if (nodeId < Events.Count)
-                zone.Node = Events[nodeId];
-        }
+        zone.Node = node < Events.Count ? Events[node] : null;
+        zone.Chain = zone.Node == null ? EventNode.UnusedEventId : GetChainForEvent(node);
     }
+
+    /// <summary>The first event of a chain, <see cref="EventNode.UnusedEventId"/> if there is no such chain</summary>
+    public ushort GetFirstNode(ushort chain) => chain < Chains.Count ? Chains[chain] : EventNode.UnusedEventId;
 
     public void SetZoneTrigger(byte x, byte y, TriggerTypes value)
     {

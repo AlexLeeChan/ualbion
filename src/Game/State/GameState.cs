@@ -844,7 +844,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
-        if (SpellNumberRepair.Repair(loaded, Assets, Resolve<ISpellManager>()) is { } spells) // First, as both look at the mark
+        if (ChainChangeRepair.Repair(loaded, Assets) is { } chains) // First, as all of them look at the mark
+            Info(chains);
+        if (SpellNumberRepair.Repair(loaded, Assets, Resolve<ISpellManager>()) is { } spells)
             Info(spells);
         if (MapFlagRepair.Repair(loaded, Assets) is { } report)
             Info(report);

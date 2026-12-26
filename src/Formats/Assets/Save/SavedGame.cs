@@ -263,8 +263,9 @@ public class SavedGame
     /// What our own versions have in common with the original, written into the reserve after our name:
     /// 1: the flags of people and event chains are at the place of their map, see MapFlagRepair
     /// 2: the spells that somebody knows are counted from 1, see SpellNumberRepair
+    /// 3: where the events of a field have changed, it is the number of the first event, see ChainChangeRepair
     /// </summary>
-    public const int CurrentMark = 2;
+    public const int CurrentMark = 3;
 
     static ReadOnlySpan<byte> MarkName => "AlbionHD "u8;
     static byte[] BuildReserve()

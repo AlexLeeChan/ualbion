@@ -132,8 +132,8 @@ public class KnownSpellTests
     {
         var game = new HeadlessGame();
         game.Do(new NewGameEvent(Base.Map.TorontoBegin, 31, 76));
-        Assert.Equal(2, new SavedGame().Mark);
-        Assert.StartsWith("AlbionHD 2", System.Text.Encoding.ASCII.GetString(new SavedGame().UnkCC), StringComparison.Ordinal);
+        Assert.Equal(3, new SavedGame().Mark);
+        Assert.StartsWith("AlbionHD 3", System.Text.Encoding.ASCII.GetString(new SavedGame().UnkCC), StringComparison.Ordinal);
 
         // A game without a mark gets the newest one, and nobody touches its spells
         var original = Rewrite(game, 0, SirasBits | 1 << 1);

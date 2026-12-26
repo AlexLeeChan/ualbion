@@ -1,0 +1,123 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Core.Visual;
+using UAlbion.Formats;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Game;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
+using UAlbion.Game.Events;
+using UAlbion.Game.Gui.Text;
+using UAlbion.Game.State;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>
+/// What the events of maps and conversations do with their numbers, compared one by one with the original (EVENTS.C, QUERMOD.C, ICCHANGE.C). Here are those
+/// that were different and are used.
+/// </summary>
+[Collection(GameDataCollection.Name)]
+public class OpcodeTests
+{
+    static HeadlessGame NewGame(Base.Map map = Base.Map.TorontoBegin, bool isComplete = false, params string[] others)
+    {
+        var game = new HeadlessGame(isComplete);
+        game.Do(new NewGameEvent(map, 31, 76));
+        foreach (var name in others)
+            game.Do("add_party_member PartyMember." + name);
+        return game;
+    }
+
+    /// <summary>Runs an event in a chain of the map</summary>
+    /// <returns>The answer to a question, or what "result" says afterwards</returns>
+    static bool Run(HeadlessGame game, IEvent e)
+    {
+        const Base.Switch answer = Base.Switch.Switch123;
+        game.Do(new SwitchEvent(SwitchOperation.Clear, answer, 0));
+        var set = new EventNode(2, new SwitchEvent(SwitchOperation.Set, answer, 0));
+        EventNode question = new BranchNode(1, (IBranchingEvent)Event.Parse("result", out _)) { Next = set };
+        EventNode first = e is QueryEvent ? new BranchNode(0, (IBranchingEvent)e) { Next = set } : new EventNode(0, e) { Next = question };
+        var map = Map(game).MapId;
+        game.Do(new TriggerChainEvent(new TestEventSet(map.ToMapText(), first, question, set), 0, new EventSource(map, TriggerType.Normal, 20, 20)));
+        return game.State.GetSwitch(answer);
+    }
+
+    static IMap Map(HeadlessGame game) => game.Exchange.Resolve<IMapManager>().Current;
+    static bool Run(HeadlessGame game, string e) => Run(game, (IEvent)Event.Parse(e, out _));
+
+    // ------------------------------------------------------------------ change_icon
+
+    /// <summary>What is done again counts as the last, and the two layers of a block don't replace each other (Check_for_double_permanent_modification)</summary>
+    [Fact]
+    public void TheListOfChanges()
+    {
+        var list = new MapChangeCollection();
+        void Add(IconChangeType type, ushort value, ChangeIconLayers layers = ChangeIconLayers.Underlay | ChangeIconLayers.Overlay, int map = 1) => list.Update(new MapId(map), 5, 6, type, layers, value);
+        string All() => string.Join(" ", list.Select(x => x.Value));
+
+        Add(IconChangeType.BlockHard, 663, ChangeIconLayers.Underlay);
+        Add(IconChangeType.BlockHard, 174, ChangeIconLayers.Overlay);
+        Add(IconChangeType.Overlay, 7);
+        Assert.Equal("663 174 7", All());
+        Add(IconChangeType.BlockHard, 664, ChangeIconLayers.Underlay); // A plate goes down, and up again
+        Assert.Equal("174 7 664", All());
+        Add(IconChangeType.BlockHard, 1, ChangeIconLayers.Underlay, 2);
+        Assert.Equal("174 7 664 1", All());
+    }
+
+    /// <summary>
+    /// The number of the first event stands in the file, not that of the chain. The original has written 23 for this very field of Drinno when somebody
+    /// walked around it: chain 4 begins there
+    /// </summary>
+    [GameDataFact]
+    public void AnotherChainOnAField()
+    {
+        var game = NewGame();
+        var data = (MapData2D)game.Assets.LoadMap(Base.Map.Drinno2D);
+        var map = new LogicalMapProbe(game, data);
+        Assert.Equal(23, data.GetFirstNode(4));
+        map.Modify(56, 43, IconChangeType.Chain, false, default, 4);
+        Assert.Equal(23, game.State.PermanentMapChanges.Single().Value);
+        Assert.Equal((4, 23), (data.GetZone(56, 43).Chain, data.GetZone(56, 43).Node.Id));
+
+        map.Modify(56, 43, IconChangeType.Chain, false, default, 30000); // Nothing any more
+        Assert.Equal(EventNode.UnusedEventId, game.State.PermanentMapChanges.Single().Value);
+        Assert.Null(data.GetZone(56, 43).Node);
+    }
+
+    sealed class LogicalMapProbe : UAlbion.Game.Entities.Map2D.LogicalMap2D
+    {
+        public LogicalMapProbe(HeadlessGame game, MapData2D data) : base(game.Assets, data, game.State.TemporaryMapChanges, game.State.PermanentMapChanges) => game.Exchange.Attach(this);
+    }
+
+    [GameDataTheory]
+    [InlineData(2, new[] { 4, 5, 30000 }, new[] { 23, 30, 65535 }, 3)] // Ours, until December 26, 2026
+    [InlineData(1, new[] { 4, 5, 30000 }, new[] { 23, 30, 65535 }, 1)] // Its spells have to be repaired as well
+    [InlineData(2, new[] { 4, 9999, 0 }, new[] { 23, 65535, 0 }, 3)]
+    [InlineData(3, new[] { 4, 23 }, new[] { 4, 23 }, 3)] // New
+    [InlineData(0, new[] { 23, 30, 65535 }, new[] { 23, 30, 65535 }, 0)] // The original
+    [InlineData(0, new[] { 4, 5, 30000 }, new[] { 23, 30, 65535 }, 0)] // One of our first versions
+    public void OldSavedGames(int mark, int[] before, int[] after, int newMark)
+    {
+        var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+        var save = new SavedGame { Mark = mark };
+        for (int i = 0; i < before.Length; i++)
+            save.PermanentMapChanges.Update(Base.Map.Drinno2D, 50, (byte)i, IconChangeType.Chain, default, (ushort)before[i]);
+        save.PermanentMapChanges.Update(Base.Map.Drinno2D, 50, 0, IconChangeType.Overlay, default, 4); // Other changes have other numbers
+        ChainChangeRepair.Repair(save, assets);
+        Assert.Equal(after.Append(4), save.PermanentMapChanges.Select(x => (int)x.Value));
+        Assert.Equal(newMark, save.Mark);
+        ChainChangeRepair.Repair(save, assets);
+        if (mark != 1)
+            Assert.Equal(after.Append(4), save.PermanentMapChanges.Select(x => (int)x.Value));
+    }
+}

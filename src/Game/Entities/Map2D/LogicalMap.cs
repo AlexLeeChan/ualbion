@@ -81,6 +81,10 @@ public abstract class LogicalMap : Component
         if (mapId.IsNone)
             mapId = Id;
 
+        // The event names the chain, but in the list and in the file stands its first event. As in the original it is always one of this map
+        if (changeType == IconChangeType.Chain)
+            value = _mapData.GetFirstNode(value);
+
         if (mapId == Id)
             ApplyChange(x, y, changeType, layers, value);
 
@@ -119,7 +123,7 @@ public abstract class LogicalMap : Component
                 // its init pass is done (NpcManager2D.Subscribed).
                 _npcChanges.Add((x, changeType, value));
                 break;
-            case IconChangeType.Chain: _mapData.SetZoneChain(x, y, value); break;
+            case IconChangeType.Chain: _mapData.SetZoneNode(x, y, value); break;
             case IconChangeType.BlockHard: PlaceBlock(x, y, true, layers, value); break;
             case IconChangeType.BlockSoft: PlaceBlock(x, y, false, layers, value); break;
             case IconChangeType.Trigger: _mapData.SetZoneTrigger(x, y, (TriggerTypes)value); break;
