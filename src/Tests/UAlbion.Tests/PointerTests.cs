@@ -99,4 +99,142 @@ public sealed class PointerTests : IDisposable
         (1, 1), (7, 3), (7, 10), (2, 6), (13, 6), (1, 7), (14, 7), (5, 13), (10, 13), (7, 7), (7, 7), (7, 7), (7, 7), (7, 7), (7, 7), (7, 7), (7, 7),
         (1, 1), (12, 7), (8, 9), (8, 12), (1, 1), (9, 9), (10, 10), (14, 10), (3, 3), (13, 3)
     }.Select(x => new Vector2(x.X, x.Y)).ToArray();
+
+    static IText Text(string text) => new LiteralText(text);
+    static readonly Dictionary<string, Action<MouseGame>> Windows = new()
+    {
+        ["text"] = x => x.Raise(new ShowMessageEvent(Text("A few words"))),
+        ["text of the map"] = x => _ = x.Exchange.RaiseA(new TextEvent(1, TextLocation.PortraitLeft3, SheetId.None), null),
+        ["question"] = x => _ = x.Exchange.RaiseQueryA(new YesNoPromptEvent(new StringId(Base.SystemText.InvMsg_ReallyThrowThisItemAway)), null),
+        ["number"] = x => _ = x.Exchange.RaiseQueryA(new NumericPromptEvent((TextId)Base.SystemText.MsgBox_EnterNumber, 0, 9999), null),
+        ["quantity"] = x => _ = x.Exchange.RaiseQueryA(new ItemQuantityPromptEvent(new StringId(Base.SystemText.InvMsg_TakeHowManyItems), (SpriteId)Base.ItemGfx.ItemSprites, 3, 11, false), null),
+        ["person"] = x => _ = x.Exchange.RaiseQueryA(new PartyMemberPromptEvent(new StringId(Base.SystemText.InvMsg_ThisIsAVitalItem)), null),
+        ["word"] = x => _ = x.Exchange.RaiseQueryA(new TextPromptEvent(), null),
+        ["thing"] = x => _ = x.Exchange.RaiseQueryA(ItemPromptEvent.ForThingsOf(x.Game.Party.Leader.Effective.Inventory, new StringId(Base.SystemText.InvMsg_TakeHowManyItems)), null),
+        ["list"] = x => _ = x.Exchange.RaiseQueryA(new ListPromptEvent(Base.SystemText.MsgBox_EnterNumber, Enumerable.Range(0, 5).Select(y => new ListPromptOption(Text($"Line {y}"))).ToList()), null),
+        ["talk"] = x =>
+        {
+            var tom = (UAlbion.Formats.Assets.Sheets.CharacterSheet)x.Game.State.GetSheet(Base.PartySheet.Tom);
+            tom.Languages |= x.Game.State.GetSheet(Base.NpcSheet.Riko).Languages;
+            _ = x.Exchange.RaiseA(new StartDialogueEvent((AssetId)(SheetId)Base.NpcSheet.Riko), null);
+        },
+        ["menu of a place"] = x => x.Raise(new ContextMenuEvent(new Vector2(200, 100), Text("Somewhere"), [new ContextMenuOption(Text("Look"), new StopClockEvent(), ContextMenuGroup.Actions)])),
+        ["backpack"] = x => x.Raise(new InventoryOpenEvent(Base.PartyMember.Tom)),
+    };
+
+    public static TheoryData<string, bool> OpenWindows
+    {
+        get
+        {
+            var all = new TheoryData<string, bool>();
+            foreach (var window in Windows.Keys)
+            {
+                all.Add(window, false);
+                all.Add(window, true);
+            }
+
+            return all;
+        }
+    }
+
+    /// <summary>Whatever is open over the view in 3D: the pointer is the normal one, the arrows for walking come back afterwards, and a click doesn't walk, turn or look behind it</summary>
+    [GameDataTheory]
+    [MemberData(nameof(OpenWindows))]
+    public void OverAWindowItIsTheNormalOne(string window, bool isLooking)
+    {
+        var game = new MouseGame(Dungeon);
+        if (isLooking)
+        {
+            game.Raise(new ToggleMouseLookEvent());
+            game.Frame();
+        }
+
+        var walking = new List<SpriteId>();
+        foreach (var place in MouseGame.Places)
+        {
+            game.Point(place);
+            walking.Add(game.Cursor.CursorId);
+        }
+
+        Assert.Equal(isLooking ? 1 : 7, walking.Distinct().Count());
+        game.Point((180, 20));
+        void open()
+        {
+            Windows[window](game);
+            game.Game.Run(0.2f);
+            game.Frame();
+            game.Deeds.Clear();
+        }
+
+        open();
+        foreach (var place in MouseGame.Places)
+        {
+            game.Point(place);
+            Assert.True(game.Cursor.CursorId == Base.CoreGfx.Cursor, $"{place}: {game.Cursor.CursorId}");
+            if (window is not ("menu of a place" or "backpack")) // Those have a mode of their own, and the menu closes
+            {
+                game.Press();
+                game.Frames(3);
+                game.Release();
+                Assert.True(game.Deeds.Count == 0, $"{place}: {string.Join(", ", game.Deeds.Take(3))}");
+                game.Frame();
+                if (game.Cursor.CursorId != Base.CoreGfx.Cursor || place.Y >= 192) // The click has closed it
+                    open();
+            }
+        }
+
+        if (window is "talk" or "menu of a place" or "backpack")
+            return;
+        foreach (var left in game.Game.Windows.ToList())
+            ((Component)left).Remove();
+        foreach (var left in ConversationPlayer.Descendants((IComponent)game.Exchange.Resolve<UAlbion.Game.Gui.Text.IConversationManager>()).OfType<TextDialog>().ToList())
+            left.Remove();
+        game.Frames(2);
+        var after = new List<SpriteId>();
+        foreach (var place in MouseGame.Places)
+        {
+            game.Point(place);
+            after.Add(game.Cursor.CursorId);
+        }
+
+        Assert.Equal(walking, after);
+    }
+
+    static (NumericPromptDialog Window, AlbionTask<int> Answer) AskForTheCode(MouseGame game)
+    {
+        var answer = game.Exchange.RaiseQueryA(new NumericPromptEvent((TextId)Base.SystemText.MsgBox_EnterNumber, 0, 9999), null);
+        game.Frame();
+        return (game.Game.Windows.OfType<NumericPromptDialog>().Single(), answer);
+    }
+
+    static Rectangle PlaceOf(MouseGame game, Func<IUiElement, bool> isIt) => game.Exchange.Resolve<ILayoutManager>().GetLayout().DepthFirstSearch(x => isIt(x.Element)).Last().Extents;
+
+    /// <summary>The window for numbers: its buttons and its slider with the mouse, in 2D and in 3D. In 3D the handle of the slider could not be moved at all</summary>
+    [GameDataTheory]
+    [InlineData("Map.TorontoBegin 31 76")]
+    [InlineData(Dungeon)]
+    public void ANumberWithTheMouse(string map)
+    {
+        var game = new MouseGame(map);
+        var (window, answer) = AskForTheCode(game);
+        var ok = ConversationPlayer.Descendants(window).OfType<Button>().Last();
+        var slider = PlaceOf(game, x => x is Slider);
+        game.Point((slider.Right - 6, slider.Y + 7)); // ">"
+        game.Click();
+        game.Click();
+        Assert.Equal(2, window.Value);
+
+        game.Point((slider.X + 25, slider.Y + 7)); // The handle
+        game.Press();
+        game.Frame();
+        game.Point((slider.X + 50, slider.Y + 7));
+        Assert.InRange(window.Value, 3000, 7000);
+        game.Point((slider.X + 300, slider.Y + 7));
+        Assert.Equal(9999, window.Value);
+        game.Release();
+        var place = PlaceOf(game, x => x == ok);
+        game.Point((place.X + 5, place.Y + 5));
+        game.Click();
+        Assert.Equal(9999, answer.GetResult());
+    }
 }

@@ -46,11 +46,12 @@ public class MouseLookMouseMode : Component
     readonly List<Selection> _hits = [];
 
     bool _firstEvent;
+    bool _isBlocked; // By a window. It needs the pointer
 
     public MouseLookMouseMode()
     {
         On<MouseInputEvent>(OnInput);
-        On<FocusGainedEvent>(_ => AcquireMouse());
+        On<FocusGainedEvent>(_ => { if (!_isBlocked) AcquireMouse(); });
         On<FocusLostEvent>(_ => ReleaseMouse());
     }
 
@@ -59,6 +60,7 @@ public class MouseLookMouseMode : Component
         Raise(_setCursorEvent);
         AcquireMouse();
         _firstEvent = true;
+        _isBlocked = false;
     }
 
     protected override void Unsubscribed() => ReleaseMouse();
@@ -92,7 +94,19 @@ public class MouseLookMouseMode : Component
         _hits.Clear();
         Resolve<ISelectionManager>()?.CastRayFromScreenSpace(_hits, e.MousePosition, false, true);
 
-        if (e.MouseDelta.LengthSquared() > float.Epsilon)
+        bool isBlocked = _hits.Exists(x => x.Target is ISelectionBlocker);
+        if (isBlocked != _isBlocked)
+        {
+            _isBlocked = isBlocked;
+            _firstEvent = !isBlocked;
+            if (isBlocked)
+                ReleaseMouse();
+            else
+                AcquireMouse();
+            Raise(isBlocked ? new SetCursorEvent(Base.CoreGfx.Cursor) : _setCursorEvent);
+        }
+
+        if (!isBlocked && e.MouseDelta.LengthSquared() > float.Epsilon)
         {
             var sensitivity = ReadVar(V.Game.Ui.MouseLookSensitivity) / -1000;
             _cameraRotateEvent.Yaw = e.MouseDelta.X * sensitivity;

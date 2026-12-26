@@ -23,6 +23,7 @@ public class Normal3DMouseMode : Component
     readonly UiRightClickEvent _uiRightClickEvent = new();
     readonly UiRightReleaseEvent _rightReleaseEvent = new();
     readonly UiScrollEvent _uiScrollEvent = new(0);
+    readonly UiMouseMoveEvent _uiMouseMoveEvent = new(0, 0);
     readonly List<Selection> _hits = [];
 
     public Normal3DMouseMode()
@@ -39,16 +40,22 @@ public class Normal3DMouseMode : Component
     {
         var window = Resolve<IGameWindow>();
         var normPosition = window.PixelToNorm(e.MousePosition);
-        Vector2 uiPosition = window.NormToUi(normPosition);
+        var pointer = window.NormToUi(normPosition);
+        Vector2 uiPosition = pointer;
         uiPosition.X = Math.Clamp(uiPosition.X, 0, UiConstants.UiExtents.Width - 1);
         uiPosition.Y = Math.Clamp(uiPosition.Y, 0, UiConstants.UiExtents.Height - 1);
 
+        _hits.Clear();
+        Resolve<ISelectionManager>()?.CastRayFromScreenSpace(_hits, e.MousePosition, false, true);
+
+        // A text or a question is open, and the click is meant for that. Afterwards one doesn't walk before the button is pressed again (Wait_4_unclick)
+        bool isBlocked = _hits.Exists(x => x.Target is ISelectionBlocker);
         bool justPressed = e.CheckMouse(MouseButton.Left, true);
-        if (justPressed || !e.IsMouseDown(MouseButton.Left))
+        if (isBlocked || justPressed || !e.IsMouseDown(MouseButton.Left))
             _isWalking = false;
 
         // Whoever begins to walk can go on doing so at the edges
-        var zone = _isWalking ? View3DZones.Find(uiPosition) : View3DZones.FindWithCorners(uiPosition);
+        var zone = isBlocked ? View3DZone.StatusBar : _isWalking ? View3DZones.Find(uiPosition) : View3DZones.FindWithCorners(uiPosition);
         if (justPressed && !View3DZones.IsButton(zone))
             _isWalking = true;
 
@@ -56,11 +63,6 @@ public class Normal3DMouseMode : Component
 
         if (Resolve<ICursorManager>().CursorId != cursor)
             Raise(new SetCursorEvent(cursor));
-
-        // var windowState = Resolve<IWindowManager>();
-        // var delta = e.MousePosition - new Vector2((int)(windowState.PixelWidth / 2), (int)(windowState.PixelHeight / 2));
-        _hits.Clear();
-        Resolve<ISelectionManager>()?.CastRayFromScreenSpace(_hits, e.MousePosition, false, true);
 
         if (e.IsMouseDown(MouseButton.Left))
             HandleZone(zone, uiPosition, justPressed);
@@ -86,6 +88,13 @@ public class Normal3DMouseMode : Component
 
         if (e.CheckMouse(MouseButton.Left, false))
             Raise(_uiLeftReleaseEvent);
+
+        var (x, y) = ((int)pointer.X, (int)pointer.Y);
+        if ((_uiMouseMoveEvent.X, _uiMouseMoveEvent.Y) == (x, y))
+            return;
+
+        (_uiMouseMoveEvent.X, _uiMouseMoveEvent.Y) = (x, y);
+        Raise(_uiMouseMoveEvent); // Whoever drags the handle of a slider needs it, as in 2D
     }
 
     void HandleZone(View3DZone zone, Vector2 position, bool justPressed)
