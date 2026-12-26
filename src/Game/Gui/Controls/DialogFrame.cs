@@ -20,7 +20,7 @@ public class DialogFrame : UiElement
     static readonly int[] Region1Only = [1]; // Just the black region
 
     PositionedSpriteBatch _sprite;
-    Vector2 _lastPixelSize; // For dirty state detection
+    (int Width, int Height, Vector2 Window) _last; // What the picture was built for
 
     public DialogFrame(IUiElement child)
     {
@@ -44,14 +44,11 @@ public class DialogFrame : UiElement
         static AssetId Id<T>(T enumValue) where T : unmanaged, Enum => AssetId.From(enumValue);
         var window = Resolve<IGameWindow>();
 
-        { // Check if we need to rebuild
-            var normSize = window.UiToNormRelative(width, height);
-            var pixelSize = window.NormToPixelRelative(normSize);
-
-            if ((pixelSize - _lastPixelSize).LengthSquared() < float.Epsilon && _sprite?.RenderOrder == order)
-                return;
-            _lastPixelSize = pixelSize;
-        }
+        // Its size on the screen is a share of the window. The size in pixels doesn't tell enough: a maximised window and the full screen are often drawn with
+        // the same scale, but one is higher
+        if (_last == (width, height, window.Size) && _sprite?.RenderOrder == order)
+            return;
+        _last = (width, height, window.Size);
 
         var assets = Assets;
         var palette = assets.LoadPalette(Id(Base.Palette.Inventory));

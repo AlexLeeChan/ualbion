@@ -11,7 +11,7 @@ namespace UAlbion.Game.Gui.Controls;
 public class RepeatedBackground : UiElement
 {
     PositionedSpriteBatch _sprite;
-    Vector2 _lastPixelSize; // For dirty state detection
+    (int Width, int Height, Vector2 Window) _last; // What the picture was built for, see DialogFrame
 
     public RepeatedBackground(IUiElement child) => AttachChild(child);
     protected override void Unsubscribed()
@@ -26,14 +26,9 @@ public class RepeatedBackground : UiElement
         var window = Resolve<IGameWindow>();
         var sm = Resolve<IBatchManager<SpriteKey, SpriteInfo>>();
 
-        { // Check if we need to rebuild
-            var normSize = window.UiToNormRelative(width, height);
-            var pixelSize = window.NormToPixelRelative(normSize);
-
-            if ((pixelSize - _lastPixelSize).LengthSquared() < float.Epsilon && _sprite?.RenderOrder == order)
-                return;
-            _lastPixelSize = pixelSize;
-        }
+        if (_last == (width, height, window.Size) && _sprite?.RenderOrder == order)
+            return;
+        _last = (width, height, window.Size);
 
         var multi = new CompositedTexture(AssetId.None, $"Background {width}x{height}", Assets.LoadPalette(Base.Palette.Inventory));
 
