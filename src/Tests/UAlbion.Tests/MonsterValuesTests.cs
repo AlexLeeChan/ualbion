@@ -14,17 +14,20 @@ namespace UAlbion.Tests;
 [Collection(GameDataCollection.Name)]
 public class MonsterValuesTests
 {
-    sealed class Lowest : ServiceComponent<IRandom>, IRandom
+    sealed class Extremes : ServiceComponent<IRandom>, IRandom
     {
         public int Asked { get; private set; }
-        public int Generate(int max) { Asked++; return 0; }
+        public bool IsHighest { get; set; }
+        public int Generate(int max) { Asked++; return IsHighest ? max - 1 : 0; }
     }
 
-    /// <summary>The speed decides how many squares somebody walks in a round. Five in a hundred less cost most of them a whole one, in the original it never varies</summary>
+    /// <summary>
+    /// Only the life points vary. Of the speed five in a hundred less would cost most of them a whole step in every round
+    /// </summary>
     [GameDataFact]
-    public void SpeedIsAlwaysTheSame()
+    public void OnlyTheLifePointsVary()
     {
-        var random = new Lowest();
+        var random = new Extremes();
         var game = new HeadlessGame(random: random);
         if (game.Exchange.Resolve<IMonsterFactory>() == null)
             game.Exchange.Attach(new MonsterFactory());
@@ -41,6 +44,14 @@ public class MonsterValuesTests
             Assert.Equal(sheet.Attributes.Enumerate().Count() + sheet.Skills.Enumerate().Count() + 1, random.Asked - before); // One number each, as before
             game.Exchange.Attach(monster);
             Assert.Equal(sheet.Attributes.Speed.Current, monster.Effective.Attributes.Speed.Current);
+
+            // Some carry things that make them better or worse, so with the smallest numbers against the largest ones, where nothing was ever taken away
+            random.IsHighest = true;
+            var other = factory.BuildMonster(id, 0);
+            random.IsHighest = false;
+            game.Exchange.Attach(other);
+            Assert.Equal(Values(other), Values(monster));
+            Assert.True(other.Effective.Combat.LifePoints.Current >= monster.Effective.Combat.LifePoints.Current);
             if (CombatGrid.Steps(sheet.Attributes.Speed.Current * 95 / 100) != CombatGrid.Steps(sheet.Attributes.Speed.Current))
                 steps++;
             if (monster.Effective.Combat.LifePoints.Current < sheet.Combat.LifePoints.Current)
@@ -49,4 +60,7 @@ public class MonsterValuesTests
 
         Assert.True(steps > 0 && lifeVaries > 0);
     }
+
+    static ushort[] Values(Monster x) =>
+        [.. ((CharacterAttributes)x.Effective.Attributes).Enumerate().Concat(((CharacterSkills)x.Effective.Skills).Enumerate()).Select(y => y.Current)];
 }
