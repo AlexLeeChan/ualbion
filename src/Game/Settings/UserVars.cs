@@ -47,6 +47,7 @@ public class UserVars
         /// </summary>
         public IntVar MapSize { get; } = new(Library, "User.Gameplay.MapSize", (int)Entities.MapSize.Medium); // Of 2D maps
         public IntVar PeopleSize { get; } = new(Library, "User.Gameplay.PeopleSize", (int)Entities.PeopleSize.Larger); // Of the figures there
+        public IntVar TurnSpeed { get; } = new(Library, "User.Gameplay.TurnSpeed", (int)Entities.Map3D.TurnSpeed.Normal); // Of the party in 3D
         public IntVar CombatDetail { get; } = new(Library, "User.Gameplay.Combat.Detail", 3);
 
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);

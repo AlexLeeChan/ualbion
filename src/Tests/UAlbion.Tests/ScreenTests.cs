@@ -376,12 +376,12 @@ public sealed class ScreenTests : IDisposable
         Press(Key.Return, ModifierKeys.LeftAlt);
         Assert.False(window.IsFullscreen);
         Assert.Equal("Display: Window", menu.Entry);
-        foreach (var (name, first, steps) in (ReadOnlySpan<(string, int, string[])>)[("Map size", 1, ["Small", "Medium", "As in the original"]), ("Size of people", 1, ["As in the original", "Larger", "Large"])])
+        foreach (var (name, first, steps) in (ReadOnlySpan<(string, int, string[])>)[("Map size", 1, ["Small", "Medium", "As in the original"]), ("Size of people", 1, ["As in the original", "Larger", "Large"]), ("Turning speed", 0, ["Normal", "Faster", "Fastest"])])
         {
             for (int i = first; i < first + 4; i++)
             {
                 Assert.Equal($"{name}: {steps[i % 3]}", menu.Find(name));
-                Assert.Equal(i % 3, (name == "Map size" ? V.User.Gameplay.MapSize : V.User.Gameplay.PeopleSize).Read(Settings));
+                Assert.Equal(i % 3, (name switch { "Map size" => V.User.Gameplay.MapSize, "Turning speed" => V.User.Gameplay.TurnSpeed, _ => V.User.Gameplay.PeopleSize }).Read(Settings));
                 menu.Press(name);
             }
         }
@@ -407,7 +407,7 @@ public sealed class ScreenTests : IDisposable
             button.Receive(new UiLeftReleaseEvent(), null);
         }
 
-        Assert.Equal(["Display: Window", "Map size: As in the original", "Size of people: Large"], Choices());
+        Assert.Equal(["Display: Window", "Map size: As in the original", "Size of people: Large", "Turning speed: Faster"], Choices());
         Raise(new ToggleFullscreenEvent());
         Assert.Equal("Display: Full screen", Choices()[0]);
         Click("Display");
@@ -415,10 +415,11 @@ public sealed class ScreenTests : IDisposable
         Click("Map size");
         Click("Size of people");
         Click("Size of people");
-        Assert.Equal(["Display: Window", "Map size: Small", "Size of people: Larger"], Choices());
+        Click("Turning speed");
+        Assert.Equal(["Display: Window", "Map size: Small", "Size of people: Larger", "Turning speed: Fastest"], Choices());
         Assert.Equal(2, V.User.Gameplay.MapSize.Read(Settings)); // Like the volumes
         Click("OK");
-        Assert.Equal((0, 1), (V.User.Gameplay.MapSize.Read(Settings), V.User.Gameplay.PeopleSize.Read(Settings)));
+        Assert.Equal((0, 1, 2), (V.User.Gameplay.MapSize.Read(Settings), V.User.Gameplay.PeopleSize.Read(Settings), V.User.Gameplay.TurnSpeed.Read(Settings)));
     }
 
     // How large everything is

@@ -36,5 +36,9 @@
   "35": "As in the original",
   "36": "Larger",
   "37": "Large",
-  "38": "A newer version of the program has saved this game (format %s, this one knows up to %s). Only that version can load it."
+  "38": "A newer version of the program has saved this game (format %s, this one knows up to %s). Only that version can load it.",
+  "39": "Turning speed",
+  "40": "Normal",
+  "41": "Faster",
+  "42": "Fastest"
 }

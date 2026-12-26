@@ -36,5 +36,9 @@
   "35": "Comme l'original",
   "36": "Plus grands",
   "37": "Grands",
-  "38": "Une version plus récente du programme a sauvegardé cette partie (format %s, celle-ci les connaît jusqu'à %s). Elle seule peut la charger."
+  "38": "Une version plus récente du programme a sauvegardé cette partie (format %s, celle-ci les connaît jusqu'à %s). Elle seule peut la charger.",
+  "39": "Vitesse de rotation",
+  "40": "Normale",
+  "41": "Plus rapide",
+  "42": "La plus rapide"
 }

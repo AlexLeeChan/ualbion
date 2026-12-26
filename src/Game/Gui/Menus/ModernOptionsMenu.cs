@@ -3,6 +3,7 @@ using UAlbion.Api.Settings;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Gui.Menus;
@@ -34,6 +35,12 @@ public class ModernOptionsMenu : NativeMenuDialog
         AddButton($"{Text(Base.UAlbionString.PeopleSize)}: {Text(Base.UAlbionString.PeopleSizeOriginal + (int)peopleSize)}", () =>
         {
             V.User.Gameplay.PeopleSize.Write(Resolve<ISettings>(), (int)PeopleSizes.Next(peopleSize));
+            Rebuild();
+        });
+        var turnSpeed = TurnSpeeds.Read(ReadVar(V.User.Gameplay.TurnSpeed));
+        AddButton($"{Text(Base.UAlbionString.TurnSpeed)}: {Text(Base.UAlbionString.TurnSpeedNormal + (int)turnSpeed)}", () =>
+        {
+            V.User.Gameplay.TurnSpeed.Write(Resolve<ISettings>(), (int)TurnSpeeds.Next(turnSpeed));
             Rebuild();
         });
 

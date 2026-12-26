@@ -36,5 +36,9 @@
   "35": "Wie im Original",
   "36": "Größer",
   "37": "Groß",
-  "38": "Eine neuere Version des Programms hat dieses Spiel gespeichert (Format %s, diese kennt sie bis %s). Nur jene kann es laden."
+  "38": "Eine neuere Version des Programms hat dieses Spiel gespeichert (Format %s, diese kennt sie bis %s). Nur jene kann es laden.",
+  "39": "Drehgeschwindigkeit",
+  "40": "Normal",
+  "41": "Schneller",
+  "42": "Am schnellsten"
 }

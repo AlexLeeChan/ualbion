@@ -5,6 +5,7 @@ using UAlbion.Api.Settings;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 
@@ -20,6 +21,7 @@ public class OptionsMenu : ModalDialog
     int _combatDetail;
     MapSize _mapSize;
     PeopleSize _peopleSize;
+    TurnSpeed _turnSpeed;
 
     public OptionsMenu() : base(DialogPositioning.Center)
     {
@@ -36,24 +38,24 @@ public class OptionsMenu : ModalDialog
         _combatDetail = ReadVar(V.User.Gameplay.CombatDetail);
         _mapSize = MapSizes.Read(ReadVar(V.User.Gameplay.MapSize));
         _peopleSize = PeopleSizes.Read(ReadVar(V.User.Gameplay.PeopleSize));
+        _turnSpeed = TurnSpeeds.Read(ReadVar(V.User.Gameplay.TurnSpeed));
         Build();
     }
 
     void Build()
     {
         RemoveAllChildren();
-        var elements = new List<IUiElement> { new Spacing(156, 2) };
+        var elements = new List<IUiElement> { new Spacing(156, 0) };
 
-        // Only the languages whose texts are there. With one of them there is nothing to choose
+        // Only the languages whose texts are there. With one of them there is nothing to choose. Their names need no heading, and there is no room for one: the window is as
+        // high as the screen above the status bar
         var languages = Resolve<IModApplier>().AvailableLanguages.ToList();
         if (languages.Count > 1)
         {
             var current = ReadVar(V.User.Gameplay.Language);
-            elements.Add(new Label(Base.UAlbionString.LanguageLabel));
             elements.Add(new HorizontalStacker(languages
                 .Select(IUiElement (x) => new Button(x.DisplayName) { IsPressed = x.Id == current }.OnClick(() => Raise(new SetLanguageEvent(x.Id))))
                 .ToList()));
-            elements.Add(new Spacing(0, 2));
         }
 
         bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
@@ -62,6 +64,7 @@ public class OptionsMenu : ModalDialog
             Choice(Base.UAlbionString.DisplayMode, isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed, () => Raise(new SetFullscreenEvent(!isFullscreen))),
             Choice(Base.UAlbionString.MapSize, Base.UAlbionString.MapSizeSmall + (int)_mapSize, () => _mapSize = MapSizes.Next(_mapSize)),
             Choice(Base.UAlbionString.PeopleSize, Base.UAlbionString.PeopleSizeOriginal + (int)_peopleSize, () => _peopleSize = PeopleSizes.Next(_peopleSize)),
+            Choice(Base.UAlbionString.TurnSpeed, Base.UAlbionString.TurnSpeedNormal + (int)_turnSpeed, () => _turnSpeed = TurnSpeeds.Next(_turnSpeed)),
             new Spacing(0, 2),
             new Label(Base.SystemText.Options_MusicVolume),
             new Slider(() => _musicVolume, x => _musicVolume = x, 0, 127),
@@ -94,6 +97,7 @@ public class OptionsMenu : ModalDialog
         V.User.Gameplay.CombatDetail.Write(settings, _combatDetail);
         V.User.Gameplay.MapSize.Write(settings, (int)_mapSize);
         V.User.Gameplay.PeopleSize.Write(settings, (int)_peopleSize);
+        V.User.Gameplay.TurnSpeed.Write(settings, (int)_turnSpeed);
         settings.Save();
         Close();
     }

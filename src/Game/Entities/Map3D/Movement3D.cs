@@ -28,7 +28,7 @@ public class Movement3D : Component
     const float ForwardSpeed = 166 * TicksPerSecond / 4096; // 3.2 fields per second
     const float BackwardSpeed = 100 * TicksPerSecond / 4096;
     const float SidewaysSpeed = 67 * TicksPerSecond / 4096;
-    const float TurnSpeed = 40 * TicksPerSecond / 16384 * MathF.Tau; // 70 degrees per second
+    const float TurnRate = 40 * TicksPerSecond / 16384 * MathF.Tau; // 70 degrees per second
     const float QuickTurnSpeed = 225 * MathF.PI / 180; // 11.25 degrees per picture, about 20 pictures per second
 
     const float SpinSpeed = MathF.Tau / 16 * GameTime.PicturesPerSecond;
@@ -39,6 +39,7 @@ public class Movement3D : Component
     readonly ICamera _camera;
     bool _noClip;
     float _remainingTurn;
+    float _quickTurnScale = 1; // When the player has asked for it
     AlbionTaskCore _spin; // While the floor spins
     float _frameSeconds = 1 / 60.0f;
     int _tileX = -1;
@@ -53,14 +54,18 @@ public class Movement3D : Component
         On<PartyJumpEvent>(e => (_tileX, _tileY) = (e.X, e.Y)); // That is no step. Whoever teleports takes care of the goal
         On<PartyTurn3DEvent>(e =>
         {
-            if (IsFree)
-                _remainingTurn -= e.YawDegrees * MathF.PI / 180; // The yaw grows to the left
+            if (!IsFree)
+                return;
+
+            _remainingTurn -= e.YawDegrees * MathF.PI / 180; // The yaw grows to the left
+            _quickTurnScale = TurnScale;
         });
         On<PartyLook3DEvent>(OnLook);
         On<PartyFace3DEvent>(e =>
         {
             float difference = MathF.Atan2(_camera.Position.X / TileSize.X - e.X, _camera.Position.Z / TileSize.Z - e.Y) - _camera.Yaw;
             _remainingTurn = MathF.IEEERemainder(difference, MathF.Tau);
+            _quickTurnScale = 1;
         });
         On<PartyTurnEvent>(OnTurn);
         OnAsync<SpinnerEvent>(Spin);
@@ -92,6 +97,9 @@ public class Movement3D : Component
     // Behind texts and questions the player can't steer, as nothing moves on the map while its time stands still
     bool IsFree => TryResolve<IClock>() is not { IsRunning: false };
 
+    static float LimitFrame(float seconds, float scale) => MathF.Min(seconds, LongestFrame / scale); // Whoever turns faster doesn't jump farther when a picture takes long
+    float TurnScale => TurnSpeeds.GetScale(ReadVar(V.User.Gameplay.TurnSpeed));
+
     void OnMove(PartyMove3DEvent e)
     {
         if (!IsFree)
@@ -101,7 +109,10 @@ public class Movement3D : Component
             _camera.Pitch += e.Pitch * _frameSeconds;
 
         if (e.Yaw != 0)
-            _camera.Yaw -= e.Yaw * TurnSpeed * _frameSeconds;
+        {
+            float scale = TurnScale;
+            _camera.Yaw -= e.Yaw * TurnRate * scale * LimitFrame(_frameSeconds, scale);
+        }
 
         if (e.Velocity == Vector2.Zero)
             return;
@@ -182,7 +193,8 @@ public class Movement3D : Component
         if (_remainingTurn == 0)
             return;
 
-        float step = MathF.Min((_spin == null ? QuickTurnSpeed : SpinSpeed) * _frameSeconds, MathF.Abs(_remainingTurn)) * MathF.Sign(_remainingTurn);
+        float speed = _spin == null ? QuickTurnSpeed * _quickTurnScale * LimitFrame(_frameSeconds, _quickTurnScale) : SpinSpeed * _frameSeconds;
+        float step = MathF.Min(speed, MathF.Abs(_remainingTurn)) * MathF.Sign(_remainingTurn);
         _camera.Yaw += step;
         _remainingTurn -= step;
         if (MathF.Abs(_remainingTurn) < 1e-4f)

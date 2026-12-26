@@ -40,4 +40,8 @@ public enum UAlbionString
     PeopleSizeLarger = 36,
     PeopleSizeLarge = 37,
     NewerSavedGame = 38, // Its format, the newest one that is known here
+    TurnSpeed = 39,
+    TurnSpeedNormal = 40, // The three in the order of UAlbion.Game.Entities.Map3D.TurnSpeed
+    TurnSpeedFaster = 41,
+    TurnSpeedFastest = 42,
 }

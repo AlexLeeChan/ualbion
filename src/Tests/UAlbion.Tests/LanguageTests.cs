@@ -236,21 +236,21 @@ public sealed class LanguageTests : IDisposable
 
         BuildMod();
         Write("system.json", new Dictionary<int, string> { [741] = "Hudba" });
-        Write("ualbion.json", new Dictionary<int, string> { [0] = "Jazyk" });
+        Write("ualbion.json", new Dictionary<int, string> { [27] = "Zobrazení" });
         game = new HeadlessGame();
         menu = new OptionsMenu();
         game.Exchange.Attach(menu);
         menu.GetSize();
-        Assert.Contains("Language", Texts(menu));
+        Assert.Contains(Texts(menu), x => x.StartsWith("Display: ", StringComparison.Ordinal));
         Click("Čeština");
         Assert.Equal(Czech, Language(game));
-        Assert.Contains("Jazyk", Texts(menu));
+        Assert.Contains(Texts(menu), x => x.StartsWith("Zobrazení: ", StringComparison.Ordinal));
         Assert.Contains("Hudba", Texts(menu));
         Assert.Contains(before[^1], Texts(menu)); // Not translated
         Click("English");
         Assert.Equal("ENGLISH", Language(game));
         Assert.DoesNotContain("Hudba", Texts(menu));
-        Assert.Contains("Language", Texts(menu));
+        Assert.Contains(Texts(menu), x => x.StartsWith("Display: ", StringComparison.Ordinal));
 
         void Click(string text)
         {
