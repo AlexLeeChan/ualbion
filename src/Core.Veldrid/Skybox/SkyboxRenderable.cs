@@ -38,7 +38,7 @@ public sealed class SkyboxRenderable : Component, ISkybox
             // The picture is part of the horizon, so it has to follow the angles of the view and not the pixels
             var projection = camera.ProjectionMatrix;
             float up = projection.M22 < 0 ? -1 : 1;
-            var place = Placement ?? new SkyPlacement(12, height * 0.94f, 429, 0, Vector3.Zero);
+            var place = Placement ?? new SkyPlacement(12, height * 0.94f, 429, 0, 0);
 
             _uniformBuffer.Data = new SkyboxUniformInfo
             {
@@ -47,7 +47,7 @@ public sealed class SkyboxRenderable : Component, ISkybox
                 uHorizonRow = place.HorizonRow / height,
                 uPicturesPerSlope = place.FocalHeight / height,
                 uFrame = new Vector4(projection.M11, projection.M22 * up, -projection.M32 * up, 0),
-                uOutside = new Vector4(place.Colour, 1),
+                uOutside = new Vector4(place.Colour / 255.0f, 0, 0, 0),
                 uColourMode = ColourMode
             };
         });

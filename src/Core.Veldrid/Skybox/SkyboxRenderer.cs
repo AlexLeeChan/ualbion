@@ -115,7 +115,7 @@ struct SkyboxUniformInfo // Length must be multiple of 16
     [Uniform("uHorizonRow")] public float uHorizonRow;  // 12, 0 = upper edge of the picture, 1 = lower edge
     [Uniform("uPicturesPerSlope")] public float uPicturesPerSlope;   // 16, how many picture heights there are up to a slope of 1
     [Uniform("uFrame")] public Vector4 uFrame; // 32, scale in x and y, height of the horizon in normalised coordinates
-    [Uniform("uOutside")] public Vector4 uOutside; // 48, colour above and below the picture
+    [Uniform("uOutside")] public Vector4 uOutside; // 48, entry of the palette above and below the picture
     [Uniform("uColourMode", EnumPrefix = "SKY")] public SkyboxColourMode uColourMode; // 52
     [Uniform("_pad1")] public uint Padding1; // 56
     [Uniform("_pad2")] public uint Padding2; // 60

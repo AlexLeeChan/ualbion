@@ -26,7 +26,7 @@ void main()
 		oColor = vec4(AtNight(color.rgb, color.rgb, uPaletteBlend), color.a);
 
 	if (uv.y < 0.0f || uv.y > 1.0f)
-		oColor = uOutside;
+		oColor = vec4(Pal(uOutside.x).rgb, 1.0f);
 
 	gl_FragDepth = 1.0f;
 }

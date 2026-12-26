@@ -336,6 +336,12 @@ public class DungeonTests(ITestOutputHelper output)
         var sky = ((MockGameFactory)game.Exchange.Resolve<Core.Visual.ICoreFactory>()).Sky;
         var before = (background[^1].Red, background[^1].Green, background[^1].Blue);
         Assert.NotEqual((0, 0, 0), before);
+
+        // Below the sky, where there is no ground, one sees an entry of the palette. It stayed as bright as by day in the night
+        var labyrinth = game.Assets.LoadLabyrinthData(((Formats.Assets.Maps.MapData3D)game.Exchange.Resolve<IMapManager>().Current.MapData).LabDataId);
+        Assert.InRange(labyrinth.BackgroundColour, (byte)1, (byte)191); // Those get dark
+        Assert.Equal(labyrinth.BackgroundColour, sky.Placement.Colour);
+
         game.Exchange.Raise(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon), null);
         game.Run(1);
         Assert.Equal(SceneId.Combat, game.Scene);

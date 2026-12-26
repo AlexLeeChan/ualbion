@@ -267,7 +267,7 @@ public class DungeonMap : GameComponent, IMap
                 _labyrinthData.BackgroundYPosition,
                 DungeonCamera.FocalHeight,
                 MathF.Atan(DungeonCamera.ViewWidth / 2f / DungeonCamera.FocalWidth), // The left edge of the view looks at the start
-                new Vector3(_backgroundRed, _backgroundGreen, _backgroundBlue));
+                (byte)_labyrinthData.BackgroundColour);
         }
 
         // Raise(new LogEvent(LogEvent.Level.Info, $"WallHeight: {_labyrinthData.WallHeight} MaxObj: {maxObjectHeightRaw} EffWallWidth: {_labyrinthData.EffectiveWallWidth}"));
