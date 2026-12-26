@@ -17,14 +17,15 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     IPalette _palette;
     bool _isMetadataDirty = true;
 
-    // The alpha value of a pixel also tells what it is. The shader has to know it, and draws all of them the same. When two of them are mixed the result
-    // is never one that means something else
+    // The alpha value of a pixel also tells what it is. The shader has to know it, and draws all of them the same (ExtrudedTileMapSF)
     const uint Solid = 0xff000000;
-    const uint Luminous = 0xfa000000; // 250, see DepthShading
-    const uint MarkOffset = 0x01000000; // 254 or 249 for the marked parts, see AddTexture
+    const uint Steady = 0xfc000000; // 252, the same at any hour
+    const uint Luminous = 0xfa000000; // 250, that as well, and at any distance, see DepthShading
+    const uint MarkOffset = 0x01000000; // One less for the marked parts, see AddTexture
 
     /// <summary>Pixels with palette entries from here on are marked as luminous</summary>
     public int FirstLuminousIndex { get; set; } = 256;
+    const int FirstSteadyIndex = 192; // Colours of the interface, the same at any hour
     ArrayTexture<uint> _texture;
     int _formerVersions;
     int _width;
@@ -277,14 +278,11 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             int factor = lsi.Scale / ScaleOf(component.Texture);
             int palFrame = frameNumber % palette.Height;
             var paletteRow = palette.GetRegionBuffer(palFrame).Buffer;
-            if (FirstLuminousIndex < 256)
-            {
-                var marked = paletteRow.ToArray();
-                for (int i = FirstLuminousIndex; i < marked.Length; i++)
-                    if (marked[i] >> 24 == 0xff)
-                        marked[i] = marked[i] & 0xffffff | Luminous;
-                paletteRow = marked;
-            }
+            var marked = paletteRow.ToArray(); // For the shader (ExtrudedTileMapSF): these don't get darker with the distance, or not at night
+            for (int i = Math.Min(FirstLuminousIndex, FirstSteadyIndex); i < marked.Length; i++)
+                if (marked[i] >> 24 == 0xff)
+                    marked[i] = marked[i] & 0xffffff | (i >= FirstLuminousIndex ? Luminous : Steady);
+            paletteRow = marked;
 
             if (component.IsMarked)
                 paletteRow = Mark(paletteRow);
@@ -304,10 +302,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
                     if (TryGetDestination(lsi, component, frame, from.Width, from.Height, toBuffer, out var to))
                     {
                         if (isReplacing) Clear(to, empty);
-                        if (component.IsMarked || FirstLuminousIndex < 256)
-                            BlitUtil.BlitTiled32(ToPixels(from, paletteRow, component.Alpha, transparentColor), to);
-                        else
-                            BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, transparentColor);
+                        BlitUtil.BlitTiled8To32(from, to, paletteRow, component.Alpha, transparentColor);
                     }
 
                     break;
@@ -343,31 +338,11 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         }
     }
 
-    // With the kinds of the pixels, see above
-    static ReadOnlyImageBuffer<uint> ToPixels(ReadOnlyImageBuffer<byte> from, ReadOnlySpan<uint> palette, byte alpha, byte? transparentColor)
-    {
-        var pixels = new uint[from.Width * from.Height];
-        for (int y = 0; y < from.Height; y++)
-        {
-            var row = from.Buffer.Slice(y * from.Stride, from.Width);
-            for (int x = 0; x < row.Length; x++)
-            {
-                if (row[x] == transparentColor)
-                    continue;
-
-                uint colour = palette[row[x]], kind = colour & Solid;
-                pixels[y * from.Width + x] = kind is Luminous or Luminous - MarkOffset or Solid - MarkOffset ? colour : colour & 0xffffff | (uint)alpha << 24;
-            }
-        }
-
-        return new ReadOnlyImageBuffer<uint>(from.Width, from.Height, from.Width, pixels);
-    }
-
     static uint[] Mark(ReadOnlySpan<uint> pixels)
     {
         var result = pixels.ToArray();
         for (int i = 0; i < result.Length; i++)
-            if ((result[i] & Solid) is Solid or Luminous)
+            if ((result[i] & Solid) is Solid or Steady or Luminous)
                 result[i] -= MarkOffset;
         return result;
     }

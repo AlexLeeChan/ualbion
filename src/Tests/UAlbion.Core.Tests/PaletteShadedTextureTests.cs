@@ -119,6 +119,24 @@ public class PaletteShadedTextureTests
             Assert.Equal(x < 2 * Scale ? HolePalette[1] : alphaTested ? 0 : HolePalette[0], region.Buffer[x]);
     }
 
+    /// <summary>The shader of the walls has to know which colours the night doesn't change (from 192), and which shine at any distance</summary>
+    [Theory]
+    [InlineData(256, 0xfc)] // In the open
+    [InlineData(192, 0xfa)] // In buildings and caves
+    public void WallsTellWhichColoursAreSteady(int firstLuminous, int alpha)
+    {
+        var colours = Enumerable.Repeat(0xff102030u, 256).ToArray();
+        var wall = new CompositedTexture(null, "wall", new TestPalette(0, [colours])) { FirstLuminousIndex = firstLuminous };
+        wall.AddTexture(1, Indexed(4, 1, 1, 191, 192, 255), 0, 0, null, false);
+        var region = wall.GetRegionBuffer(wall.GetSubImageAtTime(1, 0, false));
+        Assert.Equal([0xff, 0xff, (uint)alpha, (uint)alpha], region.Buffer[..4].ToArray().Select(x => x >> 24));
+
+        // Of a door they are one less each, so it can stand out
+        wall.AddTexture(2, Indexed(4, 1, 1, 191, 192, 255), 0, 0, null, false, isMarked: true);
+        region = wall.GetRegionBuffer(wall.GetSubImageAtTime(2, 0, false));
+        Assert.Equal([0xfe, 0xfe, (uint)alpha - 1, (uint)alpha - 1], region.Buffer[..4].ToArray().Select(x => x >> 24));
+    }
+
     /// <summary>
     /// Whoever shows a wall compares versions. With a palette of fewer colour cycles it gets a smaller picture inside, and the count must not begin again
     /// </summary>
