@@ -27,12 +27,7 @@ public class ClockWidget : Dialog
 
     public ClockWidget() : base(DialogPositioning.TopLeft)
     {
-        On<MinuteElapsedEvent>(_ => Update());
-        After<SetSpecialItemActiveEvent>(e =>
-        {
-            if (e.Item == Base.Item.Clock) // Do a one shot update next time the scene is being drawn.
-                On<PrepareFrameEvent>(_ => Update());
-        });
+        On<PrepareFrameEvent>(_ => Update()); // The time also jumps, e.g. when they sleep or another game is loaded
 
         var face = new UiSpriteElement(Base.CoreGfx.Clock);
         _digits =
@@ -61,11 +56,12 @@ public class ClockWidget : Dialog
 
     void Update()
     {
-        bool active = ((Resolve<IGameState>()?.ActiveItems ?? 0) & ActiveItems.Clock) != 0;
+        var state = TryResolve<IGameState>();
+        bool active = state?.Loaded == true && (state.ActiveItems & ActiveItems.Clock) != 0;
         if (active)
         {
-            var time = Resolve<IGameState>().Time;
-            if (_lastTime == DateTime.MinValue || _lastTime.Minute != time.Minute)
+            var time = state.Time;
+            if ((_lastTime.Hour, _lastTime.Minute) != (time.Hour, time.Minute) || _digits[0].Id.IsNone)
             {
                 _lastTime = time;
                 _digits[0].Id = DigitToSprite(time.Hour / 10);
@@ -77,8 +73,6 @@ public class ClockWidget : Dialog
 
         foreach (var child in Children)
             child.IsActive = active;
-
-        Off<PrepareFrameEvent>();
     }
 
     static SpriteId DigitToSprite(int n) => n switch
