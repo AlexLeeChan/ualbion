@@ -5,6 +5,7 @@ using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
@@ -129,43 +130,23 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
             return result == q.Argument;
         });
 
-        OnQuery<QueryChainActiveEvent, bool>(q => !Resolve<IGameState>().IsChainDisabled(q.MapId, q.ChainNum));
-        OnQuery<QueryNpcActiveOnMapEvent, bool>(q => !Resolve<IGameState>().IsNpcDisabled(q.MapId, q.NpcNum));
-        // QRY-01: guard the NPC array against OOB (q.Immediate is a byte, Npcs is fixed-size) and
-        // null slots, mirroring the QueryUnkC handler below.
-        OnQuery<QueryNpcXEvent, bool>(q =>
-        {
-            var npcs = Resolve<IGameState>().Npcs;
-            var npc = q.Immediate < npcs.Count ? npcs[q.Immediate] : null;
-            return npc != null && FormatUtil.Compare(q.Operation, npc.X, q.Argument);
-        });
-        OnQuery<QueryNpcYEvent, bool>(q =>
-        {
-            var npcs = Resolve<IGameState>().Npcs;
-            var npc = q.Immediate < npcs.Count ? npcs[q.Immediate] : null;
-            return npc != null && FormatUtil.Compare(q.Operation, npc.Y, q.Argument);
-        });
+        // The opposite of what they were named after: yes if the chain is switched off, or if the person is gone (Query_event reads the bit itself).
+        // The plates in the floor of Kenget light a flame that isn't there
+        OnQuery<QueryChainActiveEvent, bool>(q => Resolve<IGameState>().IsChainDisabled(q.MapId, q.ChainNum));
+        OnQuery<QueryNpcActiveOnMapEvent, bool>(q => Resolve<IGameState>().IsNpcDisabled(q.MapId, q.NpcNum));
+        OnQuery<QueryNpcXEvent, bool>(q => GetPosition(q.Immediate) is { } position && FormatUtil.Compare(q.Operation, position.X, q.Argument));
+        OnQuery<QueryNpcYEvent, bool>(q => GetPosition(q.Immediate) is { } position && FormatUtil.Compare(q.Operation, position.Y, q.Argument));
 
         // The four formerly-unknown opcodes, RE batch 5C (dispatcher table 0x3ca53):
 
-        // 0x0C = FACING: imm 0xFF → the party's facing quadrant (camera yaw, 0..3);
-        // else NPC #imm's facing. Compared with the usual comparator.
+        // 0x0C: the direction in which the party looks (255), or somebody who is there. On 3D maps people have none
         OnQuery<QueryUnkCEvent, bool>(q =>
         {
-            var state = Resolve<IGameState>();
-            int facing;
-            if (q.Immediate == 0xFF)
-            {
-                facing = PartyFacingQuadrant();
-            }
-            else
-            {
-                var npc = q.Immediate < state.Npcs.Count ? state.Npcs[q.Immediate] : null;
-                if (npc == null)
-                    return false;
-                facing = npc.Angle / 64 & 3; // 256-step angle → quadrant (INFERRED mapping)
-            }
-            return FormatUtil.Compare(q.Operation, facing, q.Argument);
+            var map = TryResolve<IMapManager>()?.Current;
+            int? direction = q.Immediate == TheParty ? (int?)map?.PartyDirection
+                : map?.MapType == MapType.ThreeD ? null
+                : (int?)GetPerson(q.Immediate)?.FacingDirection;
+            return direction is { } value && FormatUtil.Compare(q.Operation, value, q.Argument);
         });
 
         // 0x19 = LEADER SPEAKS LANGUAGE: leaderSheet[+8] & (1 << arg); op/imm ignored.
@@ -251,13 +232,21 @@ public class Querier : Component // : ServiceComponent<IQuerier>, IQuerier
         OnQuery<QueryUnk24Event, bool>(_ => false);
     }
 
-    /// <summary>Camera yaw → facing quadrant 0..3 (the original's 0x153b38 word).</summary>
-    int PartyFacingQuadrant()
+    const byte TheParty = 255; // Instead of the number of somebody on the map
+
+    /// <summary>Null if there is nobody with this number, or if he isn't there at the moment (NPC_present)</summary>
+    NpcState GetPerson(byte number)
     {
-        var camera = TryResolve<UAlbion.Core.Visual.ICameraProvider>()?.Camera;
-        if (camera == null)
-            return 0;
-        return (int)Entities.Map3D.Facing.FromLookDirection(camera.LookDirection);
+        var state = Resolve<IGameState>();
+        var npc = number < state.Npcs.Count ? state.Npcs[number] : null;
+        return npc == null || npc.Id.IsNone || state.IsNpcDisabled(MapId.None, number) ? null : npc;
+    }
+
+    (int X, int Y)? GetPosition(byte number)
+    {
+        if (number == TheParty)
+            return TryResolve<IMapManager>()?.Current?.PartyPosition;
+        return GetPerson(number) is { } npc ? (npc.X, npc.Y) : null;
     }
 #pragma warning restore CA1506 // '.ctor' is coupled with '66' different types from '15' different namespaces. Rewrite or refactor the code to decrease its class coupling below '41'.
 

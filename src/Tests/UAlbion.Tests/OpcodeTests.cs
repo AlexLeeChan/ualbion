@@ -121,6 +121,54 @@ public class OpcodeTests
             Assert.Equal(after.Append(4), save.PermanentMapChanges.Select(x => (int)x.Value));
     }
 
+    // ------------------------------------------------------------------ questions
+
+    /// <summary>Number 255 is the party, e.g. in the deserts of Umajo, and in the mine, where somebody leads it. Who isn't there is nowhere</summary>
+    [GameDataFact]
+    public void WhereSomebodyIsAndWhereHeLooks()
+    {
+        var game = NewGame(Base.Map.MineEntrance, true);
+        var (x, y) = Map(game).PartyPosition;
+        Assert.True(Run(game, $"is_npc_x Equals 255 {x}"));
+        Assert.True(Run(game, $"is_npc_y LessThan 255 {y + 1}"));
+        Assert.False(Run(game, $"is_npc_x Equals 255 {x + 1}"));
+
+        const int number = 2;
+        var person = (NpcState)game.State.Npcs[number];
+        person.Id = (AssetId)(SheetId)Base.NpcSheet.Christine;
+        (person.X, person.Y, person.FacingDirection) = (17, 30, Direction.South);
+        foreach (var (question, answer) in new[] { ("is_npc_x Equals 2 17", true), ("is_npc_y GreaterThan 2 28", true), ("query_unkc Equals 2 2", true), ("query_unkc Equals 2 0", false) })
+            Assert.Equal(answer, Run(game, question));
+
+        person.FacingDirection = Direction.North;
+        Assert.True(Run(game, "query_unkc Equals 2 0"));
+        Assert.Equal(Map(game).PartyDirection == Direction.East, Run(game, "query_unkc Equals 255 1"));
+
+        game.Do(new ModifyNpcOffEvent(SwitchOperation.Set, number, MapId.None));
+        foreach (var question in new[] { "is_npc_x Equals 2 17", "is_npc_y GreaterThan 2 28", "query_unkc Equals 2 0" })
+            Assert.False(Run(game, question));
+    }
+
+    /// <summary>Both ask whether somebody or something has been switched off, whatever they are called. On this plate of Kenget nothing happened before</summary>
+    [GameDataFact]
+    public void WhoIsGoneAndWhichChainIsOff()
+    {
+        var game = NewGame(Base.Map.Kenget, true);
+        game.Do(new ModifyNpcOffEvent(SwitchOperation.Set, 1, MapId.None));
+        Assert.True(Run(game, "is_npc_active_on_map NonZero 1 None"));
+        Assert.True(Run(game, "is_npc_active_on_map NonZero 1 Map.Kenget"));
+        Assert.False(Run(game, "is_npc_active_on_map NonZero 40 None"));
+
+        Assert.False(Run(game, "is_chain_active 33 None NonZero"));
+        game.Do("chain_off Set 33");
+        Assert.True(Run(game, "is_chain_active 33 None NonZero"));
+
+        const ushort plate = 27;
+        var data = (MapData3D)game.Assets.LoadMap(Base.Map.Kenget);
+        game.Do(new TriggerChainEvent(data, data.Chains[plate], new EventSource(data.Id, TriggerType.Normal, 20, 17)));
+        Assert.False(game.State.IsNpcDisabled(MapId.None, 1));
+    }
+
     // ------------------------------------------------------------------ texts
 
     /// <summary>Kind 1 is for those who can see something. It is a window, not a line in the status bar</summary>
