@@ -78,6 +78,30 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         _currentBattle = null;
     }
 
+    const int Evening = 19;
+    const int Morning = 4;
+
+    /// <summary>Four landscapes have a picture with colours of its own for the night (Enter_Combat). The others look as by day</summary>
+    SpriteId AtNight(SpriteId background)
+    {
+        if (TryResolve<IGameState>()?.Time.Hour is not { } hour || hour is >= Morning and < Evening)
+            return background;
+
+        (Base.CombatBackground Day, Base.CombatBackground Night)[] pictures =
+        [
+            (Base.CombatBackground.Desert, Base.CombatBackground.DesertNight),
+            (Base.CombatBackground.Forest, Base.CombatBackground.ForestNight),
+            (Base.CombatBackground.Town, Base.CombatBackground.TownNight),
+            (Base.CombatBackground.Plains2, Base.CombatBackground.ForestNight2)
+        ];
+
+        foreach (var (day, night) in pictures)
+            if (background == (SpriteId)(CombatBackgroundId)day)
+                return (SpriteId)(CombatBackgroundId)night;
+
+        return background;
+    }
+
     bool BeginCombat(MonsterGroupId groupId, SpriteId backgroundId, Action onEnded)
     {
         // Guard against empty/missing monster groups — e.g. a saved NPC slot typed MonsterGroup but
@@ -104,6 +128,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         if (backgroundId.IsNone)
             backgroundId = (SpriteId)(CombatBackgroundId)Base.CombatBackground.Dungeon;
 
+        backgroundId = AtNight(backgroundId);
         Raise(new PushSceneEvent(SceneId.Combat));
 
         // Combat music (docs/re/RE_COMBATAUDIO.md, fcn.0004ac00): entry stops music AND the ambient

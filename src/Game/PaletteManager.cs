@@ -128,7 +128,7 @@ public class PaletteManager : GameServiceComponent<IPaletteManager>, IPaletteMan
         // maps get no night palette (Blend also gates them out via IsDayNightMap).
         if (NightPalettes.TryGetValue(paletteId, out var nightPaletteId))
             Night = Assets.LoadPalette(nightPaletteId);
-        else if (IsDayNightMap())
+        else if (IsDayNightMap() && TryResolve<IMapManager>()?.Current?.MapData.PaletteId == paletteId) // Neither fights nor the backpack get dark
             Night = Assets.LoadPalette(Base.Palette.OutdoorsNight);
         else
             Night = null;

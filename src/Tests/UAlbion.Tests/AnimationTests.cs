@@ -117,6 +117,35 @@ public class AnimationTests(ITestOutputHelper output)
         Assert.All(layers, x => Assert.True(x < DrawLayer.InterfaceOverlay));
     }
 
+    /// <summary>
+    /// Four landscapes have a picture of their own for fights at night, from 7 in the evening to 4 in the morning (Enter_Combat). The others
+    /// look as by day. No picture gets the colours of another one: they were mixed with those of the night on the map, and the trees turned pink
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(Base.CombatBackground.Forest, 12, Base.Palette.ForestCombat, Base.CombatBackground.Forest)]
+    [InlineData(Base.CombatBackground.Forest, 18, Base.Palette.ForestCombat, Base.CombatBackground.Forest)]
+    [InlineData(Base.CombatBackground.Forest, 19, Base.Palette.ForestNightCombat, Base.CombatBackground.ForestNight)]
+    [InlineData(Base.CombatBackground.Forest, 3, Base.Palette.ForestNightCombat, Base.CombatBackground.ForestNight)]
+    [InlineData(Base.CombatBackground.Forest, 4, Base.Palette.ForestCombat, Base.CombatBackground.Forest)]
+    [InlineData(Base.CombatBackground.Desert, 0, Base.Palette.DesertNightCombat, Base.CombatBackground.DesertNight)]
+    [InlineData(Base.CombatBackground.Town, 0, Base.Palette.TownNightCombat, Base.CombatBackground.TownNight)]
+    [InlineData(Base.CombatBackground.Plains2, 0, Base.Palette.ForestNightCombat2, Base.CombatBackground.ForestNight2)]
+    [InlineData(Base.CombatBackground.Plains, 0, Base.Palette.PlainsCombat, Base.CombatBackground.Plains)]
+    [InlineData(Base.CombatBackground.Plains3, 0, Base.Palette.PlainsCombat3, Base.CombatBackground.Plains3)]
+    public void FightsAtNightTest(Base.CombatBackground landscape, int hour, Base.Palette palette, Base.CombatBackground picture)
+    {
+        var (game, _) = SoundTestGame.Start("Map.215 161 71");
+        game.Do(new SetTimeEvent { Time = game.State.Time.Date.AddDays(1).AddHours(hour).AddMinutes(30) });
+        _ = game.Exchange.RaiseA(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, landscape), null);
+
+        var palettes = game.Exchange.Resolve<IPaletteManager>(); // Every scene has its own
+        Assert.Equal(SceneId.Combat, game.Scene);
+        Assert.Equal(game.Assets.LoadPalette(palette).Id, palettes.Day.Id);
+        Assert.Equal(0, palettes.Blend);
+        var shown = ConversationPlayer.Descendants((Component)game.Exchange.Resolve<ISceneManager>().ActiveScene).OfType<Battle>().Single();
+        Assert.Contains($"CombatBackground.{picture} @", string.Join("|", ConversationPlayer.Descendants(shown).Select(x => x.ToString())));
+    }
+
     [GameDataFact]
     public void ColoursOfAnimationsTest()
     {

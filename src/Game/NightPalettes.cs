@@ -28,8 +28,6 @@ public static class NightPalettes // TODO: Load from config / asset instead
         Map(Base.Palette.DesertDay, Base.Palette.DesertNight);
         Map(Base.Palette.FirstIslandDay, Base.Palette.OutdoorsNight);
         Map(Base.Palette.SecondIslandDay, Base.Palette.OutdoorsNight);
-        Map(Base.Palette.DesertCombat, Base.Palette.DesertNightCombat);
-        Map(Base.Palette.ForestCombat, Base.Palette.ForestNightCombat);
-        Map(Base.Palette.TownCombat, Base.Palette.TownNightCombat);
+        // Not those of the fights: they belong to pictures of their own, see CombatManager
     }
 }
