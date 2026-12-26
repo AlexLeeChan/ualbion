@@ -1,18 +1,27 @@
 ﻿#include "ExtrudedTileMapSF.h.frag"
 #include "CommonResources.glsl"
 
+// Alpha tells what a pixel is, see CompositedTexture: 252 = the same at any hour, 250 = lamps and the like, that as well. One less: a part that one can do something with
+float Kind(float alpha) { return round(alpha * 255.0f); }
+
+vec4 TileAtNight(vec4 day, vec4 night)
+{
+	bool isSteady = Kind(day.a) >= 249.0f && Kind(day.a) <= 252.0f;
+	return isSteady ? day : vec4(AtNight(day.rgb, night.rgb, uPaletteBlend), mix(day.a, night.a, min(uPaletteBlend, 1.0f)));
+}
+
 vec4 getFloor(vec3 coords)
 {
 	vec4 day = texture(sampler2DArray(DayFloors, TextureSampler), coords); //! vec4 day;
 	vec4 night = texture(sampler2DArray(NightFloors, TextureSampler), coords); //! vec4 night;
-	return mix(day, night, uPaletteBlend);
+	return TileAtNight(day, night);
 }
 
 vec4 getWall(vec3 coords)
 {
 	vec4 day = texture(sampler2DArray(DayWalls, TextureSampler), coords); //! vec4 day;
 	vec4 night = texture(sampler2DArray(NightWalls, TextureSampler), coords); //! vec4 night;
-	return mix(day, night, uPaletteBlend);
+	return TileAtNight(day, night);
 }
 
 #ifdef USE_PALETTE
@@ -23,7 +32,7 @@ vec4 Pal(float color)
 
 	vec4 day = texture(sampler2D(uDayPalette, uPaletteSampler), uv); //! vec4 day = vec4(0);
 	vec4 night = texture(sampler2D(uNightPalette, uPaletteSampler), uv); //! vec4 night = vec4(0);
-	return mix(day, night, uPaletteBlend);
+	return PaletteAtNight(day, night, uPaletteBlend, color);
 }
 #endif
 
@@ -66,15 +75,15 @@ void main()
 	// Things get darker with the distance, or turn grey in the open. Light sources in the pictures stay as they are
 	uint unshadedFlag = (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_FLOOR ? TF_FLOOR_UNSHADED
 		: (iFlags & TF_TEXTURE_TYPE_MASK) == TF_TEXTURE_TYPE_CEILING ? TF_CEILING_UNSHADED : TF_WALL_UNSHADED;
-	float kind = round(color.a * 255.0f); // See CompositedTexture
+	float kind = Kind(color.a);
 	bool isLuminous = kind == 250.0f || kind == 249.0f;
-	bool isThing = kind == 254.0f || kind == 249.0f;
+	bool isThing = kind == 254.0f || kind == 251.0f || kind == 249.0f;
 	bool isTint = color.a < 0.9f;
 	if ((highlight == 1U && (iFlags & TF_TEXTURE_TYPE_MASK) != TF_TEXTURE_TYPE_CEILING && !isTint) || (highlight == 2U && isThing))
 		color.rgb = Highlight(color.rgb);
 	if (uShade.x > 0.0f && !isTint && (iFlags & unshadedFlag) == 0 && !isLuminous)
 		color = vec4(mix(color.rgb, uShadeColor.rgb, ShadeAmount(uShade, iPlaneDepth, iShadeOffset)), color.a);
-	if (isLuminous || isThing)
+	if (kind >= 249.0f)
 		color.a = 1.0f;
 	if (isTint && uShade.x > 0.0f && (iFlags & unshadedFlag) == 0 && ShadeAmount(uShade, iPlaneDepth, iShadeOffset) >= 1.0f)
 		color.a = 0.0f; // Where it is completely dark one doesn't see any glass either

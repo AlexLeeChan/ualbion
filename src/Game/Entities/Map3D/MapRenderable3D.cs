@@ -52,7 +52,12 @@ public class MapRenderable3D : GameComponent
             ? target
             : _shadeFactor + Math.Clamp(target - _shadeFactor, -changePerSecond * seconds, changePerSecond * seconds);
 
-        if (camera.Shading?.Factor == _shadeFactor / 1024)
+        // As soon as it is darker than the night, the distance is black as well (Blend_map_palette)
+        var colour = TryResolve<IPaletteManager>() is { Blend: > 1 }
+            ? Vector3.Zero
+            : new Vector3(_labyrinthData.FogRed, _labyrinthData.FogGreen, _labyrinthData.FogBlue) / 255;
+
+        if (camera.Shading is { } old && old.Factor == _shadeFactor / 1024 && old.Colour == colour)
             return;
 
         // Each side of the walls has its own brightness
@@ -61,7 +66,7 @@ public class MapRenderable3D : GameComponent
             _shadeFactor / 1024,
             _labyrinthData.FogMode,
             _labyrinthData.MaxLight,
-            new Vector3(_labyrinthData.FogRed, _labyrinthData.FogGreen, _labyrinthData.FogBlue) / 255,
+            colour,
             FirstLuminousIndex,
             new Vector4(wall(-20), wall(-1), wall(-18), 0));
     }
@@ -117,8 +122,7 @@ public class MapRenderable3D : GameComponent
         _properties.TileCount = _logicalMap.Width * _logicalMap.Height;
         _properties.DayPalette = Assets.LoadPalette(_logicalMap.PaletteId);
 
-        if (NightPalettes.TryGetValue(_logicalMap.PaletteId, out var nightPaletteId))
-            _properties.NightPalette = Assets.LoadPalette(nightPaletteId);
+        _properties.NightPalette = NightPalettes.Load(_logicalMap.PaletteId, _properties.DayPalette, Assets);
 
         if (TryResolve<IEtmManager>() is not { } etmManager)
             return; // Without a window there is nothing to draw

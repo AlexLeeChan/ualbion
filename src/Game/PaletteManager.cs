@@ -2,6 +2,7 @@
 using System.Linq;
 using UAlbion.Api;
 using UAlbion.Api.Visual;
+using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets;
@@ -23,29 +24,37 @@ public class PaletteManager : GameServiceComponent<IPaletteManager>, IPaletteMan
     public int Frame { get; private set; }
     PaletteId _paletteId;
     float _darkness;
+    int _daylight = Daylight.Full;
+    DateTime _daylightTime;
 
-    public float Blend
+    /// <summary>0 = the colours of the day, 1 = those of the night, beyond that towards black (2)</summary>
+    public float Blend => _darkness > 0 ? _darkness : HasDaylight ? Daylight.Blend(_daylight, Night != null) : 0;
+
+    /// <summary>
+    /// The hour only counts on maps with the light of the day, and only for the colours of the map itself: neither fights nor the backpack
+    /// get dark. Which palette it is doesn't matter, some lands have no other colours by night, but it gets dark there as well.
+    /// </summary>
+    bool HasDaylight =>
+        TryResolve<IMapManager>()?.Current?.MapData is { } map
+        && map.PaletteId == _paletteId
+        && TryResolve<IGameState>() is { Loaded: true, MapLight: MapLightingMode.DayNightCycle };
+
+    /// <summary>
+    /// In the open the light changes little by little. In 3D it follows the hour, and wherever hours have gone by at once
+    /// (Update_map_palette, Reset_map_palette_blending).
+    /// </summary>
+    void UpdateDaylight(bool atOnce)
     {
-        get
-        {
-            if (_darkness > 0)
-                return _darkness;
+        if (TryResolve<IGameState>() is not { Loaded: true } state)
+            return;
 
-            var state = TryResolve<IGameState>();
-            // Day/night cycling is gated on the MAP's lighting mode (mapFlags & 3 ==
-            // DayNightCycle), not on whether the palette happens to be in the night-palette
-            // table — so dungeons/shops never darken, and every outdoor map does.
-            if (state == null || Night == null || !IsDayNightMap())
-                return 0;
-
-            var daysElapsed = (float)state.Time.TimeOfDay.TotalDays; // how far through the day we are (0..1)
-            return MathF.Cos(daysElapsed * MathF.PI * 2) * 0.5f + 0.5f;
-        }
+        int target = Daylight.At(state.Time.Hour);
+        bool isJump = (state.Time - _daylightTime).Duration() > TimeSpan.FromSeconds(3 * GameTime.SecondsPerStep);
+        _daylightTime = state.Time;
+        _daylight = atOnce || isJump || TryResolve<IMapManager>()?.Current?.MapData is { MapType: MapType.ThreeD }
+            ? target
+            : _daylight + Math.Clamp(target - _daylight, -Daylight.ChangePerStep, Daylight.ChangePerStep);
     }
-
-    bool IsDayNightMap() =>
-        TryResolve<IMapManager>()?.Current?.MapData != null
-        && TryResolve<IGameState>()?.MapLight == MapLightingMode.DayNightCycle;
 
     /// <summary>
     /// Flat maps don't have light sources: when it is dark, all colours of the map move towards black depending
@@ -84,7 +93,13 @@ public class PaletteManager : GameServiceComponent<IPaletteManager>, IPaletteMan
         On<SlowClockEvent>(_ => Frame++);
         On<DungeonLightChangedEvent>(_ => UpdateDarkness());
         On<InventoryChangedEvent>(_ => UpdateDarkness());
-        On<HourElapsedEvent>(_ => UpdateDarkness());
+        On<HourElapsedEvent>(_ =>
+        {
+            UpdateDarkness();
+            if (TryResolve<IClock>() is { IsRunning: false }) // Somebody waits or sleeps
+                UpdateDaylight(true);
+        });
+        On<StepElapsedEvent>(_ => UpdateDaylight(false));
         On<PartyChangedEvent>(_ => UpdateDarkness());
         On<MapInitEvent>(_ => UpdateDarkness());
         After<SetPartyLeaderEvent>(_ => UpdateDarkness()); // Iskai see better in the dark
@@ -118,27 +133,11 @@ public class PaletteManager : GameServiceComponent<IPaletteManager>, IPaletteMan
         _paletteId = paletteId;
         LoadNightPalette(paletteId);
         UpdateDarkness();
+        UpdateDaylight(true);
     }
 
     void LoadNightPalette(PaletteId paletteId)
     {
-        // Specific day→night mapping if one exists; otherwise, for an outdoor day/night map,
-        // fall back to the generic OutdoorsNight so later regions (whose exact night palette
-        // isn't in the table) still darken instead of staying bright all night. Indoor/dungeon
-        // maps get no night palette (Blend also gates them out via IsDayNightMap).
-        if (NightPalettes.TryGetValue(paletteId, out var nightPaletteId))
-            Night = Assets.LoadPalette(nightPaletteId);
-        else if (IsDayNightMap() && TryResolve<IMapManager>()?.Current?.MapData.PaletteId == paletteId) // Neither fights nor the backpack get dark
-            Night = Assets.LoadPalette(Base.Palette.OutdoorsNight);
-        else
-            Night = null;
-
-        if (Night != null)
-        {
-            ApiUtil.Assert(Day.AnimatedEntries.SequenceEqual(Night.AnimatedEntries),
-                "Expected day and night palettes to have identical animated entries!" +
-                $" Day palette {Day.Id} had entries [ {string.Join(", ", Day.AnimatedEntries)} ] and " +
-                $"Night palette {Night.Id} had entries [ {string.Join(", ", Night.AnimatedEntries)} ]");
-        }
+        Night = NightPalettes.Load(paletteId, Day, Assets);
     }
 }

@@ -83,6 +83,16 @@ float ShadeAmount(vec4 shade, float distance, float offset)
 	return level >= 63.0f ? 1.0f : level / 64.0f;
 }
 
+// See Daylight.Blend: 0 = day, 1 = night, 2 = black
+vec3 AtNight(vec3 day, vec3 night, float blend) { return mix(day, night, min(blend, 1.0f)) * (1.0f - max(blend - 1.0f, 0.0f)); }
+
+// The colours of the interface are the same at any hour, and so is entry 0
+vec4 PaletteAtNight(vec4 day, vec4 night, float blend, float color)
+{
+	float index = floor(color * 255.0f + 0.5f);
+	return (index < 1.0f || index > 191.0f) ? mix(day, night, min(blend, 1.0f)) : vec4(AtNight(day.rgb, night.rgb, blend), day.a);
+}
+
 // Things in the world that stand out. As if a lamp shone on them, so before it gets darker with the distance
 vec3 Highlight(vec3 color) { return min(color * 1.4f + vec3(0.06f, 0.05f, 0.02f), vec3(1.0f)); }
 

@@ -10,7 +10,7 @@ vec4 Pal(float color, bool opaque)
 
 	return (opaque && color == 0)
 		? vec4(0, 0, 0, 1.0f)
-		: mix(day, night, uPaletteBlend);
+		: PaletteAtNight(day, night, uPaletteBlend, color);
 }
 
 vec4 SampleRegion(uint regionIndex, vec2 tileUv, vec2 deltaX, vec2 deltaY, bool opaque)
@@ -145,10 +145,13 @@ vec4 GetLayer(uint tileIndex, vec2 tileUv, vec2 deltaX, vec2 deltaY, bool opaque
 
 	if (flag(uTilesetFlags, TSF_USE_BLEND))
 	{
-		const float nightBlend = (dayIndex != nightIndex && nightIndex != 0) ? uPaletteBlend : 0;
+		const float nightBlend = (dayIndex != nightIndex && nightIndex != 0) ? min(uPaletteBlend, 1.0f) : 0;
 		const vec4 nightSample = SampleRegion(nightIndex, tileUv, deltaX, deltaY, opaque);
 		color = mix(color, nightSample, nightBlend);
 	}
+
+	if (!flag(uTilesetFlags, TSF_USE_PALETTE))
+		color = vec4(AtNight(color.rgb, color.rgb, uPaletteBlend), color.a);
 
 	if (flag(uLayerFlags, TLF_DRAW_COLLISION))
 	{

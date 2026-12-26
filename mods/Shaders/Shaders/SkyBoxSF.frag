@@ -9,7 +9,7 @@ vec4 Pal(float color)
 
 	vec4 day = texture(sampler2D(uDayPalette, uPaletteSampler), uv); //! vec4 day = vec4(0);
 	vec4 night = texture(sampler2D(uNightPalette, uPaletteSampler), uv); //! vec4 night = vec4(0);
-	return mix(day, night, uPaletteBlend);
+	return PaletteAtNight(day, night, uPaletteBlend, color);
 }
 
 void main()
@@ -23,7 +23,7 @@ void main()
 	else if (uColourMode == SKY_SHADE_PALETTE)
 		oColor = ShadePaletteEntry(Pal(color.a), color);
 	else
-		oColor = color;
+		oColor = vec4(AtNight(color.rgb, color.rgb, uPaletteBlend), color.a);
 
 	if (uv.y < 0.0f || uv.y > 1.0f)
 		oColor = uOutside;

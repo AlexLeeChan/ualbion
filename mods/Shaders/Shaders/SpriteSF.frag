@@ -10,7 +10,7 @@ vec4 Pal(float color)
 	vec2 uv = PaletteUv(color, uPaletteFrame, palHeight);
 	vec4 day = texture(sampler2D(uDayPalette, uPaletteSampler), uv); //! vec4 day = vec4(0);
 	vec4 night = texture(sampler2D(uNightPalette, uPaletteSampler), uv); //! vec4 night = vec4(0);
-	return mix(day, night, uPaletteBlend);
+	return PaletteAtNight(day, night, uPaletteBlend, color);
 }
 
 // Shapes in one colour, e.g. somebody who is frozen. See SpriteFlags
@@ -48,6 +48,8 @@ void main()
         color = ShadePaletteEntry(Pal(color.a), color);
 
     bool isInWorld = (uFlags & SKF_NO_TRANSFORM) == 0;
+    if (isInWorld && (uFlags & (SKF_USE_PALETTE | SKF_SHADE_PALETTE)) == 0)
+        color = vec4(AtNight(color.rgb, color.rgb, uPaletteBlend), color.a);
     if (isInWorld && (iFlags & SF_HIGHLIGHT) != 0)
         color = vec4(Highlight(color.rgb), color.a);
 
