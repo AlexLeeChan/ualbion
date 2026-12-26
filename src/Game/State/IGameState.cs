@@ -25,6 +25,8 @@ public interface IGameState
     int HoursSinceResting { get; }
     /// <summary>The party sleeps or waits, so whole hours pass at once</summary>
     bool IsWaiting { get; }
+    /// <summary>For so many steps of 75 seconds the monsters leave the party alone, as it has fled from one of them</summary>
+    int MonsterPause { get; }
     DateTime Time { get; }
     IParty Party { get; }
     MapId MapId { get; }

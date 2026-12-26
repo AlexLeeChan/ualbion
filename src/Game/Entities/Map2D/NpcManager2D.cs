@@ -24,12 +24,10 @@ class NpcManager2D : Component
 {
     const int StepsPerDay = 24 * 3600 / GameTime.SecondsPerStep;
     const long TicksPerStep = GameTime.SecondsPerStep * TimeSpan.TicksPerSecond;
-    const int PeaceAfterFlight = 4; // In steps
     readonly LogicalMap2D _logicalMap;
     readonly Container _sceneObjects;
     readonly Npc2D[] _npcs;
     long _lastStep = -1;
-    int _peace;
 
     public NpcManager2D(LogicalMap2D logicalMap2D, Container sceneObjects)
     {
@@ -38,7 +36,6 @@ class NpcManager2D : Component
         _npcs = new Npc2D[_logicalMap.Npcs.Count];
 
         On<FastClockEvent>(_ => Update());
-        On<MonstersPauseEvent>(_ => _peace = PeaceAfterFlight);
         After<ModifyNpcOffEvent>(e => UpdateNpcStatus(e.NpcNum));
         After<NpcOffEvent>(e => UpdateNpcStatus(e.NpcNum));
         After<NpcOnEvent>(e => UpdateNpcStatus(e.NpcNum));
@@ -80,15 +77,16 @@ class NpcManager2D : Component
         if (Exchange == null) // Removed by somebody who has heard of the tick before
             return;
 
-        var time = Resolve<IGameState>().Time;
+        var state = Resolve<IGameState>();
+        var time = state.Time;
+        int pause = state.MonsterPause;
         long now = time.Ticks / TicksPerStep;
         int passed = _lastStep < 0 ? 0 : (int)Math.Clamp(now - _lastStep, 0, StepsPerDay - 1);
         _lastStep = now;
-        _peace = Math.Max(_peace - passed, 0);
         for (int i = passed - 1; i >= 0; i--)
             foreach (var npc in _npcs)
                 if (npc is { IsActive: true } && (i == 0 || !npc.HasPath)) // After a rest nobody is so many squares further on his round trip
-                    npc.BeginStep(StepOfDay(now - i), _peace);
+                    npc.BeginStep(StepOfDay(now - i), pause);
 
         float progress = (float)(time.Ticks % TicksPerStep) / TicksPerStep;
         foreach (var npc in _npcs)
@@ -101,7 +99,7 @@ class NpcManager2D : Component
                 return;
 
             if (npc is { IsActive: true })
-                npc.React(_peace);
+                npc.React(pause);
         }
     }
 

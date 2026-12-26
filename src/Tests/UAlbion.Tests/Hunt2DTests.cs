@@ -249,6 +249,41 @@ public class Hunt2DTests(ITestOutputHelper output)
         Assert.False(RunUntil(game, 5, () => IsAttacked(game)));
     }
 
+    /// <summary>
+    /// The four steps are in the saved game, as in the original's: before, whoever loaded one that was saved right after a flight was attacked at once. On another
+    /// map, or after a rest, they are over
+    /// </summary>
+    [GameDataFact]
+    public void TheHeadStartIsSaved()
+    {
+        const ushort slot = 93;
+        var (game, number, _) = Meet("Map.Nakiridaani", 3);
+        Assert.True(RunUntil(game, 6, () => IsAttacked(game)));
+        EndFight(game, "Retreat");
+        Assert.InRange(game.State.MonsterPause, 3, 4);
+        var path = game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{slot:D3}");
+        try
+        {
+            game.Exchange.Raise(new SaveGameEvent(slot, "test"), null);
+            int saved = game.State.MonsterPause;
+            game.Run(4);
+            Assert.Equal(0, game.State.MonsterPause);
+
+            var other = new HeadlessGame(true);
+            other.Exchange.Raise(new LoadGameEvent(slot), null);
+            Assert.Equal(saved, other.State.MonsterPause);
+            other.Observer.Seen.Clear();
+            Assert.False(RunUntil(other, 1.4f, () => IsAttacked(other)));
+            Assert.True(RunUntil(other, 3, () => IsAttacked(other)));
+
+            other = new HeadlessGame(true);
+            other.Exchange.Raise(new LoadGameEvent(slot), null);
+            other.Do("teleport Map.TorontoBegin 31 76");
+            Assert.Equal(0, other.State.MonsterPause);
+        }
+        finally { System.IO.File.Delete(path); }
+    }
+
     /// <summary>A flight gives the party a chance: it is twice as fast</summary>
     [GameDataFact]
     public void ThePartyCanGetAway()

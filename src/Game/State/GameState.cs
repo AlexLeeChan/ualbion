@@ -47,6 +47,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     public DateTime Time => SavedGame.Epoch + (_game?.ElapsedTime ?? TimeSpan.Zero);
     public int HoursSinceResting => _game?.HoursSinceResting ?? 0;
+
+    const int PauseAfterFlight = 4;
+    long _pauseEnd; // In steps
+    long Step => Time.Ticks / (GameTime.SecondsPerStep * TimeSpan.TicksPerSecond);
+    public int MonsterPause => (int)Math.Clamp(_pauseEnd - Step, 0, PauseAfterFlight); // Scripts can also turn the clock back
     public bool IsWaiting => _isSkippingTime;
     public IParty Party => _party;
     // Null-safe pre-load: UI events (portrait menus etc.) can fire before any game is loaded.
@@ -115,6 +120,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<StoryEndedEvent>(_ => _isOver = true);
         OnAsync<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
         On<FastClockEvent>(e => TickCount += e.Frames);
+        On<MonstersPauseEvent>(_ => _pauseEnd = Step + PauseAfterFlight);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
         On<SetTimeEvent>(e => _game.ElapsedTime = e.Time - SavedGame.Epoch);
         On<EventVisitedEvent>(e => _game?.UseEvent(e.Visited));
@@ -223,8 +229,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     void OnLoadMap(LoadMapEvent e)
     {
-        if (_game != null)
-            SetMap(e.MapId);
+        if (_game == null)
+            return;
+
+        SetMap(e.MapId);
+        _pauseEnd = 0; // The monsters of another map know nothing of it
     }
 
     void SetMap(MapId mapId)
@@ -1127,6 +1136,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 _game.PartyDirection = map.PartyDirection;
         }
 
+        _game.MonsterMoveDelay = (ushort)MonsterPause;
         FillInOriginalFields();
 
         // var key = new AssetId(AssetType.SavedGame, id);
@@ -1166,6 +1176,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
 
         _isOver = false;
+        _pauseEnd = isSavedGame ? Step + _game.MonsterMoveDelay : 0;
 
         _party?.Remove();
         _party = AttachChild(new Party(_game.Sheets, GetWriteableInventory, _game.CombatPositions));

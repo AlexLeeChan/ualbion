@@ -46,7 +46,6 @@ public class Npc3D : GameComponent
     Vector2 _position; // Of the middle, in fields
     Vector2 _direction; // Where a stroller is going, length 1 or 0
     float _pathLeft; // In pictures
-    float _peace; // Seconds until monsters move again
     bool _isFighting;
     bool _isShown = true;
 
@@ -74,7 +73,7 @@ public class Npc3D : GameComponent
     }
 
     // The daily plans have an entry for every 75 seconds
-    float SecondsPerStep => GameTime.SecondsPerStep / ReadVar(GameTime.Speed(MapType.ThreeD));
+    bool AreMonstersWaiting => TryResolve<IGameState>()?.MonsterPause > 0; // The party has fled
     internal NpcState State => _state;
     public byte Number => _number;
     internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId;
@@ -139,7 +138,6 @@ public class Npc3D : GameComponent
             return;
 
         var old = _position;
-        _peace = MathF.Max(0, _peace - seconds);
         switch (_state.MovementType)
         {
             case NpcMovement.Waypoints or NpcMovement.Waypoints2: FollowPath(isNextStep); break;
@@ -221,7 +219,7 @@ public class Npc3D : GameComponent
                 _direction = Vector2.Zero;
             }
 
-            if (_peace <= 0)
+            if (!AreMonstersWaiting)
                 Stroll(seconds);
             return;
         }
@@ -230,7 +228,7 @@ public class Npc3D : GameComponent
         if (state is ChaseState.Waiting or ChaseState.Strolling)
             state = ChaseState.Hunting;
 
-        if (_peace <= 0)
+        if (!AreMonstersWaiting)
         {
             _pathLeft -= seconds / SecondsPerPicture;
             if (_pathLeft <= 0)
@@ -332,7 +330,7 @@ public class Npc3D : GameComponent
             return;
 
         var partyTile = ((int)MathF.Floor(party.X), (int)MathF.Floor(party.Y));
-        if (IsMonster && !_isFighting && _peace <= 0 && (party - _position).Length() <= ReactionRadius && HasFreeWayTo(partyTile))
+        if (IsMonster && !_isFighting && !AreMonstersWaiting && (party - _position).Length() <= ReactionRadius && HasFreeWayTo(partyTile))
         {
             _isFighting = true;
             Raise(new PartyFace3DEvent(_position.X, _position.Y));
@@ -362,8 +360,7 @@ public class Npc3D : GameComponent
         if (isBeaten)
             Raise(new NpcOffEvent(_number));
         else // Whoever has fled has a head start before all of them
-            foreach (var other in Resolve<INpcBodies>().All)
-                other._peace = 4 * SecondsPerStep;
+            Raise(new MonstersPauseEvent());
     }
 
     /// <summary>What happens when this person and the party meet on a field</summary>
