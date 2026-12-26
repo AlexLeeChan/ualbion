@@ -22,7 +22,7 @@ namespace UAlbion.Game.Entities;
 /// in the last picture, and only while there are pictures.
 /// Scripts move the camera by pixels, see <see cref="SceneCameraMoveEvent"/>, <see cref="SceneCameraJumpEvent"/> and <see cref="SceneViewEvent"/>.
 /// </summary>
-public class CameraMotion2D : Component
+public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
 {
     const int StatusBarHeight = 48;
     const int TicksPerPicture = 3;
@@ -37,6 +37,10 @@ public class CameraMotion2D : Component
     Vector2 _step; // For each tick of a picture
     int _tick;
     float _pause; // Seconds
+    // Where the camera of the original would be. Near the edges of a map it isn't in the same place, as it sees less
+    Vector2 _original;
+    Vector2? _originalTarget;
+    Vector2 _originalStep;
     float? _chosenMagnification; // Set while a scene has the view of the original
     (MapSize, int, int) _mapSize; // What the magnification was chosen for. After that the player can change it with the keys
 
@@ -57,7 +61,7 @@ public class CameraMotion2D : Component
         On<PartyJumpEvent>(e => // Takes the camera along, even if it is locked (Initialize_2D_position)
         {
             if (TryResolve<IMapManager>()?.Current is { } map)
-                MoveTo(GetPosition(map, new Vector3(e.X, e.Y, 0)));
+                MoveTo(GetPosition(map, new Vector3(e.X, e.Y, 0)), GetPosition(map, new Vector3(e.X, e.Y, 0), View));
         });
         On<BeginFrameEvent>(_ => _velocity = Vector3.Zero);
         On<CameraLockEvent>(_ => _locked = true);
@@ -67,8 +71,8 @@ public class CameraMotion2D : Component
         On<MapInitEvent>(_ => { (_locked, _pause) = (false, 0); EndSceneView(); });
         On<ScriptEndedEvent>(_ => EndSceneView());
         On<SceneViewEvent>(_ => BeginSceneView());
-        On<SceneCameraJumpEvent>(e => MoveTo(new Vector2(e.X, e.Y) + GetCorner() + View / 2));
-        On<SceneCameraMoveEvent>(e => MoveTo(new Vector2(_position.X + e.X, _position.Y + e.Y)));
+        On<SceneCameraJumpEvent>(e => MoveTo(new Vector2(e.X, e.Y) + GetCorner() + View / 2, new Vector2(e.X, e.Y) + GetCorner() + View / 2));
+        On<SceneCameraMoveEvent>(e => MoveTo(new Vector2(_position.X + e.X, _position.Y + e.Y), _original + new Vector2(e.X, e.Y)));
 
         On<CameraJumpEvent>(e =>
         {
@@ -76,6 +80,7 @@ public class CameraMotion2D : Component
             _position = map == null
                 ? new Vector3(e.X, e.Y, e.Z ?? _camera.Position.Z)
                 : new Vector3(GetPosition(map, new Vector3(e.X, e.Y, 0)), e.Z ?? map.BaseCameraHeight);
+            _original = map == null ? new Vector2(_position.X, _position.Y) : GetPosition(map, new Vector3(e.X, e.Y, 0), View);
 
             Stop();
             Place(map);
@@ -93,20 +98,21 @@ public class CameraMotion2D : Component
 
     Vector3 Offset => new(ReadVar(V.Game.Visual.Camera2D.TileOffsetX), ReadVar(V.Game.Visual.Camera2D.TileOffsetY), 0);
 
-    void MoveTo(Vector2 position)
+    void MoveTo(Vector2 position, Vector2 original)
     {
+        _original = original;
         _position = new Vector3(position, _position.Z);
         Stop();
         Place(TryResolve<IMapManager>()?.Current);
     }
 
-    void Stop() => (_target, _step) = (null, Vector2.Zero);
+    void Stop() => (_target, _step, _originalTarget, _originalStep) = (null, Vector2.Zero, null, Vector2.Zero);
 
     void BeginPicture()
     {
         _tick = 0;
         if (!_locked && GetPartyPosition() is { } position)
-            _target = position;
+            (_target, _originalTarget) = (position, GetPartyPosition(View));
     }
 
     void Tick()
@@ -117,11 +123,19 @@ public class CameraMotion2D : Component
             _step = new Vector2(GetStep(way.X), GetStep(way.Y)) / TicksPerPicture;
         }
 
+        if (_tick == 0 && _originalTarget is { } originalTarget)
+        {
+            var way = originalTarget - _original;
+            _originalStep = new Vector2(GetStep(way.X), GetStep(way.Y)) / TicksPerPicture;
+        }
+
         _position += new Vector3(_step, 0);
+        _original += _originalStep;
         if (++_tick < TicksPerPicture)
             return;
 
         _position = new Vector3(MathF.Round(_position.X, 2), MathF.Round(_position.Y, 2), _position.Z); // Thirds don't add up
+        _original = new Vector2(MathF.Round(_original.X, 2), MathF.Round(_original.Y, 2));
         BeginPicture();
     }
 
@@ -135,7 +149,7 @@ public class CameraMotion2D : Component
         _chosenMagnification ??= _camera.Magnification / window.Oversampling;
         Raise(new CameraMagnificationEvent((float)Math.Max(1, window.GuiScale) / window.Oversampling));
         if (!_locked && before is { } old && GetPartyPosition() is { } position)
-            MoveTo(new Vector2(_position.X, _position.Y) + position - old);
+            MoveTo(new Vector2(_position.X, _position.Y) + position - old, _original);
     }
 
     /// <summary>When the setting or the window is another one now</summary>
@@ -158,7 +172,7 @@ public class CameraMotion2D : Component
         var before = GetPartyPosition();
         Raise(new CameraMagnificationEvent(magnification));
         if (!_locked && before is { } old && GetPartyPosition() is { } position)
-            MoveTo(new Vector2(_position.X, _position.Y) + position - old);
+            MoveTo(new Vector2(_position.X, _position.Y) + position - old, _original);
     }
 
     void EndSceneView()
@@ -170,20 +184,21 @@ public class CameraMotion2D : Component
         Raise(new CameraMagnificationEvent(magnification));
     }
 
-    Vector2? GetPartyPosition()
+    /// <param name="visible">How much of the map is seen. If it isn't given, what our window shows</param>
+    Vector2? GetPartyPosition(Vector2? visible = null)
     {
         var map = TryResolve<IMapManager>()?.Current;
         var party = TryResolve<IParty>();
         if (map == null || party == null || !party.StatusBarOrder.Any() || party.Leader == null)
             return null;
 
-        return GetPosition(map, party.Leader.GetPosition());
+        return GetPosition(map, party.Leader.GetPosition(), visible);
     }
 
-    Vector2 GetPosition(IMap map, Vector3 tile)
+    Vector2 GetPosition(IMap map, Vector3 tile, Vector2? visible = null)
     {
         var position = (tile + Offset) * map.TileSize;
-        return Vector2.Max(new Vector2(position.X, position.Y), GetCorner() + GetVisibleSize() / 2); // The camera itself stops there too, and scripts go on from there
+        return Vector2.Max(new Vector2(position.X, position.Y), GetCorner() + (visible ?? GetVisibleSize()) / 2); // The camera itself stops there too, and scripts go on from there
     }
 
     static Vector2 GetCorner(IMap map) => map == null ? Vector2.Zero : new Vector2(map.TileSize.X, map.TileSize.Y);
@@ -192,10 +207,23 @@ public class CameraMotion2D : Component
     /// <summary>In pixels of the map, without what is behind the status bar. Scenes ignore what a wider window shows more</summary>
     Vector2 GetVisibleSize()
     {
-        if (_chosenMagnification != null || TryResolve<IGameWindow>() is not { } window || window.Size.X <= 0 || _camera.Magnification <= 0)
-            return View;
+        return _chosenMagnification != null ? View : GetWindowSize();
+    }
 
-        return (window.Size - new Vector2(0, StatusBarHeight * window.GuiScale)) / _camera.Magnification;
+    Vector2 GetWindowSize() =>
+        TryResolve<IGameWindow>() is not { } window || window.Size.X <= 0 || _camera.Magnification <= 0
+            ? View
+            : (window.Size - new Vector2(0, StatusBarHeight * window.GuiScale)) / _camera.Magnification;
+
+    public MapArea Visible => Around(new Vector2(_position.X, _position.Y), GetVisibleSize(), GetWindowSize());
+    public MapArea Original => Around(_original, View, View);
+
+    MapArea Around(Vector2 middle, Vector2 kept, Vector2 size)
+    {
+        if (TryResolve<IMapManager>()?.Current is { MapData: { } data } map)
+            middle = KeepInside(middle, kept, GetCorner(map), new Vector2(data.Width * map.TileSize.X, data.Height * map.TileSize.Y));
+
+        return new MapArea(middle - size / 2, middle + size / 2);
     }
 
     /// <summary>The nearest place from which nothing beyond the edges is seen</summary>

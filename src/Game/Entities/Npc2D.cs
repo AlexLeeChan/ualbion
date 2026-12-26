@@ -60,6 +60,8 @@ public class Npc2D : GameComponent
     IGround2D _ground;
     int _targetX;
     int _targetY;
+    readonly Offstage _offstage = new(); // Behind the edge of a scene
+    bool _isStaged; // A scene has placed him or led him, and hasn't let go of him yet
 
     internal byte Number => _npcNumber;
     internal NpcState State => _state;
@@ -100,13 +102,13 @@ public class Npc2D : GameComponent
     {
         switch (npcEvent)
         {
-            case NpcJumpEvent e: OnJump(e); break;
-            case NpcMoveEvent e: OnMove(e); break;
+            case NpcJumpEvent e: _isStaged = true; OnJump(e); break;
+            case NpcMoveEvent e: _isStaged = true; OnMove(e); break;
             case NpcTurnEvent e: OnTurn(e); break;
             case ChangeNpcMovementEvent e: _state.MovementType = e.Mode; break;
             case ChangeNpcSpriteEvent e: OnChangeIcon(e); break;
             case NpcLockEvent: FinishStep(); _isLocked = true; break;
-            case NpcUnlockEvent: _isLocked = false; break;
+            case NpcUnlockEvent: _isLocked = _isStaged = false; break;
         }
     }
 
@@ -116,8 +118,16 @@ public class Npc2D : GameComponent
         get => IsActive;
         set
         {
+            if (!value && IsActive && _moveSettings != null && _offstage.Vanish(Around())) // Still to be seen on his way
+            {
+                IsActive = false;
+                return;
+            }
+
+            if (value != IsActive)
+                _offstage.Reset();
             IsActive = value;
-            _sprite.IsActive = value && !IsHidden;
+            _sprite.IsActive = value && !IsHidden && !_offstage.IsHidden;
         }
     }
 
@@ -270,10 +280,11 @@ public class Npc2D : GameComponent
         if (_moveSettings == null) // Has never been switched on
             return;
 
-        _sprite.IsActive = IsActive && !IsHidden;
-        var pos = new Vector2(
-            _state.PixelX / _moveSettings.TileWidth,
-            _state.PixelY / _moveSettings.TileHeight);
+        // In a scene he can still be on his way out of our picture when he is already where the script wants him
+        bool isActing = _offstage.IsActing;
+        _sprite.IsActive = (IsActive || isActing) && !IsHidden && !_offstage.IsHidden;
+        _sprite.Flags = _offstage.Opacity < 1 ? _sprite.Flags.SetOpacity(_offstage.Opacity) : _sprite.Flags & ~SpriteFlags.OpacityMask;
+        var pos = (isActing ? _offstage.Shown : new Vector2(_state.PixelX, _state.PixelY)) / new Vector2(_moveSettings.TileWidth, _moveSettings.TileHeight);
 
         // The right half of a chair or a bench counts as its place too, but nobody sits across two of them
         if (_state.Posture is SitMode.NorthRight or SitMode.SouthRight)
@@ -283,8 +294,45 @@ public class Npc2D : GameComponent
             pos += LargeTileOffset;
 
         _sprite.TilePosition = new Vector3(pos.X, pos.Y, _moveSettings.GetDepth(pos.Y));
-        _sprite.Frame = _moveSettings.GetSpriteFrame(_state);
+        _sprite.Frame = _moveSettings.GetSpriteFrame(_offstage.State is Offstage.Stage.Leaving or Offstage.Stage.Coming ? _offstage.Walker : _state);
         _sprite.Scale = PeopleSizes.GetScale(ReadVar(V.User.Gameplay.PeopleSize), (SpriteId)_sprite.Id);
+    }
+
+    /// <summary>What he covers of the map, in pixels, when the script has him at this place</summary>
+    MapArea GetArea(Vector2 place)
+    {
+        var size = _sprite.Size * _sprite.Scale;
+        var feet = place + (_isLarge ? LargeTileOffset * new Vector2(_tileSize.X, _tileSize.Y) : Vector2.Zero);
+        return new MapArea(feet - new Vector2(size.X / 2, size.Y), feet + new Vector2(size.X / 2, 0));
+    }
+
+    /// <summary>In the original. There all of them have their own size, and the edges of the pictures are empty</summary>
+    internal MapArea GetOriginalArea(Vector2 place)
+    {
+        const int empty = 4;
+        var feet = place + (_isLarge ? LargeTileOffset * new Vector2(_tileSize.X, _tileSize.Y) : Vector2.Zero);
+        float half = MathF.Max(_sprite.Size.X / 2 - empty, 1);
+        return new MapArea(feet - new Vector2(half, _sprite.Size.Y - empty), feet + new Vector2(half, 0));
+    }
+
+    Offstage.Surroundings Around() => new(
+        TryResolve<IMapView>(),
+        _state.NoClip ? null : TryResolve<IGround2D>(),
+        GetArea,
+        GetOriginalArea,
+        TryResolve<IScreenFade>()?.IsDark == true,
+        _tileSize.X * ReadVar(V.Game.Time.FastTicksPerSecond) / _scriptSettings.TicksPerTile);
+
+    /// <summary>With every picture, also while the time stands still</summary>
+    internal void UpdateOffstage(float seconds)
+    {
+        if (_moveSettings == null || !_offstage.IsActing && (!IsActive || !_isStaged))
+            return;
+
+        _offstage.Update(seconds, new Vector2(_state.PixelX, _state.PixelY), _isStaged, Around());
+        if (!IsActive && _offstage.IsHidden) // Switched off, and now he is gone for us as well
+            _offstage.Reset();
+        SyncSprite();
     }
 
     void OnTurn(NpcTurnEvent e)
@@ -331,6 +379,8 @@ public class Npc2D : GameComponent
         SetTarget(_state.X, _state.Y);
         StandStill();
         UpdatePosture();
+        if (_moveSettings != null)
+            _offstage.Jump(new Vector2(_state.PixelX, _state.PixelY), Around());
         SyncSprite();
     }
 

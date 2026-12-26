@@ -4,6 +4,7 @@ using System.Numerics;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
@@ -36,6 +37,11 @@ class NpcManager2D : Component
         _npcs = new Npc2D[_logicalMap.Npcs.Count];
 
         On<FastClockEvent>(_ => Update());
+        On<EngineUpdateEvent>(e =>
+        {
+            foreach (var npc in _npcs)
+                npc?.UpdateOffstage(e.DeltaSeconds);
+        });
         After<ModifyNpcOffEvent>(e => UpdateNpcStatus(e.NpcNum));
         After<NpcOffEvent>(e => UpdateNpcStatus(e.NpcNum));
         After<NpcOnEvent>(e => UpdateNpcStatus(e.NpcNum));
