@@ -613,7 +613,7 @@ teleport None 1 1 North 1 1");
     public void Text()
     {
         Test(@"text 1
-text 1 1
+text 1 Visible
 text 1 Conversation
 text 1 ConversationOptions
 text 1 ConversationQuery

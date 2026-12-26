@@ -220,6 +220,13 @@ public class MapTimeTests(ITestOutputHelper output)
         Assert.Equal(new Vector2(30.5f, 3.5f), guard.Position);
         Assert.Equal(new Vector2(30.5f, 3.5f), At(game));
 
+        // The first time somebody reads something here, in a window
+        game.Run(0.1f);
+        var texts = game.Exchange.Resolve<UAlbion.Game.Gui.Text.IConversationManager>();
+        Assert.True(texts.HasText);
+        game.Do("dismiss_message");
+        Assert.False(texts.HasText);
+
         // On the next field an event takes the party on to 31, 5. In the original as well
         DungeonTests.Hold(game, "party_move_3d 0 1", 0.3f);
         Assert.Equal((31, 5), ((int)At(game).X, (int)At(game).Y));

@@ -72,6 +72,7 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
         On<ShowPicEvent>(e => ShowPicture(e.PicId, e.X ?? 0, e.Y ?? 0));
         On<ShowPictureEvent>(e => ShowPicture(e.PictureId, e.X, e.Y));
         On<FillScreenEvent>(e => Fill(e.Color));
+        On<FillScreen0Event>(_ => Fill(0)); // The original only compares the beginning, so this is fill_screen, without a colour
         On<ShowMapEvent>(_ => Clear());
         On<ScriptEndedEvent>(_ => Clear());
         On<UnloadMapEvent>(_ => Clear());

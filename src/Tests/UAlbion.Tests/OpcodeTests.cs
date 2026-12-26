@@ -120,4 +120,19 @@ public class OpcodeTests
         if (mark != 1)
             Assert.Equal(after.Append(4), save.PermanentMapChanges.Select(x => (int)x.Value));
     }
+
+    // ------------------------------------------------------------------ texts
+
+    /// <summary>Kind 1 is for those who can see something. It is a window, not a line in the status bar</summary>
+    [GameDataTheory]
+    [InlineData("text 4 NoPortrait")]
+    [InlineData("text 4 1")]
+    [InlineData("text 4 Visible")]
+    public void ATextInAWindow(string text)
+    {
+        var game = NewGame(Base.Map.KounosCave, true);
+        _ = game.Exchange.RaiseA(new TriggerChainEvent(new TestEventSet(((MapId)Base.Map.KounosCave).ToMapText(), new EventNode(0, (IEvent)Event.Parse(text, out _))), 0, new EventSource((MapId)Base.Map.KounosCave, TriggerType.Normal, 20, 20)), null);
+        Assert.Empty(game.Observer.Errors);
+        Assert.True(game.Exchange.Resolve<IConversationManager>().HasText);
+    }
 }

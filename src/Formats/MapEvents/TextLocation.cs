@@ -3,6 +3,7 @@
 public enum TextLocation : byte
 {
     NoPortrait = 0,
+    Visible = 1, // Only for those who can see something. The original thinks everybody always can, so it is the same
     PortraitLeft = 2,
     PortraitLeft2 = 3,
     Conversation = 4, // Show text in main conv window, then show options dlg with BLOK and standard options.

@@ -52,7 +52,7 @@ public class SessionTests
         ["round of a fight"] = ["encounter MonsterGroup.TwoSkrinn1 CombatBackground.Dungeon"],
         ["new leader"] = ["change PartyMember.Tom Health SetToMinimum"],
         ["fade to black"] = ["fade_to_black"],
-        ["black"] = ["fill_screen_0", "party_off", "update 40"],
+        ["black"] = ["fill_screen_0", "party_off", "pause 200"],
         ["wipe"] = ["wipe 2"],
         ["pause"] = ["pause 200"],
         ["night"] = ["sleep_at_inn 50"], // At its first message

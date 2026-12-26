@@ -135,6 +135,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         switch (mapTextEvent.Location)
         {
             case TextLocation.NoPortrait:
+            case TextLocation.Visible:
                 {
                     await AttachChild(new TextDialog(tf.Format(mapTextEvent.ToId(ContextTextSource)))).Task;
                     return;

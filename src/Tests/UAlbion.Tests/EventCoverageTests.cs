@@ -40,7 +40,6 @@ public class EventCoverageTests
         [typeof(OffsetEvent)] = "Points to the event of another tile, followed by LogicalMap.GetOffsetZone. See the test below",
         [typeof(CommentEvent)] = "Comments and empty lines in scripts",
         [typeof(QueryScriptDebugModeEvent)] = "The released game isn't in debug mode",
-        [typeof(FillScreen0Event)] = "A slip of the pen in a script. The original doesn't know this command either",
         [typeof(QueryDemoVersionEvent)] = "This isn't the demo",
     };
 
