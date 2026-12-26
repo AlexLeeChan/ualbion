@@ -47,6 +47,10 @@ public class HoverTests
     static MouseGame Start(string map = "Map.TorontoBegin 31 76")
     {
         var game = new MouseGame(map);
+        // As in the real game: every screen has a bar of its own, and those of the others hear nothing
+        Bar(game).Remove();
+        foreach (var id in new[] { SceneId.World2D, SceneId.World3D, SceneId.Inventory, SceneId.Combat, SceneId.Automap })
+            ((Container)game.Exchange.Resolve<ISceneManager>().GetScene(id)).Add(new StatusBar());
         foreach (var name in new[] { "Drirr", "Sira", "Mellthas" })
             game.Game.Do("add_party_member PartyMember." + name);
         var tom = game.Game.State.GetSheet(Base.PartySheet.Tom).Inventory;
@@ -57,7 +61,7 @@ public class HoverTests
         return game;
     }
 
-    static StatusBar Bar(MouseGame game) => game.Exchange.AllSubscribers.OfType<StatusBar>().Distinct().First();
+    static StatusBar Bar(MouseGame game) => game.Exchange.AllSubscribers.OfType<StatusBar>().Distinct().Single();
     static string Text(MouseGame game) => string.Concat(((IText)Field<object>(Bar(game), "_hoverSource")).GetBlocks().Select(x => x.Text));
 
     /// <summary>All that can be seen of where the pointer is</summary>
@@ -337,7 +341,7 @@ public class HoverTests
     {
         var game = Open("backpack");
         Settle(game);
-        LookAnew(game, (300, 180));
+        LookAnew(game, (270, 232));
         var bar = Bar(game);
         game.Raise(new HoverTextEvent(new LiteralText("No room")));
         Assert.Equal("No room", Text(game));
@@ -347,13 +351,50 @@ public class HoverTests
         Assert.Equal("", Text(game));
     }
 
+    /// <summary>What was told in a screen when it was left isn't there when it comes back. In the running game there are several bars</summary>
+    [GameDataTheory]
+    [InlineData("the shop, then the backpack")]
+    [InlineData("the backpack by its exit, twice")]
+    [InlineData("a portrait, then the backpack")]
+    [InlineData("a portrait, then a fight")]
+    public void AScreenComesBackWithoutItsOldText(string way)
+    {
+        (int, int) nowhere = (270, 232);
+        var game = Open(way.StartsWith("the shop", StringComparison.Ordinal) ? "shop" : way.StartsWith("the backpack", StringComparison.Ordinal) ? "backpack" : "map in 2D");
+        Settle(game);
+        var first = Bar(game);
+        LookAnew(game, way[..5] switch { "the s" => Slot(game, InventoryType.Merchant, 3), "the b" => game.Find(x => x is InventoryExitButton), _ => (18, 215) });
+        Assert.NotEqual("", Text(game));
+        if (way.StartsWith("the backpack", StringComparison.Ordinal))
+            game.Click();
+        else if (way.EndsWith("a fight", StringComparison.Ordinal))
+            game.Raise(new EncounterEvent(Base.MonsterGroup.TwoSkrinn1, Base.CombatBackground.Dungeon));
+        else
+            game.Raise(way.StartsWith("the shop", StringComparison.Ordinal) ? new InventoryCloseEvent() : new InventoryOpenEvent(Base.PartyMember.Tom));
+
+        game.Frames(3);
+        Assert.NotSame(first, Bar(game));
+        game.Point(nowhere);
+        game.Frames(3);
+        if (way.StartsWith("the", StringComparison.Ordinal))
+            game.Raise(new InventoryOpenEvent(Base.PartyMember.Tom));
+        else if (way.EndsWith("a fight", StringComparison.Ordinal))
+            game.Raise(new UAlbion.Game.Combat.EndCombatEvent(UAlbion.Game.Combat.CombatResult.Retreat));
+        else
+            game.Raise(new InventoryCloseEvent());
+
+        game.Frames(5);
+        Assert.Same(first, Bar(game));
+        Assert.Equal("", Text(game));
+    }
+
     [GameDataTheory]
     [InlineData("backpack")]
     [InlineData("shop")]
     public void AReasonStaysInItsScreen(string screen)
     {
         var game = Open(screen);
-        game.Point((300, 180)); // Nothing is there, on the map neither
+        game.Point((270, 232)); // Nothing is there, on the map neither
         Settle(game);
         game.Raise(new HoverTextEvent(new LiteralText("No room")));
         game.Frames(3);
@@ -371,13 +412,13 @@ public class HoverTests
     {
         var game = Open("fight");
         Settle(game);
-        var dark = LookAnew(game, (300, 180));
+        var dark = LookAnew(game, (270, 232));
         bool IsTile(IComponent x) => x is Button && FindTile(x) is { } tile && Field<int>(tile, "_tileIndex") == 21;
         var place = isButton ? game.Find(x => x == Field<Button>(game.Exchange.AllSubscribers.OfType<CombatDialog>().First(), "_startRoundButton")) : game.Find(IsTile);
         Assert.NotEqual(dark, LookAnew(game, place));
         game.Raise(new CombatDialog.ShowCombatDialogEvent(false));
         game.Frames(3);
-        game.Point((300, 180));
+        game.Point((270, 232));
         game.Frames(3);
         game.Raise(new CombatDialog.ShowCombatDialogEvent(true));
         game.Frames(1);
