@@ -35,5 +35,6 @@
   "34": "Taille des personnages",
   "35": "Comme l'original",
   "36": "Plus grands",
-  "37": "Grands"
+  "37": "Grands",
+  "38": "Une version plus récente du programme a sauvegardé cette partie (format %s, celle-ci les connaît jusqu'à %s). Elle seule peut la charger."
 }

@@ -56,15 +56,28 @@ public sealed class MapFlagRepair
         return null;
     }
 
+    /// <summary>
+    /// Whether a game without a mark is from one of our first versions, for certain: something in it can't be from the original, and there is nothing that
+    /// can only be from there. A game that was begun there always has something of the latter kind
+    /// </summary>
+    internal static bool IsOurs(SavedGame game, IAssetManager assets)
+    {
+        if (!game.AbsentPeople.Any() && !game.DisabledChains.Any())
+            return false;
+
+        var readings = new MapFlagRepair(assets).GetReadings(game.AbsentPeople, game.DisabledChains);
+        return readings.Contains(Reading.TooFar) && !readings.Contains(Reading.Right);
+    }
+
+    List<Reading> GetReadings(IEnumerable<(int Map, int Number)> people, IEnumerable<(int Map, int Number)> chains) =>
+        people.Select(x => Decide(_people, x)).Concat(chains.Select(x => Decide(_chains, x))).Distinct().ToList();
+
     internal string Apply(SavedGame game)
     {
         game.IsFlagPlaceKnown = true;
         var people = game.AbsentPeople.ToList();
         var chains = game.DisabledChains.ToList();
-        var readings = people.Select(x => Decide(_people, x))
-            .Concat(chains.Select(x => Decide(_chains, x)))
-            .Distinct()
-            .ToList();
+        var readings = GetReadings(people, chains);
 
         bool isRight = readings.Contains(Reading.Right), isTooFar = readings.Contains(Reading.TooFar);
         if (isRight && !isTooFar)

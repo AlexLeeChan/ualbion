@@ -164,8 +164,15 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
             // What has been changed for good, and the points one can travel to. The original also copies who is absent and which chains
             // are off, but from and to the wrong maps, see MapFlagRepair. So nothing of that has ever been seen, and we leave it.
+            // It also copies the first events of changed chains as they are, but on the other map they have other numbers.
+            var (before, afterwards) = (Assets.LoadMap(e.From) as BaseMapData, Assets.LoadMap(e.To) as BaseMapData);
             foreach (var change in _game.PermanentMapChanges.Where(x => x.MapId == e.From).ToList())
-                _game.PermanentMapChanges.Update(e.To, change.X, change.Y, change.ChangeType, change.Layers, change.Value);
+            {
+                var value = change.ChangeType == IconChangeType.Chain && before != null && afterwards != null && !ReadVar(V.User.Debug.OriginalFaults)
+                    ? ChainChangeRepair.GetSameChain(before, afterwards, change.Value)
+                    : change.Value;
+                _game.PermanentMapChanges.Update(e.To, change.X, change.Y, change.ChangeType, change.Layers, value);
+            }
 
             if (Assets.LoadMap(e.From) is MapData3D from && Assets.LoadMap(e.To) is MapData3D to)
                 foreach (var point in from.Automap)
@@ -823,6 +830,15 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         return pathResolver.ResolvePath($"$(SAVES)/SAVE.{id:D3}");
     }
 
+    static int GetFormat(string path)
+    {
+        if (!File.Exists(path))
+            return 0;
+
+        using var file = File.OpenRead(path);
+        return SavedGame.ReadMark(file);
+    }
+
     AlbionTask LoadGame(ushort id)
     {
         // A corrupt / truncated save must not take the whole game down (serdes throws on
@@ -831,6 +847,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         SavedGame loaded;
         try
         {
+            if (GetFormat(IdToPath(id)) is var format && format > SavedGame.CurrentMark) // Before anything of it is read
+                return RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.NewerSavedGame, $"{format}", $"{SavedGame.CurrentMark}")));
+
             loaded = Assets.LoadSavedGame(IdToPath(id));
         }
         catch (Exception ex)

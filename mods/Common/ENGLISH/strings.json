@@ -35,5 +35,6 @@
   "34": "Size of people",
   "35": "As in the original",
   "36": "Larger",
-  "37": "Large"
+  "37": "Large",
+  "38": "A newer version of the program has saved this game (format %s, this one knows up to %s). Only that version can load it."
 }

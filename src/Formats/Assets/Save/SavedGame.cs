@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using SerdesNet;
 using UAlbion.Api;
@@ -260,7 +261,8 @@ public class SavedGame
     public byte[] UnkCC { get; set; } = BuildReserve();
 
     /// <summary>
-    /// What our own versions have in common with the original, written into the reserve after our name:
+    /// The format of our saved games: how they differ from those of the original. It is written into the reserve after our name, and a program that doesn't
+    /// know the number doesn't load the game. Whoever changes the meaning of anything in the file raises it and adds a repair for the older ones.
     /// 1: the flags of people and event chains are at the place of their map, see MapFlagRepair
     /// 2: the spells that somebody knows are counted from 1, see SpellNumberRepair
     /// 3: where the events of a field have changed, it is the number of the first event, see ChainChangeRepair
@@ -278,20 +280,51 @@ public class SavedGame
     static void WriteMark(byte[] reserve, int mark)
     {
         MarkName.CopyTo(reserve);
-        reserve[MarkName.Length] = (byte)('0' + mark);
+        var digits = reserve.AsSpan(MarkName.Length, MostDigits);
+        digits.Clear();
+        System.Text.Encoding.ASCII.GetBytes(mark.ToString(System.Globalization.CultureInfo.InvariantCulture)).CopyTo(digits);
     }
 
     /// <summary>0 = from the original, or from a version of ours before December 24, 2026</summary>
     public int Mark
     {
-        get => UnkCC.AsSpan().StartsWith(MarkName) && UnkCC[MarkName.Length] is >= (byte)'1' and <= (byte)'9' ? UnkCC[MarkName.Length] - '0' : 0;
+        get => GetMark(UnkCC);
         set
         {
             if (value > 0)
                 WriteMark(UnkCC, value);
             else
-                UnkCC.AsSpan(0, MarkName.Length + 1).Clear();
+                UnkCC.AsSpan(0, MarkName.Length + MostDigits).Clear();
         }
+    }
+
+    const int MostDigits = 3;
+    const int ReserveOffset = 0xcc; // From the date on
+
+    static int GetMark(ReadOnlySpan<byte> reserve)
+    {
+        int mark = 0;
+        if (reserve.StartsWith(MarkName))
+            foreach (var digit in reserve.Slice(MarkName.Length, MostDigits))
+            {
+                if (digit is < (byte)'0' or > (byte)'9')
+                    break;
+                mark = mark * 10 + digit - '0';
+            }
+
+        return mark;
+    }
+
+    /// <summary>The mark of a file, without reading what may be in a format that nobody here knows. 0 if there is none</summary>
+    public static int ReadMark(Stream file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        Span<byte> bytes = stackalloc byte[MarkName.Length + MostDigits];
+        if (file.ReadAtLeast(bytes[..2], 2, false) < 2)
+            return 0;
+
+        file.Position = 4 + (bytes[0] | bytes[1] << 8) + 8 + ReserveOffset; // Length of the name, name, magic number and version
+        return file.ReadAtLeast(bytes, bytes.Length, false) == bytes.Length ? GetMark(bytes) : 0;
     }
 
     /// <summary>
@@ -549,17 +582,34 @@ public class SavedGame
         XldContainer.Serdes(XldCategory.Merchant, 200, 299, context, s, SerdesMerchant, merchantIds);
     }
 
+    /// <summary>
+    /// The original writes how large its piece of memory is and how many entries of it are in use. Behind them there is rubbish. Seen in a game that was
+    /// saved in DOSBox: 575 entries, and room for 607
+    /// </summary>
+    /// <returns>How many bytes come after the entries</returns>
+    static int GetUnused(uint size, ref ushort count, int sizeOfEntry)
+    {
+        int room = (int)Math.Max(size, 2) - 2;
+        if (count * sizeOfEntry > room)
+        {
+            ApiUtil.Assert($"{count} entries of {sizeOfEntry} bytes don't fit into {room} bytes");
+            count = (ushort)(room / sizeOfEntry);
+        }
+
+        return room - count * sizeOfEntry;
+    }
+
+    static void SkipUnused(ISerdes s, int bytes)
+    {
+        if (bytes > 0)
+            s.Bytes(null, null, bytes);
+    }
+
     static void SerdesPermanentMapChanges(SavedGame save, AssetMapping mapping, ISerdes s)
     {
         uint permChangesSize = s.UInt32("PermanentMapChanges_Size", (uint)(save.PermanentMapChanges.Count * MapChange.SizeOnDisk + 2)); // 9478
         ushort permChangesCount = s.UInt16("PermanentMapChanges_Count", (ushort)save.PermanentMapChanges.Count); // 947c
-        int expectedSize = permChangesCount * MapChange.SizeOnDisk + 2;
-        if (permChangesSize != expectedSize)
-        {
-            ApiUtil.Assert($"Expected perm changes size to be count ({permChangesCount}) * {MapChange.SizeOnDisk} + 2 == {expectedSize}, but it was {permChangesSize}");
-            // When the size and count disagree the size seems to be more reliable
-            permChangesCount = (ushort)((permChangesSize - 2) / MapChange.SizeOnDisk);
-        }
+        int unused = GetUnused(permChangesSize, ref permChangesCount, MapChange.SizeOnDisk);
 
         save.PermanentMapChanges = (MapChangeCollection)s.ListWithContext( // 947e
             nameof(PermanentMapChanges),
@@ -568,6 +618,7 @@ public class SavedGame
             permChangesCount,
             MapChange.Serdes,
             _ => (MapChangeCollection)[]);
+        SkipUnused(s, unused);
     }
 
     static void SerdesTemporaryMapChanges(SavedGame save, AssetMapping mapping, ISerdes s)
@@ -575,12 +626,7 @@ public class SavedGame
         uint tempChangesSize = s.UInt32("TemporaryMapChanges_Size", (uint)(save.TemporaryMapChanges.Count * MapChange.SizeOnDisk + 2));
         ushort tempChangesCount = s.UInt16("TemporaryMapChanges_Count", (ushort)save.TemporaryMapChanges.Count);
 
-        var expectedSize = tempChangesCount * MapChange.SizeOnDisk + 2;
-        if (tempChangesSize != expectedSize)
-        {
-            ApiUtil.Assert($"Expected temp changes size to be count ({tempChangesCount}) * {MapChange.SizeOnDisk} + 2 == {expectedSize}, but it was {tempChangesSize}");
-            tempChangesCount = (ushort)((tempChangesSize - 2) / MapChange.SizeOnDisk);
-        }
+        int unused = GetUnused(tempChangesSize, ref tempChangesCount, MapChange.SizeOnDisk);
 
         save.TemporaryMapChanges = (MapChangeCollection)s.ListWithContext(
             nameof(TemporaryMapChanges),
@@ -589,6 +635,7 @@ public class SavedGame
             tempChangesCount,
             MapChange.Serdes,
             _ => (MapChangeCollection)[]);
+        SkipUnused(s, unused);
     }
 
     static void SerdesVisitEventIds(SavedGame save, AssetMapping mapping, ISerdes s)
@@ -596,12 +643,7 @@ public class SavedGame
         uint visitedEventsSize = s.UInt32("VisitedEvents_Size", (uint)(save.VisitedEvents.Count * VisitedEvent.SizeOnDisk + 2));
         ushort visitedEventsCount = s.UInt16("VisitedEvents_Count", (ushort)save.VisitedEvents.Count);
 
-        var expectedSize = visitedEventsCount * VisitedEvent.SizeOnDisk + 2;
-        if (visitedEventsSize != expectedSize)
-        {
-            ApiUtil.Assert($"Expected visited events size to be count ({visitedEventsCount}) * {VisitedEvent.SizeOnDisk} + 2 == {expectedSize}, but it was {visitedEventsSize}");
-            visitedEventsCount = (ushort)((visitedEventsSize - 2) / VisitedEvent.SizeOnDisk);
-        }
+        int unused = GetUnused(visitedEventsSize, ref visitedEventsCount, VisitedEvent.SizeOnDisk);
 
         save._visitedEvents =
             (List<VisitedEvent>)s.ListWithContext(
@@ -610,6 +652,7 @@ public class SavedGame
                 mapping,
                 visitedEventsCount,
                 VisitedEvent.Serdes);
+        SkipUnused(s, unused);
         save._visitedSet = [.. save._visitedEvents];
     }
 

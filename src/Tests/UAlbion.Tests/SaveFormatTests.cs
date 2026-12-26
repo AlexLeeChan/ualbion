@@ -37,6 +37,236 @@ public class SaveFormatTests
     static void Add(MapChangeCollection list, MapId map, int place, int value) => list.Update(map, 50, (byte)place, IconChangeType.Chain, default, (ushort)value);
     static int[] Values(MapChangeCollection list) => list.Where(x => x.ChangeType == IconChangeType.Chain).Select(x => (int)x.Value).ToArray();
 
+    // ------------------------------------------------------------------ the fight in the Former Building
+
+    /// <summary>
+    /// The building of the Formers has two maps, one for the time after the fight, with the same chains but other numbers of events. Whoever looked at
+    /// a mouth that he had fed before began to talk with Argim. The original copies the numbers as they are
+    /// </summary>
+    [GameDataFact]
+    public void ChainsKeepTheirMeaningOnTheOtherMap()
+    {
+        var game = new HeadlessGame();
+        game.Do(new NewGameEvent(Toronto, 31, 76));
+        var (old, map) = ((BaseMapData)game.Assets.LoadMap(Before), (BaseMapData)game.Assets.LoadMap(Afterwards));
+        var changes = game.State.PermanentMapChanges;
+        const int fed = 19;
+        Assert.NotEqual(old.GetFirstNode(fed), map.GetFirstNode(fed));
+        for (int i = 0; i < old.Chains.Count; i++)
+            Add(changes, Before, i, old.GetFirstNode((ushort)i));
+        Add(changes, Before, 200, EventNode.UnusedEventId);
+        changes.Update(Before, 1, 1, IconChangeType.Wall, default, 146); // Other numbers stay
+
+        var copy = map.Events.Concat(old.Events).Select(x => x.Event).OfType<CloneAutomapEvent>().First();
+        Assert.Equal((Before, Afterwards), (copy.From, copy.To));
+        game.Do(copy);
+        foreach (var change in changes.Where(x => x.MapId == Afterwards && x.ChangeType == IconChangeType.Chain && x.Y != 200))
+            if (old.GetFirstNode(change.Y) != EventNode.UnusedEventId)
+                Assert.Equal(map.GetFirstNode(change.Y), change.Value);
+
+        Assert.Equal(old.Chains.Count, changes.Count(x => x.MapId == Afterwards && x.ChangeType == IconChangeType.Chain && x.Y != 200));
+        Assert.Equal(EventNode.UnusedEventId, changes.Single(x => x.MapId == Afterwards && x.Y == 200).Value);
+        Assert.Equal(146, changes.Single(x => x.MapId == Afterwards && x.ChangeType == IconChangeType.Wall).Value);
+    }
+
+    // ------------------------------------------------------------------ whose game is it?
+
+    /// <summary>Absent people of the Toronto, from the first moment of a game on. We put them one map too far then</summary>
+    static void SetFlags(SavedGame save, bool original, bool ours)
+    {
+        foreach (var number in new[] { 12, 23 })
+        {
+            if (original) save.SetNpcDisabled(Toronto, number, true);
+            if (ours) save.SetNpcDisabled(new MapId(Toronto.Id + 1), number, true);
+        }
+    }
+
+    /// <summary>
+    /// Nobody touches a game of the original, whatever stands in it, e.g. the numbers that it copies in the building of the Formers, or rubbish. Without a mark
+    /// only those are ours whose flags can't be from the original
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)] // Somebody has gone on with it in the other program
+    [InlineData(false, false, false)] // Nobody knows
+    public void OnlyOursAreRepaired(bool original, bool ours, bool isRepaired)
+    {
+        var assets = Assets;
+        var save = new SavedGame { Mark = 0 };
+        SetFlags(save, original, ours);
+        var map = (BaseMapData)assets.LoadMap(Drinno);
+        int[] numbers = [4, 5, 23, 30, 65535];
+        for (int i = 0; i < numbers.Length; i++)
+            Add(save.PermanentMapChanges, Drinno, i, numbers[i]);
+        Add(save.PermanentMapChanges, Afterwards, 99, 146); // Not the beginning of any chain there
+        Add(save.TemporaryMapChanges, Drinno, 1, 4);
+
+        ChainChangeRepair.Repair(save, assets);
+        int First(int x) => map.GetFirstNode((ushort)x);
+        var last = ((BaseMapData)assets.LoadMap(Afterwards)).GetFirstNode(146);
+        Assert.Equal(isRepaired ? [First(4), First(5), First(23), First(30), 65535, last] : [.. numbers, 146], Values(save.PermanentMapChanges));
+        Assert.Equal([isRepaired ? First(4) : 4], Values(save.TemporaryMapChanges));
+        Assert.Equal(0, save.Mark); // MapFlagRepair has to look at it as well
+    }
+
+    /// <summary>All of the changes that the data know, in a game of the original</summary>
+    [GameDataFact]
+    public void AWholeGameOfTheOriginalIsLeftAlone()
+    {
+        var game = Begin();
+        var changes = game.State.PermanentMapChanges;
+        foreach (var map in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => game.Assets.LoadMap(x)).OfType<BaseMapData>())
+            foreach (var chain in map.Events.Select(x => x.Event).OfType<ChangeIconEvent>().Where(x => x.ChangeType == IconChangeType.Chain).Select(x => x.Value).Distinct())
+                changes.Update(map.Id, (byte)(1 + chain / 200), (byte)(chain % 200), IconChangeType.Chain, default, map.GetFirstNode(chain));
+        Add(changes, Afterwards, 201, 146);
+        var before = changes.Select(x => x.ToString()).ToList();
+        Assert.True(before.Count > 350, $"{before.Count}");
+
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            var file = File.ReadAllBytes(SavePath(game));
+            SetMark(file, null);
+            File.WriteAllBytes(SavePath(game), file);
+            for (int i = 0; i < 2; i++)
+            {
+                game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+                game.Exchange.FlushQueuedEvents();
+                Assert.Equal(before, game.State.PermanentMapChanges.Select(x => x.ToString()));
+                Assert.True(game.State.IsNpcDisabled(Toronto, 12));
+                game.Do($"save_game {PartyRulesTests.SaveSlot} test");
+            }
+        });
+    }
+
+    /// <summary>
+    /// The mark says that it is ours. A number that could be both, a chain and the first event of another one, is a chain then. But if there is something that
+    /// only the original can have added, nobody knows any more
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void NumbersThatCouldBeBoth(int mark)
+    {
+        var assets = Assets;
+        var (id, map) = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => (Id: (MapId)x, Map: assets.LoadMap(x) as BaseMapData)).First(x => x.Map != null && Both(x.Map).Count() > 1);
+        int both = Both(map).First(x => map.GetFirstNode((ushort)x) != x), only = Enumerable.Range(0, map.Chains.Count).First(x => !map.Chains.Contains((ushort)x));
+        int added = map.Chains.First(x => x >= map.Chains.Count && x != EventNode.UnusedEventId);
+        static IEnumerable<int> Both(BaseMapData x) => Enumerable.Range(0, x.Chains.Count).Where(y => x.Chains.Contains((ushort)y) && x.GetFirstNode((ushort)y) != y);
+
+        SavedGame Build(params int[] numbers)
+        {
+            var save = new SavedGame { Mark = mark };
+            for (int i = 0; i < numbers.Length; i++)
+            {
+                Add(save.PermanentMapChanges, id, i, numbers[i]);
+                Add(save.TemporaryMapChanges, id, i, numbers[i]);
+            }
+
+            ChainChangeRepair.Repair(save, assets);
+            Assert.Equal(Values(save.PermanentMapChanges), Values(save.TemporaryMapChanges));
+            return save;
+        }
+
+        int First(int x) => map.GetFirstNode((ushort)x);
+        Assert.Equal([First(both), First(both)], Values(Build(both, both).PermanentMapChanges));
+        Assert.Equal([First(both), First(only)], Values(Build(both, only).PermanentMapChanges));
+        Assert.Equal([both, First(only), added, 65535], Values(Build(both, only, added, 65535).PermanentMapChanges));
+    }
+
+    // ------------------------------------------------------------------ lists that are shorter than their place
+
+    /// <summary>
+    /// The original writes how large its piece of memory is, and how much of it is in use. We read all of it. Seen in DOSBox: 575 changes, and
+    /// room for 607
+    /// </summary>
+    [GameDataFact]
+    public void OnlyWhatIsInUseIsRead()
+    {
+        var game = Begin();
+        for (int i = 0; i < 41; i++) Add(game.State.PermanentMapChanges, Drinno, i, 23);
+        for (int i = 0; i < 43; i++) Add(game.State.TemporaryMapChanges, Toronto, i, 2);
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            var file = File.ReadAllBytes(SavePath(game));
+            var (permanent, temporary, visited) = (game.State.PermanentMapChanges.Count, game.State.TemporaryMapChanges.Count, 0);
+            var larger = file.ToList();
+            foreach (var (count, size, free) in new[] { (permanent, MapChange.SizeOnDisk, 32 * MapChange.SizeOnDisk), (temporary, MapChange.SizeOnDisk, 3 * MapChange.SizeOnDisk + 1), (visited, VisitedEvent.SizeOnDisk, 5 * VisitedEvent.SizeOnDisk) })
+            {
+                byte[] head = [.. BitConverter.GetBytes((uint)(count * size + 2)), .. BitConverter.GetBytes((ushort)count)];
+                int at = Enumerable.Range(0x7000, larger.Count - 0x7000 - head.Length).First(i => head.Select((b, j) => larger[i + j] == b).All(x => x));
+                larger.InsertRange(at + 6 + count * size, Enumerable.Range(0, free).Select(x => (byte)(x * 37 + 112)));
+                BitConverter.GetBytes((uint)(count * size + 2 + free)).CopyTo(head, 0);
+                for (int j = 0; j < 4; j++) larger[at + j] = head[j];
+            }
+
+            File.WriteAllBytes(SavePath(game), [.. larger]);
+            game.Exchange.Raise(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+            game.Exchange.FlushQueuedEvents();
+            Assert.Empty(game.Observer.Errors);
+            Assert.Equal((permanent, temporary), (game.State.PermanentMapChanges.Count, game.State.TemporaryMapChanges.Count));
+            Assert.All(game.State.PermanentMapChanges, x => Assert.Equal((Drinno, 23), (x.MapId, (int)x.Value)));
+            game.Do($"save_game {PartyRulesTests.SaveSlot} test");
+            Assert.Equal(file.Length, File.ReadAllBytes(SavePath(game)).Length); // What comes behind it was found as well, nothing is left of the rubbish
+            Assert.Equal("Tom", game.Members.Single());
+        });
+    }
+
+    // ------------------------------------------------------------------ newer than the program
+
+    static void SetMark(byte[] file, string mark)
+    {
+        int at = file.AsSpan().IndexOf("AlbionHD "u8);
+        Assert.Equal(4 + BitConverter.ToUInt16(file) + 8 + 0xcc, at);
+        file.AsSpan(at, 20).Clear();
+        if (mark != null)
+            System.Text.Encoding.ASCII.GetBytes("AlbionHD " + mark).CopyTo(file, at);
+    }
+
+    /// <summary>A program that doesn't know the format says so and doesn't even begin. Older ones destroyed the games of newer ones without a word</summary>
+    [GameDataTheory]
+    [InlineData("4", 4, true)]
+    [InlineData("9", 9, false)]
+    [InlineData("12", 12, true)]
+    public void ANewerGameIsNotLoaded(string mark, int format, bool isPlaying)
+    {
+        var game = Begin();
+        PartyRulesTests.WithSavedGame(game, () =>
+        {
+            var file = File.ReadAllBytes(SavePath(game));
+            SetMark(file, mark);
+            File.WriteAllBytes(SavePath(game), [.. file[..^200], .. new byte[70]]); // It may look quite different
+            var player = isPlaying ? game : new HeadlessGame(true);
+            if (!isPlaying)
+                player.Exchange.Raise(new UAlbion.Game.Events.SetSceneEvent(UAlbion.Game.Scenes.SceneId.MainMenu), null);
+            if (isPlaying)
+                game.Do("change PartyMember.Tom Gold SetAmount 77");
+
+            _ = player.Exchange.RaiseA(new LoadGameEvent(PartyRulesTests.SaveSlot), null);
+            player.Exchange.FlushQueuedEvents();
+            player.Run(0.1f);
+            var window = Assert.Single(player.Windows.OfType<TextDialog>());
+            Assert.Contains($"{format}", string.Concat(ConversationPlayer.Descendants(window).OfType<UAlbion.Game.Gui.Text.UiTextBlock>().Select(x => x.ToString())), StringComparison.Ordinal);
+            player.Do("dismiss_message");
+            Assert.Empty(player.Windows.OfType<TextDialog>());
+            Assert.Empty(player.Observer.Errors);
+            Assert.Equal(isPlaying, player.State.Loaded);
+            if (isPlaying)
+                Assert.Equal(77, player.Party.Leader.Effective.Inventory.Gold.Amount);
+        });
+    }
+
+    [Fact]
+    public void Formats()
+    {
+        foreach (int format in new[] { 0, 1, 2, SavedGame.CurrentMark, 9, 10, 123 })
+            Assert.Equal(format, new SavedGame { Mark = 7, UnkCC = new byte[200] }.With(format).Mark);
+        var save = new SavedGame { Mark = 12 };
+        save.Mark = 3; // Nothing is left of the longer one
+        Assert.Equal(3, save.Mark);
+        Assert.Equal(new SavedGame().UnkCC, save.UnkCC);
+    }
+
     // ------------------------------------------------------------------ money
 
     /// <summary>What lies there after a fight can be more than somebody can carry. A part of it that was put back wrapped around</summary>

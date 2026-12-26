@@ -107,7 +107,7 @@ public class OpcodeTests
     [InlineData(2, new[] { 4, 9999, 0 }, new[] { 23, 65535, 0 }, 3)]
     [InlineData(3, new[] { 4, 23 }, new[] { 4, 23 }, 3)] // New
     [InlineData(0, new[] { 23, 30, 65535 }, new[] { 23, 30, 65535 }, 0)] // The original
-    [InlineData(0, new[] { 4, 5, 30000 }, new[] { 23, 30, 65535 }, 0)] // One of our first versions
+    [InlineData(0, new[] { 4, 5, 30000 }, new[] { 4, 5, 30000 }, 0)] // Nobody knows, see SaveFormatTests
     public void OldSavedGames(int mark, int[] before, int[] after, int newMark)
     {
         var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
@@ -156,7 +156,7 @@ public class OpcodeTests
                 game.Exchange.FlushQueuedEvents();
                 var knife = Assert.Single(Tom().EnumerateAll(), x => x.Item == Base.Item.BradirsStiletto);
                 Assert.Equal(((ItemSlotId)free, 1, ItemSlotFlags.Broken), (knife.Id.Slot, (int)knife.Amount, knife.Flags));
-                Assert.Equal(23, game.State.PermanentMapChanges.Single(x => x.ChangeType == IconChangeType.Chain && x.MapId == Base.Map.Drinno2D).Value);
+                Assert.Equal(mark == 0 ? 4 : 23, game.State.PermanentMapChanges.Single(x => x.ChangeType == IconChangeType.Chain && x.MapId == Base.Map.Drinno2D).Value);
                 game.Do($"save_game {PartyRulesTests.SaveSlot} test");
             }
         });

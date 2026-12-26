@@ -39,4 +39,5 @@ public enum UAlbionString
     PeopleSizeOriginal = 35, // The three in the order of UAlbion.Game.Entities.PeopleSize
     PeopleSizeLarger = 36,
     PeopleSizeLarge = 37,
+    NewerSavedGame = 38, // Its format, the newest one that is known here
 }
