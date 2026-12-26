@@ -182,6 +182,7 @@ public class OffstageTests
     [InlineData(2560, 2)] // Large figures
     public void TheMurderOfAkiir(int width, int peopleSize)
     {
+        _ = HeadlessGame.LoadAssets(); // The names of the maps are only known then
         MapId map = Base.Map.JirinaarTownHall;
         var game = SceneEdgeAudit.Start(map, width, MapSize.Original);
         V.User.Gameplay.PeopleSize.Write(game.Exchange.Resolve<Api.Settings.ISettings>(), peopleSize);
@@ -208,5 +209,25 @@ public class OffstageTests
         }
 
         Assert.True(isOver && seen > 1000);
+    }
+
+    /// <summary>All this is only for scenes. An event of the map may put somebody where only our picture reaches, and there he is seen</summary>
+    [GameDataFact]
+    public void WhoeverAnEventPutsThereIsSeen()
+    {
+        _ = HeadlessGame.LoadAssets();
+        var game = SceneEdgeAudit.Start(Base.Map.JirinaarTownHall, 2560, MapSize.Original);
+        game.Run(0.5f);
+        var view = game.Exchange.Resolve<IMapView>();
+        var (name, _) = SceneEdgeAudit.Everybody(game).First(x => x.Name.StartsWith("npc", StringComparison.Ordinal));
+        int x = (int)(view.Original.To.X + view.Visible.To.X) / 32, y = (int)(view.Original.From.Y + view.Original.To.Y) / 32;
+        game.Exchange.Raise(new UAlbion.Formats.ScriptEvents.NpcJumpEvent(byte.Parse(name[3..], System.Globalization.CultureInfo.InvariantCulture), x, y), null);
+        for (int i = 0; i < 20; i++)
+        {
+            var sprite = SceneEdgeAudit.Everybody(game).Single(p => p.Name == name).Sprite; // From the first picture on
+            Assert.False(SceneEdgeAudit.OriginalPlace(sprite).Overlaps(view.Original));
+            Assert.True(SceneEdgeAudit.Place(sprite).Overlaps(view.Visible) && (sprite.Flags & Core.Visual.SpriteFlags.OpacityMask) == 0);
+            game.Run(0.05f);
+        }
     }
 }

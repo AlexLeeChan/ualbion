@@ -61,7 +61,7 @@ public class Npc2D : GameComponent
     int _targetX;
     int _targetY;
     readonly Offstage _offstage = new(); // Behind the edge of a scene
-    bool _isStaged; // A scene has placed him or led him, and hasn't let go of him yet
+    bool _isStaged; // A scene has placed him or led him, and neither has let go of him nor is over
 
     internal byte Number => _npcNumber;
     internal NpcState State => _state;
@@ -102,8 +102,8 @@ public class Npc2D : GameComponent
     {
         switch (npcEvent)
         {
-            case NpcJumpEvent e: _isStaged = true; OnJump(e); break;
-            case NpcMoveEvent e: _isStaged = true; OnMove(e); break;
+            case NpcJumpEvent e: _isStaged |= IsInScene; OnJump(e); break;
+            case NpcMoveEvent e: _isStaged |= IsInScene; OnMove(e); break;
             case NpcTurnEvent e: OnTurn(e); break;
             case ChangeNpcMovementEvent e: _state.MovementType = e.Mode; break;
             case ChangeNpcSpriteEvent e: OnChangeIcon(e); break;
@@ -111,6 +111,9 @@ public class Npc2D : GameComponent
             case NpcUnlockEvent: _isLocked = _isStaged = false; break;
         }
     }
+
+    /// <summary>Other events also put people somewhere. Whoever stands in our picture afterwards is seen there</summary>
+    bool IsInScene => TryResolve<IEventManager>().IsInScript();
 
     /// <summary>Somebody who is switched off can't be seen any more. His picture isn't one of his own parts, so it has to be told</summary>
     internal bool IsPresent
@@ -326,6 +329,9 @@ public class Npc2D : GameComponent
     /// <summary>With every picture, also while the time stands still</summary>
     internal void UpdateOffstage(float seconds)
     {
+        if (_isStaged && TryResolve<IEventManager>() is not { Contexts.Count: > 0 })
+            _isStaged = false;
+
         if (_moveSettings == null || !_offstage.IsActing && (!IsActive || !_isStaged))
             return;
 
@@ -379,7 +385,9 @@ public class Npc2D : GameComponent
         SetTarget(_state.X, _state.Y);
         StandStill();
         UpdatePosture();
-        if (_moveSettings != null)
+        if (!_isStaged)
+            _offstage.Reset();
+        else if (_moveSettings != null)
             _offstage.Jump(new Vector2(_state.PixelX, _state.PixelY), Around());
         SyncSprite();
     }
