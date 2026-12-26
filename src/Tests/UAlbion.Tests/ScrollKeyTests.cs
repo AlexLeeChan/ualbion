@@ -358,4 +358,55 @@ public class ScrollKeyTests
         game.Type(Key.Return);
         Assert.Equal(1, answer.GetResult());
     }
+
+    /// <summary>However far it is, e.g. with a lot of gold</summary>
+    [GameDataTheory]
+    [InlineData(9999)]
+    [InlineData(32767)]
+    [InlineData(int.MaxValue)]
+    public void ANumberFromEndToEnd(int max)
+    {
+        var game = new MouseGame(Dungeon);
+        _ = game.Exchange.RaiseQueryA(new NumericPromptEvent((TextId)Base.SystemText.MsgBox_EnterNumber, 0, max) { Start = 5 }, null);
+        game.Frame();
+        var window = game.Game.Windows.OfType<NumericPromptDialog>().Single();
+        foreach (var (key, expected) in new[] { (Key.Home, max), (Key.PageDown, max - 10), (Key.End, 0), (Key.PageUp, 10) })
+        {
+            game.Type(key);
+            Assert.Equal(expected, window.Value);
+        }
+    }
+
+    /// <summary>Enter does what the space bar does, wherever the keys go at the moment</summary>
+    [GameDataFact]
+    public void EnterGoesOnEverywhere()
+    {
+        foreach (var mode in Enum.GetValues<InputMode>().Where(x => x is not (InputMode.Question or InputMode.TextEntry or InputMode.Film or InputMode.Console)))
+            foreach (var key in (Key[])[Key.Space, Key.Return, Key.KeypadEnter])
+            {
+                var game = new MouseGame(Dungeon);
+                var got = new List<IEvent>();
+                game.Raise(new PushInputModeEvent(mode));
+                game.Exchange.Attach(new AdHocComponent("keys", x => x.On<DismissMessageEvent>(got.Add)));
+                game.Type(key);
+                Assert.True(got.Count == 1, $"{mode} {key}");
+            }
+
+        // "Examine" in the backpack
+        var other = new MouseGame(Dungeon);
+        other.Raise(new InventoryOpenEvent(Base.PartyMember.Tom));
+        other.Frames(3);
+        foreach (var key in (Key[])[Key.Space, Key.Return, Key.KeypadEnter, Key.Escape])
+        {
+            var before = Open(other);
+            other.Raise(new InventoryExamineEvent(Base.Item.Sword));
+            other.Frame();
+            Assert.Single(Open(other).Except(before));
+            if (key == Key.Escape) // Closes the backpack as well, see SceneAndKeysTests
+                continue;
+            other.Type(key);
+            Assert.Equal(before, Open(other));
+            Assert.Equal(SceneId.Inventory, other.Game.Scene);
+        }
+    }
 }

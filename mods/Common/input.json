@@ -11,7 +11,10 @@
     "Alt+3": "set_language French",
     "Alt+F2": "load_map_prompt",
 
+    // Whatever only waits for a click goes on. In all modes, except where the key has something else to do
     "Space": "dismiss_message",
+    "Enter": "dismiss_message",
+    "KeypadEnter": "dismiss_message",
     "Period": "dismiss_message",
 
     // QoL: quicksave/quickload (slot 99; slot 98 is the map-entry autosave)
@@ -209,7 +212,9 @@
     "Up": "scroll_window -1",
     "Down": "scroll_window 1",
     "PageUp": "scroll_window 0 -1",
-    "PageDown": "scroll_window 0 1"
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
   },
   "Combat": {
     "Escape": "push_scene MainMenu"
@@ -238,8 +243,6 @@
   },
   "Text": {
     "Escape": "dismiss_message",
-    "Enter": "dismiss_message",
-    "KeypadEnter": "dismiss_message",
     "Up": "scroll_window -1",
     "Down": "scroll_window 1",
     "PageUp": "scroll_window 0 -1",
@@ -288,7 +291,8 @@
   "Film": {
     "Escape": "skip_film",
     "Space": "skip_film true", // These only end the one at the end of the game
-    "Enter": "skip_film true"
+    "Enter": "skip_film true",
+    "KeypadEnter": "skip_film true"
   },
   "Editor": {
     "Ctrl+E": "pop_scene Editor"

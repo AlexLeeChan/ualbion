@@ -126,7 +126,7 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
     /// for the window and not for the text
     /// </summary>
     internal static bool IsForWindow(Key key, ModifierKeys modifiers) =>
-        key is Key.Return or Key.KeypadEnter or Key.F4 && (modifiers & Alt) != 0 && (modifiers & Ctrl) == 0;
+        key is Key.Return or Key.KeypadEnter or Key.F4 && (modifiers & Alt) != 0 && (modifiers & Ctrl) == 0; // The two conditions count for all three keys
 
     static readonly string[] Steps = ["scroll_window ", "e:mag ", "delete_digit", "party_look_3d ", "update ", "debug_step"];
     static bool IsStep(string action) => Array.Exists(Steps, x => action.StartsWith(x, StringComparison.Ordinal));
