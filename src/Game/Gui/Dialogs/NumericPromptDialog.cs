@@ -30,7 +30,7 @@ public class NumericPromptDialog : QuestionDialog
         On<ScrollWindowEvent>(e => // As the small buttons, up is more. A page is ten
         {
             _typed = null;
-            Value = (int)Math.Clamp(Value - e.Lines - 10L * e.Pages, _min, _max);
+            Value = e.IsToTheEnd ? e.Pages < 0 ? _max : _min : (int)Math.Clamp(Value - e.Lines - 10L * e.Pages, _min, _max);
         });
         (_min, _max, _isMandatory) = (min, max, isMandatory);
         Value = Math.Clamp(start ?? min, min, max);
