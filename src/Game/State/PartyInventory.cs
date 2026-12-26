@@ -26,8 +26,8 @@ public class PartyInventory : Component
         On<InventoryTakeAllEvent>(TakeAll);
         On<SharePartyGoldEvent>(e => Share(x => x.Gold, e.Amount));
         On<SharePartyFoodEvent>(e => Share(x => x.Rations, e.Amount, true));
-        On<ModifyGoldEvent>(e => ChangePartyItemAmount(AssetId.Gold, e.Operation, e.Amount));
-        On<ModifyRationsEvent>(e => ChangePartyItemAmount(AssetId.Rations, e.Operation, e.Amount));
+        On<ModifyGoldEvent>(e => ChangeShared(x => x.Gold, e.Operation, e.Amount));
+        On<ModifyRationsEvent>(e => ChangeShared(x => x.Rations, e.Operation, e.Amount, true));
         // SCRIPT-01: honour the NumericOperation (Subtract must REMOVE, SetToMinimum clears) like
         // the sibling ChangeItemEvent — the old GiveToParty ignored it and always added.
         OnAsync<ModifyItemCountEvent>(e =>
@@ -48,6 +48,14 @@ public class PartyInventory : Component
                 SimpleChestItemType.Rations => AssetId.Rations,
                 _ => throw new System.ComponentModel.InvalidEnumArgumentException(nameof(e.ChestType), (int)e.ChestType, typeof(SimpleChestItemType))
             };
+
+            // Money and food are shared by everybody
+            if (e.ChestType != SimpleChestItemType.Item)
+            {
+                ChangeShared(e.ChestType == SimpleChestItemType.Gold ? x => x.Gold : x => x.Rations, NumericOperation.AddAmount, e.Amount, e.ChestType == SimpleChestItemType.Rations);
+                MapItemTransition(itemId, Resolve<IParty>().Leader.Id);
+                return AlbionTask.CompletedTask;
+            }
 
             // What nobody has room for stays on the map, if the chain asks whether somebody took it. Nine chains don't, there it would be gone
             bool isLost = Context is EventContext { Node: { } node } && node.Next?.Event is not QueryPreviousActionResultEvent;
@@ -85,6 +93,18 @@ public class PartyInventory : Component
         Raise(new InventoryChangedEvent(e.Source));
     }
 
+    /// <summary>Everybody gives or gets the same. Whoever can't pay keeps what he has, and the chain is told so (Set_party_gold)</summary>
+    void ChangeShared(Func<Inventory, ItemSlot> getSlot, NumericOperation operation, ushort amount, bool isFood = false)
+    {
+        var members = Resolve<IParty>().StatusBarOrder;
+        int most = members.Count * ServiceRules.MaxCarried;
+        int total = members.Sum(x => (int)getSlot(_getInventory(new InventoryId(x.Id))).Amount);
+        bool isPossible = operation.IsValidUnbounded(total, amount, most);
+        if (isPossible)
+            Share(getSlot, operation.ApplyUnbounded(total, amount, most) - total, isFood);
+        SetLastResult(isPossible);
+    }
+
     void Share(Func<Inventory, ItemSlot> getSlot, int amount, bool isFood = false)
     {
         var members = Resolve<IParty>().StatusBarOrder.Select(x => x.Id).ToArray();
@@ -115,6 +135,12 @@ public class PartyInventory : Component
     PartyMemberId? ChangePartyItemAmount(ItemId itemId, NumericOperation operation, ushort amount, bool canMakeRoom = false)
     {
         int currentTotal = GetTotalItemCount(itemId);
+        if (!operation.IsValidUnbounded(currentTotal, amount, int.MaxValue)) // All or nothing
+        {
+            SetLastResult(false);
+            return null;
+        }
+
         int newTotal = operation.Apply(currentTotal, amount);
         var delta = newTotal - currentTotal;
 
@@ -122,6 +148,8 @@ public class PartyInventory : Component
             return GiveToParty(itemId, (ushort)delta, canMakeRoom);
         if (delta < 0)
             return TakeFromParty(itemId, (ushort)-delta);
+
+        SetLastResult(true);
         return null;
     }
 

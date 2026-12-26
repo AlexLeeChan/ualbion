@@ -135,4 +135,55 @@ public class OpcodeTests
         Assert.Empty(game.Observer.Errors);
         Assert.True(game.Exchange.Resolve<IConversationManager>().HasText);
     }
+
+    // ------------------------------------------------------------------ money, food and things
+
+    static int[] Gold(HeadlessGame game) => game.Party.StatusBarOrder.Select(x => (int)x.Effective.Inventory.Gold.Amount).ToArray();
+    static int[] Food(HeadlessGame game) => game.Party.StatusBarOrder.Select(x => (int)x.Effective.Inventory.Rations.Amount).ToArray();
+    static void Set(HeadlessGame game, string property, params int[] amounts)
+    {
+        for (int i = 0; i < amounts.Length; i++)
+            game.Do($"change {game.Party.StatusBarOrder[i].Id} {property} SetAmount {amounts[i]}");
+    }
+
+    /// <summary>Whoever can't pay all of it pays nothing, and the chain is told so. Otherwise all pay the same (Is_modify_possible, Set_party_gold)</summary>
+    [GameDataFact]
+    public void PayingAndFinding()
+    {
+        var game = NewGame(others: ["Drirr"]);
+        Set(game, "Gold", 100, 60);
+        Assert.False(Run(game, "modify_gold SubtractAmount 400"));
+        Assert.Equal([100, 60], Gold(game));
+        Assert.True(Run(game, "modify_gold SubtractAmount 40"));
+        Assert.Equal([80, 40], Gold(game));
+        Assert.True(Run(game, "modify_gold AddAmount 10"));
+        Assert.Equal([85, 45], Gold(game));
+        Assert.True(Run(game, "modify_gold SetToMinimum 0"));
+        Assert.Equal([0, 0], Gold(game));
+
+        Set(game, "Food", 0, 0);
+        Assert.True(Run(game, "modify_rations AddAmount 4 3"));
+        Assert.Equal(4, Food(game).Sum());
+
+        Assert.True(Run(game, new SimpleChestEvent(100, AssetId.Gold))); // In a dungeon
+        Assert.Equal([50, 50], Gold(game));
+        Assert.True(Run(game, new SimpleChestEvent(2, AssetId.Rations)));
+        Assert.Equal(6, Food(game).Sum());
+    }
+
+    [GameDataFact]
+    public void ThingsAreAllOrNothing()
+    {
+        var game = NewGame(others: ["Drirr"]);
+        int Fruit() => game.Party.GetItemCount(Base.Item.Fruit);
+        game.Do("change_item PartyMember.Tom Item.Fruit AddAmount 2");
+        game.Do("change_item PartyMember.Drirr Item.Fruit AddAmount 2");
+        Assert.False(Run(game, "modify_item_count SubtractAmount 5 Item.Fruit"));
+        Assert.Equal(4, Fruit());
+        Assert.True(Run(game, "modify_item_count SubtractAmount 3 Item.Fruit"));
+        Assert.Equal(1, Fruit());
+        Assert.True(Run(game, "modify_item_count SetToMinimum 0 Item.Fruit"));
+        Assert.Equal(0, Fruit());
+        Assert.True(Run(game, "modify_item_count SetToMinimum 0 Item.Fruit")); // There is none, and that is what was wanted
+    }
 }
