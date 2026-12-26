@@ -86,6 +86,7 @@ static class Albion
     static void RegisterComponents(EventExchange global, CommandLineOptions commandLine)
     {
         PerfTracker.StartupEvent("Creating main components");
+        global.Attach(new HoverKeeper());
         global.Register<ICommonColors>(new CommonColors());
 
 #if DEBUG

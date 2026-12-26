@@ -11,21 +11,46 @@ public class SelectionManager : ServiceComponent<ISelectionManager>, ISelectionM
 {
     readonly BlurEvent _blurEvent = new();
     readonly HoverEvent _hoverEvent = new();
+    readonly HoverLostEvent _lostEvent = new();
+    readonly HoverRefreshEvent _refreshEvent = new();
     readonly ScreenCoordinateSelectEvent _selectEvent = new();
     readonly DoubleBuffered<List<object>> _selection = new(() => []);
 
     readonly Func<Selection, IComponent> _hoverSelectorDelegate;
     readonly Func<object, IComponent> _blurSelectorDelegate;
+    bool _isAgain; // Everything counts as new the next time
+    bool _isRefreshing;
 
     public SelectionManager()
     {
         _hoverSelectorDelegate = HoverSelector;
         _blurSelectorDelegate = BlurSelector;
+        On<HoverAgainEvent>(_ => _isAgain = true);
+        On<EngineUpdateEvent>(_ => ForgetWhatIsGone()); // Before the next picture is made
+    }
+
+    public bool IsTellingHover { get; private set; }
+
+    void ForgetWhatIsGone()
+    {
+        if (_selection.Front.RemoveAll(static x => x is IComponent { IsSubscribed: false }) > 0)
+            Raise(_lostEvent);
+    }
+
+    bool IsRefreshing()
+    {
+        if (!_isAgain)
+            return false;
+
+        _isAgain = false;
+        _refreshEvent.IsRefused = false;
+        Raise(_refreshEvent);
+        return !_refreshEvent.IsRefused;
     }
 
     IComponent HoverSelector(Selection o)
     {
-        if (_selection.Back.Contains(o.Target))
+        if (!_isRefreshing && _selection.Back.Contains(o.Target))
             return null;
 
         return o.Target as IComponent;
@@ -51,6 +76,7 @@ public class SelectionManager : ServiceComponent<ISelectionManager>, ISelectionM
         if (!performFocusAlerts)
             return;
 
+        ForgetWhatIsGone();
         _selection.Swap();
         _selection.Front.Clear();
 
@@ -66,7 +92,11 @@ public class SelectionManager : ServiceComponent<ISelectionManager>, ISelectionM
             }
         }
 
-        Distribute(_hoverEvent, hits, _hoverSelectorDelegate);
+        // First whatever is left takes back what it has shown, then the new one shows its own. All of them write into the same line and change the same pointer
         Distribute(_blurEvent, _selection.Back, _blurSelectorDelegate);
+        _isRefreshing = IsRefreshing();
+        IsTellingHover = true;
+        try { Distribute(_hoverEvent, hits, _hoverSelectorDelegate); }
+        finally { IsTellingHover = false; }
     }
 }

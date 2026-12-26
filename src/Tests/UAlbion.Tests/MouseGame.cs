@@ -45,7 +45,7 @@ sealed class MouseGame
     {
         Resize(width, height);
         ((MockCursorManager)Exchange.Resolve<ICursorManager>()).Remove();
-        Exchange.Attach(Cursor).Attach(new SelectionManager()).Attach(Input
+        Exchange.Attach(Cursor).Attach(new SelectionManager()).Attach(new UAlbion.Game.Gui.HoverKeeper()).Attach(Input
             .RegisterInputMode(InputMode.World2D, new World2DInputMode())
             .RegisterInputMode(InputMode.ContextMenu, new ContextMenuInputMode())
             .RegisterMouseMode(MouseMode.Normal2D, new Normal2DMouseMode())

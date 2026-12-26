@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Formats.Assets;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -63,6 +64,7 @@ public class SpellPromptDialog : QuestionDialog
     {
         _first = Math.Clamp(_first + rows, 0, Math.Max(0, _choices.Count - MaxRows));
         _version++;
+        Raise(new HoverAgainEvent()); // Another spell lies under the pointer
     }
 
     IUiElement BuildRow(int row)
