@@ -602,9 +602,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (member == null)
             return;
 
-        bool wasOrIsDown = ((conditions | sheet.Combat.Conditions) & PlayerConditions.Unconscious) != 0;
+        bool hasFallenOrRisen = ((conditions ^ sheet.Combat.Conditions) & PlayerConditions.Unconscious) != 0;
         int change = number ?? sheet.Combat.LifePoints.Current - life;
-        if (change != 0 && !wasOrIsDown)
+        if (change != 0 && !hasFallenOrRisen)
             Raise(new LifePointsChangedEvent(member.Id, change));
 
         var news = sheet.Combat.Conditions & ~conditions;
@@ -644,8 +644,14 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     void Heal(HealEvent e)
     {
-        if (e.Amount > 0 && _game.Sheets.TryGetValue(e.MemberId.ToSheet(), out var sheet))
-            Apply(new DataChangeEvent(e.MemberId, ChangeProperty.Health, NumericOperation.AddAmount, e.Amount), sheet, e.Amount);
+        if (e.Amount == 0 || !_game.Sheets.TryGetValue(e.MemberId.ToSheet(), out var sheet))
+            return;
+
+        // This wakes also somebody who has all of his life. No number is shown then
+        bool wasDown = (sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0;
+        Apply(new DataChangeEvent(e.MemberId, ChangeProperty.Health, NumericOperation.AddAmount, e.Amount), sheet, wasDown ? 0 : e.Amount);
+        if (wasDown)
+            Apply(new ChangeStatusEvent(e.MemberId, PlayerCondition.Unconscious, NumericOperation.SetToMinimum), sheet);
     }
 
 

@@ -154,8 +154,9 @@ public class FlatMap : GameComponent, IMap
             player.SetPositionFunc(() => _partyMovement.GetPositionHistory(iCopy).Item1);
             (Vector3, int) PositionFunc() => _partyMovement.GetPositionHistory(iCopy);
 
-            // The unconscious are carried along unseen
-            if ((state.GetSheet(player.Id.ToSheet())?.Combat.Conditions & PlayerConditions.Unconscious) != 0)
+            // The unconscious are carried along unseen. Whoever leads goes on ahead all the same, as long as he has any life left
+            var combat = state.GetSheet(player.Id.ToSheet())?.Combat;
+            if ((combat?.Conditions & PlayerConditions.Unconscious) != 0 && (player != state.Party.Leader || combat?.LifePoints.Current == 0))
                 continue;
 
             i++;

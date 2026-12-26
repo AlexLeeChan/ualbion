@@ -36,6 +36,7 @@ public class SheetApplier : Component
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(sheet);
+        var conditions = sheet.Combat.Conditions;
 
         SetLastResult(true); // Unless something below can't be done
         switch (e)
@@ -52,6 +53,9 @@ public class SheetApplier : Component
             default: throw new ArgumentOutOfRangeException(nameof(e));
         }
 
+        if ((conditions & ~sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0)
+            Raise(new PartyChangedEvent()); // He can be seen on the map again
+
         if (sheet.Id.Type == AssetType.PartySheet) // NPCs don't have one
             Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
         Raise(new SheetChangedEvent(sheet.Id));
@@ -64,8 +68,12 @@ public class SheetApplier : Component
         switch (generic.ChangeProperty)
         {
             case ChangeProperty.Health:
+                int before = sheet.Combat.LifePoints.Current;
                 sheet.Combat.LifePoints.Apply(generic.Operation, amount, GetBonus(sheet, sheet.Combat.LifePoints, x => x.LpMaxBonus));
-                LifeChecks(sheet);
+                LifeChecks(sheet, before);
+                // Whoever gets life points wakes up (Do_healing), whether he had lost the last one or an event had said that he is unconscious
+                if (sheet.Combat.LifePoints.Current > before)
+                    sheet.Combat.Conditions &= ~PlayerConditions.Unconscious;
                 break;
 
             case ChangeProperty.Mana:
@@ -73,8 +81,9 @@ public class SheetApplier : Component
                 break;
 
             case ChangeProperty.MaxHealth:
+                before = sheet.Combat.LifePoints.Current;
                 sheet.Combat.LifePoints.ApplyToMax(generic.Operation, amount);
-                LifeChecks(sheet);
+                LifeChecks(sheet, before);
                 break;
 
             case ChangeProperty.MaxMana:
@@ -346,7 +355,7 @@ public class SheetApplier : Component
         return bonus < 0 ? Math.Max(bonus, 1 - attribute.Max) : bonus;
     }
 
-    void LifeChecks(CharacterSheet sheet)
+    void LifeChecks(CharacterSheet sheet, int before)
     {
         var lp = sheet.Combat.LifePoints;
         // Clamp Current down when Max has been reduced (level-down, curse, etc).
@@ -357,17 +366,7 @@ public class SheetApplier : Component
             lp.Current = (ushort)max;
 
         if (lp.Current > 0)
-        {
-            // Healing above zero wakes an unconscious character — without this, members
-            // knocked out in combat would stay down forever after being healed.
-            if ((sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0)
-            {
-                sheet.Combat.Conditions &= ~PlayerConditions.Unconscious;
-                Info($"{sheet.Id} regains consciousness ({lp.Current}/{lp.Max} LP)");
-                Raise(new PartyChangedEvent());
-            }
             return;
-        }
 
         // At zero HP the original game considers the character Unconscious — a recoverable
         // state distinct from PermanentlyDead. UnconsciousMask in PlayerConditions is what
@@ -376,7 +375,7 @@ public class SheetApplier : Component
         bool wasUnconscious = (sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0;
         sheet.Combat.Conditions |= PlayerConditions.Unconscious;
 
-        if (!wasUnconscious)
+        if (!wasUnconscious || before > 0)
         {
             Raise(new DeathEvent(sheet.Id));
             Raise(new PartyChangedEvent()); // The unconscious aren't shown on the map

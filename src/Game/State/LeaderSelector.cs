@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets.Sheets;
@@ -12,10 +13,13 @@ namespace UAlbion.Game.State;
 /// When the leader of the party goes down, the player has to choose who takes over. When there is nobody left
 /// who could, the game is over.
 ///
-/// The leader is replaced as soon as he loses consciousness, but being paralysed, asleep, insane, panicking or
+/// The leader is replaced as soon as his last life point is gone, but being paralysed, asleep, insane, panicking or
 /// on the run only disqualifies him after a trap and when a fight is over. During the fight he is also replaced
 /// when he panics or goes insane, but not while he sleeps or is paralysed. The battle itself decides when it is
 /// lost, so during a fight having nobody left isn't the end yet.
+///
+/// Losing consciousness by the word of an event only is something else (Set_condition): whoever has life left goes on leading. In
+/// the desert of Umajo all six can lie unconscious for two days that way, while they walk and rest as always.
 /// </summary>
 public class LeaderSelector : GameComponent
 {
@@ -26,10 +30,9 @@ public class LeaderSelector : GameComponent
 
     public LeaderSelector()
     {
-        AfterAsync<DataChangeEvent>(_ => Check(PlayerConditions.Unconscious));
-        AfterAsync<ChangeStatusEvent>(_ => Check(PlayerConditions.Unconscious));
+        AfterAsync<DataChangeEvent>(_ => Check());
         AfterAsync<TrapEvent>(_ => Check(PlayerConditionMasks.CannotLead));
-        AfterAsync<HourElapsedEvent>(_ => Check(PlayerConditions.Unconscious));
+        AfterAsync<HourElapsedEvent>(_ => Check());
         OnAsync<CheckLeaderEvent>(_ => Check(IsFighting ? CannotLeadInFight : PlayerConditionMasks.CannotLead, true));
         OnAsync<SelectLeaderEvent>(_ => Select());
         On<SessionEndingEvent>(_ => _pending = null);
@@ -39,7 +42,13 @@ public class LeaderSelector : GameComponent
     bool IsFighting => Scene == SceneId.Combat;
     bool IsOnMap => Scene is SceneId.World2D or SceneId.World3D or SceneId.Inventory;
 
-    AlbionTask Check(PlayerConditions conditions, bool evenInFight = false)
+    /// <summary>Has he lost his last life point?</summary>
+    static bool HasFallen(ICharacterSheet sheet) =>
+        sheet.Combat.LifePoints.Current == 0 && (sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0;
+
+    AlbionTask Check() => CheckIf(HasFallen, false);
+    AlbionTask Check(PlayerConditions conditions, bool evenInFight = false) => CheckIf(x => (x.Combat.Conditions & conditions) != 0, evenInFight);
+    AlbionTask CheckIf(Func<ICharacterSheet, bool> isUnable, bool evenInFight)
     {
         if (_pending != null)
             return _pending.UntypedTask;
@@ -49,10 +58,7 @@ public class LeaderSelector : GameComponent
         if (leader == null || !(IsOnMap || evenInFight && IsFighting))
             return AlbionTask.CompletedTask;
 
-        var sheet = state.GetSheet(leader.Id.ToSheet());
-        return (sheet.Combat.Conditions & conditions) == 0
-            ? AlbionTask.CompletedTask
-            : Select();
+        return isUnable(state.GetSheet(leader.Id.ToSheet())) ? Select() : AlbionTask.CompletedTask;
     }
 
     async AlbionTask Select()
@@ -75,7 +81,7 @@ public class LeaderSelector : GameComponent
     {
         // While the question was open the one who was chosen can have fallen as well, e.g. when all of them are poisoned
         while (await SelectOnce() && Resolve<IGameState>() is { Loaded: true, Party.Leader: { } leader } state
-            && (state.GetSheet(leader.Id.ToSheet()).Combat.Conditions & PlayerConditions.Unconscious) != 0)
+            && HasFallen(state.GetSheet(leader.Id.ToSheet())))
         {
         }
     }
