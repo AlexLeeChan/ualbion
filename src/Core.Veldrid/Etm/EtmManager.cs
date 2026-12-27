@@ -32,7 +32,8 @@ public class EtmManager : ServiceComponent<IEtmManager>, IEtmManager, IRenderabl
             RendererId = request.Pipeline
         };
 
-        AttachChild(result);
+        if (!request.IsHidden)
+            AttachChild(result);
         return result;
     }
 

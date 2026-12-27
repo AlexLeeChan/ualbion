@@ -259,7 +259,7 @@ public class OrderAudit
         [HdTrip] = g =>
         {
             if (g.Exchange.AllSubscribers.OfType<HdGraphics>().FirstOrDefault() is not { } hd) return; // Only in a game that has everything
-            for (int n = 0; n < 2; n++) { g.Type(Key.F11); for (int i = 0; i < 6000 && (i == 0 || hd.IsReading); i++) { g.Frame(); System.Threading.Thread.Sleep(2); } g.Frames(80); }
+            for (int n = 0; n < 2; n++) { g.Type(Key.F11); for (int i = 0; i < 6000 && (i == 0 || hd.IsWaiting); i++) { g.Frame(); System.Threading.Thread.Sleep(2); } g.Frames(80); }
         },
         ["mouse look on and off"] = g => { g.Raise(new ToggleMouseLookEvent()); g.Frames(4); g.Raise(new ToggleMouseLookEvent()); },
         ["save"] = g => { g.Raise(new SaveGameEvent(97, "x")); g.Frames(4); },

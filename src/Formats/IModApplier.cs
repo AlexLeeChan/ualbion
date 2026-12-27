@@ -39,11 +39,18 @@ public interface IModApplier : IComponent
     bool IsInHd(AssetId id);
 
     /// <summary>Reads what the other pictures would be, beside the game. Nothing changes by that. Whatever can't be read is missing in the result</summary>
-    Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, CancellationToken token);
+    /// <param name="isQuiet">Nobody waits for them</param>
+    Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token);
 
     /// <summary>From now on the others are found. Whoever holds a picture has to be told, see PicturesChangedEvent</summary>
-    /// <param name="pictures">Those that have been read already, or null</param>
-    void SwitchHd(bool isHd, IReadOnlyDictionary<AssetId, AssetLoadResult> pictures = null);
+    void SwitchHd(bool isHd);
+
+    /// <summary>Of one of the two sets. Null if it hasn't been read yet</summary>
+    AssetLoadResult GetPicture(AssetId id, bool isHd);
+    void AddPicture(AssetLoadResult picture, bool isHd);
+    void ForgetPicture(AssetId id, bool isHd);
+    /// <summary>All that is left of the set that isn't shown</summary>
+    void ForgetOthers();
 
     /// <summary>Without HD, for rules that count on the pixels of the original. Not kept</summary>
     object LoadOriginal(AssetId id);

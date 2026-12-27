@@ -61,6 +61,7 @@ public class FlatMap : GameComponent, IMap
             foreach (var npc in _mapData.Npcs)
                 if (npc is { SpriteOrGroup.IsNone: false })
                     e.Ids.Add(npc.SpriteOrGroup);
+            if (e.IsAnnounced) MapPictures.AddFights(e, _mapData, Assets);
         });
         On<PicturesChangedEvent>(_ => _renderable?.SetTileset(Assets.LoadTileGraphics(_mapData.TilesetId.ToTilesetGfx())));
         On<PartyOffEvent>(_ => ShowParty(false));

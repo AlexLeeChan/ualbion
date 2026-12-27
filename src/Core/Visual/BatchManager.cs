@@ -22,7 +22,7 @@ public class BatchManager<TKey, TInstance> : ServiceComponent<IBatchManager<TKey
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         On<EngineUpdateEvent>(OnUpdate);
-        On<PicturesChangedEvent>(_ => _lastCleanup = float.MinValue); // What isn't drawn any more is forgotten with the next picture, and with it hundreds of MB
+        On<GarbageCollectionEvent>(_ => _lastCleanup = float.MinValue); // What isn't drawn any more is forgotten with the next picture, and with it perhaps hundreds of MB
         On<PicturesInUseEvent>(e =>
         {
             lock (_syncRoot)

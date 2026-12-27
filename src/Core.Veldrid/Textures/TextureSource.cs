@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Text;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
+using UAlbion.Core.Veldrid.Events;
+using UAlbion.Core.Visual;
 using UAlbion.Core.Events;
 using Veldrid;
 using VeldridGen.Interfaces;
@@ -9,7 +12,7 @@ using static System.FormattableString;
 
 namespace UAlbion.Core.Veldrid.Textures;
 
-public sealed class TextureSource : ServiceComponent<ITextureSource>, ITextureSource, IDisposable
+public sealed class TextureSource : ServiceComponent<ITextureSource, ICardPictures>, ITextureSource, ICardPictures, IDisposable
 {
     static void Checkerboard(Span<byte> span)
     {
@@ -48,6 +51,13 @@ public sealed class TextureSource : ServiceComponent<ITextureSource>, ITextureSo
         AttachChild(_array);
         On<EngineUpdateEvent>(OnUpdate);
         On<GarbageCollectionEvent>(_ => _lastCleanup = float.MinValue); // Afterwards it is known which ones nobody has any more
+        On<DeviceCreatedEvent>(e => Capacity = CardMemory.Read(e.Device));
+        On<PrepareFrameResourcesEvent>(e =>
+        {
+            // So little that nobody notices it. At 60 pictures per second there are 17 ms for each
+            long end = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500;
+            while ((_simple.SendPiece(e.Device) || _array.SendPiece(e.Device)) && Stopwatch.GetTimestamp() < end) { }
+        });
         On<TextureStatsEvent>(_ => Info(Stats()));
     }
 
@@ -55,6 +65,22 @@ public sealed class TextureSource : ServiceComponent<ITextureSource>, ITextureSo
     public ITextureArrayHolder GetArrayTexture(ITexture texture) => _array.GetTextureHolder(texture);
     public ITextureHolder GetDummySimpleTexture() => GetSimpleTexture(_dummySimple);
     public ITextureArrayHolder GetDummyArrayTexture() => GetArrayTexture(_dummyArray);
+
+    public void Keep(ITexture texture)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        if (texture.ArrayLayers > 1) _array.Keep(texture); // As SpriteKey has it
+        else _simple.Keep(texture);
+    }
+
+    public void Forget(ITexture texture)
+    {
+        _simple.Forget(texture);
+        _array.Forget(texture);
+    }
+
+    public bool IsThere(ITexture texture) => _simple.IsThere(texture) && _array.IsThere(texture);
+    public long Capacity { get; private set; }
 
     string Stats()
     {

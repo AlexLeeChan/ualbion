@@ -50,8 +50,11 @@ public sealed class HdGraphicsTests : IDisposable
     sealed class HdFactAttribute : FactAttribute { public HdFactAttribute() { if (HdMods.Length == 0) Skip = "Needs the mods with HD pictures"; } }
     sealed class HdTheoryAttribute : TheoryAttribute { public HdTheoryAttribute() { if (HdMods.Length == 0) Skip = "Needs the mods with HD pictures"; } }
 
+    public HdGraphicsTests() => PictureStore.MemoryOfProgram = () => 500L << 20;
+
     public void Dispose()
     {
+        PictureStore.MemoryOfProgram = () => Environment.WorkingSet;
         HeadlessGame.Mods = ["Albion"];
         HeadlessGame.IsHidden = null;
         HeadlessGame.Settings = null;
@@ -100,7 +103,8 @@ public sealed class HdGraphicsTests : IDisposable
     sealed class Etm : ServiceComponent<IEtmManager>, IEtmManager
     {
         public List<Tilemap> Maps { get; } = [];
-        public IExtrudedTilemap CreateTilemap(TilemapRequest request) { var map = new Tilemap(); Maps.Add(map); return map; }
+        public int Made { get; private set; }
+        public IExtrudedTilemap CreateTilemap(TilemapRequest request) { var map = new Tilemap(); Made++; if (!request.IsHidden) Maps.Add(map); return map; }
         public void HideTilemap(IExtrudedTilemap tilemap) => Maps.Remove((Tilemap)tilemap);
         public void ShowTilemap(IExtrudedTilemap tilemap) => Maps.Add((Tilemap)tilemap);
     }
@@ -108,7 +112,7 @@ public sealed class HdGraphicsTests : IDisposable
     sealed class Tilemap : IExtrudedTilemap
     {
         public List<(string What, ITexture Texture)> Pictures { get; } = [];
-        public List<string> Tiles { get; } = [];
+        public Dictionary<int, string> Tiles { get; } = [];
         public DungeonTilemapPipeline RendererId { get; set; }
         public Vector3 Scale { get; set; }
         public Vector3 Rotation { get; set; }
@@ -130,7 +134,7 @@ public sealed class HdGraphicsTests : IDisposable
         public bool HasBackSides { get; set; }
         public void DefineFloor(int id, ITexture texture) => Pictures.Add(($"floor {id}", texture));
         public void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null, bool isThing = false) => Pictures.Add(($"wall {id} {x} {y} {transparentColour} {isAlphaTested} {tint} {isThing}", texture));
-        public void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags) => Tiles.Add($"{index}: {floorSubImage} {ceilingSubImage} {wallSubImage} {flags}");
+        public void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags) => Tiles[index] = $"{floorSubImage} {ceilingSubImage} {wallSubImage} {flags}";
         public void Dispose() { }
     }
 
@@ -142,10 +146,10 @@ public sealed class HdGraphicsTests : IDisposable
         public Etm Etm { get; } = new();
         public IModApplier Mods => Game.Exchange.Resolve<IModApplier>();
         public HdGraphics Switch { get; }
-        public Program(string[] mods, bool isHd, string map = "Map.TorontoBegin 31 76")
+        public Program(string[] mods, bool isHd, string map = "Map.TorontoBegin 31 76", int memory = 3072)
         {
             HeadlessGame.Mods = ["Albion", .. mods];
-            HeadlessGame.Settings = new TestSettings { Text = $"{{ \"ConfigVersion\": 1, \"User.Gameplay.HdGraphics\": {(isHd ? "true" : "false")} }}" };
+            HeadlessGame.Settings = new TestSettings { Text = $"{{ \"ConfigVersion\": 1, \"User.Gameplay.HdMemory\": {memory}, \"User.Gameplay.HdGraphics\": {(isHd ? "true" : "false")} }}" };
             HeadlessGame.Full = true;
             try { Game = new MouseGame(map); }
             finally { HeadlessGame.Full = false; }
@@ -170,12 +174,21 @@ public sealed class HdGraphicsTests : IDisposable
         public int Wait()
         {
             int frames = 0;
-            for (; frames < 6000 && (frames == 0 || Switch.IsReading); frames++) { Game.Frame(); if (Switch.IsReading) Thread.Sleep(5); }
-            Assert.False(Switch.IsReading);
+            for (; frames < 6000 && (frames == 0 || Switch.IsWaiting); frames++) { Game.Frame(); if (Switch.IsWaiting) Thread.Sleep(5); }
+            Assert.False(Switch.IsWaiting);
             return frames;
         }
 
         public int Toggle() { Game.Type(Key.F11); return Wait(); }
+
+        public PictureStore Store => (PictureStore)Game.Exchange.Resolve<IPictureStore>();
+
+        /// <summary>Until both sets are there. The threads need real time, and in a test the game runs ahead of them</summary>
+        public void Prepare()
+        {
+            for (int i = 0; i < 3000 && (i < 45 || !Store.IsReady); i++) { Game.Frame(); if (i >= 45) Thread.Sleep(5); }
+            Assert.True(Store.IsReady, Store.State);
+        }
 
         /// <summary>Everything that is drawn: which picture, down to the last point, and where</summary>
         public List<string> Look(bool withPlaces = true)
@@ -196,7 +209,7 @@ public sealed class HdGraphicsTests : IDisposable
             foreach (var map in Etm.Maps)
             {
                 result.AddRange(map.Pictures.Select(x => $"map in 3D: {x.What} {Describe(x.Texture)}"));
-                if (withPlaces) result.Add($"map in 3D: {Hash(MemoryMarshal.AsBytes(string.Join('\n', map.Tiles.Distinct().Order()).AsSpan()))} {map.Shade} {map.Scale}");
+                if (withPlaces) result.Add($"map in 3D: {Hash(MemoryMarshal.AsBytes(string.Join('\n', map.Tiles.OrderBy(x => x.Key)).AsSpan()))} {map.Shade} {map.Scale}");
             }
 
             if (Factory.Sky is MockGameFactory.MockSkybox { IsDisposed: false } sky) // Also behind another screen, where it mustn't be seen
@@ -575,7 +588,7 @@ public sealed class HdGraphicsTests : IDisposable
         if (!program.Game.Exchange.Resolve<IVideoManager>().IsFilmRunning) return; // Not every copy of the game has the films
         program.Game.Type(Key.F11);
         program.Game.Frames(30);
-        Assert.Equal((true, false), (program.Mods.IsHd, program.Switch.IsReading));
+        Assert.Equal((true, false), (program.Mods.IsHd, program.Switch.IsWaiting));
         program.Game.Raise(new SkipFilmEvent());
         program.Wait();
         program.Game.Frames(3);
@@ -637,7 +650,7 @@ public sealed class HdGraphicsTests : IDisposable
     static List<string> FindHd(Program program)
     {
         var cache = program.Mods.GetType().GetField("_assetCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(program.Mods);
-        var entries = (System.Collections.IEnumerable)cache.GetType().GetField("_cache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(cache);
+        var entries = new[] { "_cache", "_others" }.SelectMany(x => ((System.Collections.IEnumerable)cache.GetType().GetField(x, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(cache))!.Cast<object>());
         var result = new List<string>();
         foreach (var pair in entries)
         {
@@ -652,10 +665,11 @@ public sealed class HdGraphicsTests : IDisposable
         return result;
     }
 
+    /// <summary>With HdMemory 0, as somebody may want it who has little of it</summary>
     [HdFact]
     public void NothingOfItStaysInTheMemory()
     {
-        var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54", 0);
         var held = Remember(program);
         Assert.True(held.Count > 20, $"{held.Count}");
         for (int i = 0; i < 9; i++) program.Toggle();
@@ -677,13 +691,233 @@ public sealed class HdGraphicsTests : IDisposable
         return textures.Select(x => (x.Name, new WeakReference<ITexture>(x))).ToList();
     }
 
+    static HashSet<string> Watch()
+    {
+        var opened = new HashSet<string>();
+        HeadlessGame.IsHidden = x => { if (x.Contains("HD_", StringComparison.Ordinal) && x.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) lock (opened) opened.Add(x); return false; };
+        return opened;
+    }
+
+    /// <summary>As many pictures as possible stay in the memory, so that the switch is quick. When both sets are there, F11 exchanges them before the next picture of the game</summary>
+    [HdTheory]
+    [InlineData("map in 2D", true)]
+    [InlineData("town in 3D", true)]
+    [InlineData("town in 3D", false)]
+    [InlineData("backpack in 3D", true)]
+    [InlineData("fight", false)]
+    public void WhenBothSetsAreThereItIsDoneAtOnce(string screen, bool isHd)
+    {
+        var opened = Watch();
+        var program = Open(screen, HdMods, isHd);
+        program.Prepare();
+        program.Game.Frames(60);
+        int made = program.Etm.Made;
+        var textures = new HashSet<ITexture>();
+        opened.Clear();
+        for (int i = 0; i < 200; i++)
+        {
+            program.Game.Raise(new ToggleHdGraphicsEvent());
+            program.Game.Frame();
+            Assert.Equal(isHd ^ i % 2 == 0, program.Mods.IsHd);
+            Assert.False(program.Switch.IsWaiting);
+            if (i is >= 10 and < 20) textures.UnionWith(TexturesOf(program));
+            if (i >= 190) Assert.Empty(TexturesOf(program).Except(textures)); // Always the same ones, nothing new
+        }
+
+        Assert.Empty(opened); // Not one file
+        Assert.Equal(made, program.Etm.Made); // And no wall was put together again
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    static IEnumerable<ITexture> TexturesOf(Program program) => program.Batches().Where(x => x.Instances.Length > 0 && x.Key.Texture.Id is AssetId id && !id.IsNone).Select(x => x.Key.Texture).Concat(program.Etm.Maps.SelectMany(x => x.Pictures).Select(x => x.Texture));
+
+    /// <summary>The game begins without HD, then the pictures come all the same, but quietly: a moment after the map, and not at the start of the program</summary>
+    [HdFact]
+    public void TheFirstPressIsQuickToo()
+    {
+        var opened = Watch();
+        var program = new Program(HdMods, false, "Map.Jirinaar 45 54");
+        program.Game.Raise(new LoadMapEvent(Base.Map.Jirinaar));
+        opened.Clear();
+        program.Game.Frames(20); // Less than a second
+        Assert.Empty(opened);
+        program.Prepare();
+        Assert.NotEmpty(opened);
+        Assert.False(program.Mods.IsHd);
+        opened.Clear();
+        Assert.Equal(1, program.Toggle());
+        Assert.True(program.Mods.IsHd);
+        Assert.Empty(opened);
+    }
+
+    /// <summary>Something changes on the map while the other walls aren't shown</summary>
+    [HdFact]
+    public void WhatHasChangedIsRightInBothSets()
+    {
+        List<string> play(bool isHd, bool toggles)
+        {
+            var program = new Program(HdMods, isHd, "Map.Jirinaar 45 54");
+            program.Prepare();
+            if (toggles) program.Toggle();
+            program.Do("change_icon 44 54 AbsTemp Wall 0");
+            program.Do("change_icon 46 54 AbsTemp Wall 3");
+            if (toggles) program.Toggle();
+            Settle(program);
+            return program.Look();
+        }
+
+        foreach (bool isHd in new[] { true, false })
+            AssertSame(play(isHd, false), play(isHd, true), $"HD {isHd}");
+    }
+
+    /// <summary>Whoever goes about on the map wants to fight, so his pictures are there before the fight begins</summary>
+    [HdFact]
+    public void ThoseOfAFightAreThereBefore()
+    {
+        var program = new Program(HdMods, false, "Map.Jirinaar 45 54");
+        var assets = program.Game.Exchange.Resolve<IAssetManager>();
+        foreach (var map in new[] { Base.Map.HunterClanCellar, Base.Map.Drinno, Base.Map.Nakiridaani })
+        {
+            var e = new PicturesInUseEvent { IsAnnounced = true };
+            program.Do($"load_map Map.{map}");
+            program.Game.Raise(e);
+            bool hasMonsters = ((Formats.Assets.Maps.BaseMapData)assets.LoadMap(map)).Npcs.Any(x => x is { Id: { Type: AssetType.MonsterGroup, IsNone: false } } && assets.LoadMonsterGroup((MonsterGroupId)x.Id)?.Grid.Any(y => !y.IsNone) == true);
+            Assert.Equal(hasMonsters, e.Ids.Any(x => AssetId.FromUInt32(x.ToUInt32()).Type == AssetType.MonsterGfx));
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- The ceiling
+
+    static readonly string[] Tour = ["Jirinaar", "TorontoBegin", "HunterClanCellar", "Nakiridaani", "JirinaarTownHall"];
+
+    static (int Maps, bool HasFirst) Travel(Program program)
+    {
+        foreach (var map in Tour)
+        {
+            program.Do($"load_map Map.{map}");
+            for (int i = 0; i < 3; i++) { program.Game.Raise(new DismissMessageEvent()); program.Game.Frame(); }
+            program.Prepare();
+        }
+
+        return (program.Store.MapCount, program.Store.HasTilemap(new TilemapKey(Base.Map.Jirinaar, true, false)));
+    }
+
+    /// <summary>Former maps stay as long as there is room, then the oldest one goes first. The map that is there stays in both sets</summary>
+    [HdFact]
+    public void TheOldestGoFirst()
+    {
+        var program = new Program(HdMods, true);
+        PictureStore.MemoryOfProgram = () => (500L << 20) + BytesOf(program); // The program without its pictures, and the pictures
+        var (maps, hasFirst) = Travel(program);
+        Assert.True(maps > Tour.Length, $"{maps}");
+        Assert.True(hasFirst);
+
+        int half = (int)(BytesOf(program) >> 21); // Room for half of them
+        Assert.True(half > 20, $"{half} MB");
+        program = new Program(HdMods, true, memory: 500 + half);
+        (maps, hasFirst) = Travel(program);
+        Assert.InRange(maps, 1, Tour.Length - 1);
+        Assert.False(hasFirst);
+        Assert.True((500L << 20) + BytesOf(program) <= (500L + half) << 20, $"{BytesOf(program) >> 20} MB of {half}");
+        Assert.Equal(1, program.Toggle()); // At once here as well
+        Assert.False(program.Mods.IsHd);
+    }
+
+    /// <summary>A graphics card that is told what to keep, and that takes its time</summary>
+    sealed class Card(long capacity) : ServiceComponent<ICardPictures>, ICardPictures
+    {
+        public HashSet<ITexture> Kept { get; } = [];
+        public bool IsSlow { get; set; }
+        public void Keep(ITexture texture) => Kept.Add(texture);
+        public void Forget(ITexture texture) => Kept.Remove(texture);
+        public bool IsThere(ITexture texture) => !IsSlow;
+        public long Capacity => capacity;
+    }
+
+    [HdFact]
+    public void TheGraphicsCardKeepsBothSetsButNeverMoreThanHalfOfItIsUsed()
+    {
+        static IEnumerable<ITexture> shown(Program x) => x.Batches().Where(y => y.Instances.Length > 0 && y.Key.Texture.Id is AssetId id && !id.IsNone && x.Mods.IsInHd(id)).Select(y => y.Key.Texture);
+        var program = new Program(HdMods, true, "Map.HunterClanCellar 14 20");
+        var card = new Card(16L << 30) { IsSlow = true };
+        program.Game.Exchange.Attach(card);
+        program.Do("new_game Map.HunterClanCellar 14 20");
+        for (int i = 0; i < 400 && !program.Store.State.StartsWith("sending", StringComparison.Ordinal); i++) { program.Game.Frame(); Thread.Sleep(5); }
+        Assert.False(program.Store.IsReady); // Everything has been read, but not sent
+        card.IsSlow = false;
+        program.Prepare();
+        for (int i = 0; i < 2; i++) // The bar at the bottom still has its picture of the game before, until the first switch
+        {
+            program.Toggle();
+            program.Game.Frame();
+            Assert.NotEmpty(shown(program));
+            Assert.Empty(shown(program).Except(card.Kept)); // It was there already
+        }
+
+        Assert.DoesNotContain(card.Kept, x => x.Id is AssetId { Type: AssetType.Wall or AssetType.Floor or AssetType.WallOverlay }); // Only what is put together from them is shown
+        Travel(program);
+        long all = program.Store.BytesOnCard;
+
+        // Half of the card is as much as half of that
+        program = new Program(HdMods, true);
+        card = new Card(all);
+        program.Game.Exchange.Attach(card);
+        Travel(program);
+        Assert.True(program.Store.BytesOnCard <= all / 2, $"{program.Store.BytesOnCard} of {all}");
+        Assert.InRange(card.Kept.Sum(x => (long)x.SizeInBytes), 1, all / 2);
+        Assert.True(program.Store.KeepsBoth);
+    }
+
+    static long BytesOf(Program program)
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var pictures = (System.Collections.IDictionary)typeof(PictureStore).GetField("_pictures", all)!.GetValue(program.Store)!;
+        return pictures.Values.Cast<object>().Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
+    }
+
+    /// <summary>Not even the pictures of one map fit: only one set is kept, and F11 works as it did, with a moment of reading</summary>
+    [HdFact]
+    public void WithTooLittleRoomItStillWorks()
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54", 400);
+        program.Game.Frames(60);
+        for (int i = 0; i < 400 && program.Store.KeepsBoth; i++) { program.Game.Frame(); Thread.Sleep(5); }
+        Assert.False(program.Store.KeepsBoth);
+        for (int i = 0; i < 4; i++)
+        {
+            program.Toggle();
+            Assert.Equal(i % 2 != 0, program.Mods.IsHd);
+        }
+
+        program.Game.Frames(200);
+        Settle(program);
+        AssertSame(Open("town in 3D", HdMods, true).Look(), program.Look(), "without room");
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>Another game begins with its own pictures, whatever was kept or was being read for the last one</summary>
+    [HdFact]
+    public void AnotherGameBeginsAfresh()
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+        program.Prepare();
+        program.Do("new_game Map.TorontoBegin 31 76");
+        Assert.InRange(program.Store.MapCount, 0, 1);
+        program.Do("new_game Map.Jirinaar 45 54"); // In the middle of reading
+        program.Prepare();
+        program.Toggle();
+        Assert.False(program.Mods.IsHd);
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
     [HdFact]
     public void StartedWithoutHdNoFileOfItIsRead()
     {
         var opened = new HashSet<string>();
         HeadlessGame.IsHidden = x => { if (x.Replace('\\', '/').Contains("/mods/HD_", StringComparison.OrdinalIgnoreCase)) lock (opened) opened.Add(Path.GetFileName(x.TrimEnd('/', '\\'))); return false; };
-        var program = new Program(HdMods, false, "Map.Jirinaar 45 54");
+        var program = new Program(HdMods, false, "Map.Jirinaar 45 54", 0); // 0: nothing in advance either
         program.Do("inv:open PartyMember.Tom");
+        program.Game.Frames(60);
         Assert.True(program.Mods.HasHd);
         Assert.Equal([], opened.Where(x => !HdMods.Contains(x) && x is not ("modinfo.json" or "assets.json"))); // The latter is only looked for, see ModLoader
         Assert.All(HdMods, x => Assert.False(IsListRead(program, x), x));
@@ -756,10 +990,10 @@ public sealed class HdGraphicsTests : IDisposable
         {
             var program = new Program(HdMods, isHd, "Map.Jirinaar 45 54");
             program.Game.Type(Key.F11);
-            Assert.True(program.Switch.IsReading || program.Mods.IsHd != isHd);
             program.Do(what);
             program.Wait();
             Settle(program);
+            program.Prepare(); // The next program takes the list of the assets away from its threads
             var started = new Program(HdMods, !isHd, "Map.Jirinaar 45 54");
             started.Do(what);
             Settle(started);

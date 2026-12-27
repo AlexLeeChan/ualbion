@@ -95,6 +95,31 @@ public sealed class HarnessHttpServer : Component, IDisposable
     double _smoothedFps;
     string _lastError;
     string _lastErrorDetail;
+    /// <summary>Time on the clock, of the processor (all threads and the one of the game), and that in which everything stands still for the garbage collection</summary>
+    readonly record struct Usage(long Time, TimeSpan Cpu, TimeSpan Pause, int Collections, long Asked)
+    {
+        public static Usage Now() => new(System.Diagnostics.Stopwatch.GetTimestamp(), Environment.CpuUsage.TotalTime, GC.GetTotalPauseDuration(), GC.CollectionCount(2), GetThreadTime());
+        public (double Ms, string Text) Since(Usage x) => (System.Diagnostics.Stopwatch.GetElapsedTime(x.Time, Time).TotalMilliseconds,
+            System.FormattableString.Invariant($"cpu {(Cpu - x.Cpu).TotalMilliseconds:0} game thread {(Asked - x.Asked) / 10000.0:0} gc {(Pause - x.Pause).TotalMilliseconds:0} ({Collections - x.Collections})"));
+        static long GetThreadTime() => OperatingSystem.IsWindows() && GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user) ? kernel + user : 0;
+        [System.Runtime.InteropServices.DllImport("kernel32"), System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] static extern IntPtr GetCurrentThread();
+        [System.Runtime.InteropServices.DllImport("kernel32"), System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] static extern bool GetThreadTimes(IntPtr thread, out long created, out long ended, out long kernel, out long user);
+    }
+
+    Usage _switchBegan, _lastPresent; // From F11 until the first picture with the other set is ready
+    bool _hasSwitched;
+    (double Ms, string Text) _switch, _longestFrame; // The latter since it was asked for last
+    int _switches;
+    double _mostWork; // Of the thread of the game for one picture, in ms, since it was asked for last. Windows counts in steps of 15.6
+
+    string DescribeTimes()
+    {
+        var result = System.FormattableString.Invariant($"\"switchMs\":{_switch.Ms:0.0},\"switchUse\":\"{_switch.Text}\",\"switches\":{_switches},\"longestFrameMs\":{_longestFrame.Ms:0.0},\"longestUse\":\"{_longestFrame.Text}\",\"mostWork\":{_mostWork:0.0},");
+        _mostWork = 0;
+        _longestFrame = default;
+        return result;
+    }
+
     int _commandsProcessed;
     bool _disposed;
 
@@ -121,7 +146,23 @@ public sealed class HarnessHttpServer : Component, IDisposable
         Task.Run(AcceptLoopAsync);
 
         On<EngineUpdateEvent>(_ => Pump());
-        On<PreSwapBuffersEvent>(_ => FulfillScreenshots());
+        On<UAlbion.Game.ToggleHdGraphicsEvent>(_ => (_switchBegan, _hasSwitched) = (Usage.Now(), false));
+        On<PicturesChangedEvent>(_ => _hasSwitched = true);
+        On<PreSwapBuffersEvent>(_ =>
+        {
+            FulfillScreenshots();
+            var now = Usage.Now();
+            if (_lastPresent.Time != 0 && now.Since(_lastPresent) is var frame)
+            {
+                if (frame.Ms > _longestFrame.Ms) _longestFrame = frame;
+                _mostWork = Math.Max(_mostWork, (now.Asked - _lastPresent.Asked) / 10000.0);
+            }
+            _lastPresent = now;
+            if (!_hasSwitched) return;
+            _hasSwitched = false;
+            _switch = now.Since(_switchBegan);
+            _switches++;
+        });
         On<DescriptionTextEvent>(e => AppendMessage("desc", e.Source));
         On<HoverTextEvent>(e => AppendMessage("hover", e.Source));
         // Capture engine warnings/errors/critical (Component.Error/Warn → LogEvent) into the log so
@@ -1374,7 +1415,8 @@ public sealed class HarnessHttpServer : Component, IDisposable
         var state = TryResolve<UAlbion.Game.State.IGameState>();
         return "{" +
             $"\"clockRunning\":{((clock?.IsRunning ?? false).ToString().ToLowerInvariant())}," +
-            $"\"isHd\":{(TryResolve<UAlbion.Formats.IModApplier>()?.IsHd == true ? "true" : "false")},\"isReading\":{(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.IsReading == true ? "true" : "false")}," +
+            $"\"isHd\":{(TryResolve<UAlbion.Formats.IModApplier>()?.IsHd == true ? "true" : "false")},\"isReading\":{(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.IsWaiting == true ? "true" : "false")},\"isReady\":{(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.IsReady == true ? "true" : "false")},\"hdStore\":{JsonString(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.Describe())}," +
+            DescribeTimes() +
             $"\"inputMode\":{JsonString(TryResolve<UAlbion.Game.Input.IInputManager>()?.InputMode.ToString())}," +
             $"\"mouseMode\":{JsonString(TryResolve<UAlbion.Game.Input.IInputManager>()?.MouseMode.ToString())}," +
             $"\"activeScene\":{JsonString(scene?.ActiveSceneId.ToString())}," +

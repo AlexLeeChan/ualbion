@@ -23,6 +23,8 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
     readonly Func<ITexture, T> _holderFactory;
     readonly Func<GraphicsDevice, ITexture, Texture> _textureFactory;
     readonly HashSet<ITexture> _dirtySet = [];
+    readonly Dictionary<ITexture, T> _kept = []; // Without a holder as long as they are on their way
+    readonly List<PictureInPieces> _onTheirWay = [];
     readonly T _defaultHolder;
     bool _allDirty = true;
     long _uploads;
@@ -80,9 +82,81 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             holder = _holderFactory(texture);
             _cache[texture] = new(new WeakReference<T>(holder), null, texture.Version);
-            Dirty();
+            Dirty(texture);
+            if (_kept.ContainsKey(texture)) // It is shown before all of it has been sent
+            {
+                Turn(texture);
+                _kept[texture] = holder;
+            }
 
             return holder;
+        }
+    }
+
+    /// <summary>See <see cref="ICardPictures"/></summary>
+    public void Keep(ITexture texture)
+    {
+        lock (_syncRoot)
+        {
+            if (_kept.ContainsKey(texture))
+                return;
+
+            if (_cache.TryGetValue(texture, out var entry) && entry.Holder.TryGetTarget(out var holder))
+            {
+                _kept[texture] = holder;
+                return;
+            }
+
+            _kept[texture] = null;
+            _onTheirWay.Add(new PictureInPieces(texture));
+        }
+    }
+
+    public void Forget(ITexture texture)
+    {
+        lock (_syncRoot)
+        {
+            _kept.Remove(texture);
+            Turn(texture);
+        }
+    }
+
+    public bool IsThere(ITexture texture)
+    {
+        lock (_syncRoot)
+            return !_kept.TryGetValue(texture, out var holder) || holder != null;
+    }
+
+    void Turn(ITexture texture)
+    {
+        int i = _onTheirWay.FindIndex(x => x.Texture == texture);
+        if (i < 0)
+            return;
+
+        _onTheirWay[i].Dispose();
+        _onTheirWay.RemoveAt(i);
+    }
+
+    /// <summary>One piece of the first of them</summary>
+    /// <returns>False if there is none</returns>
+    public bool SendPiece(GraphicsDevice device)
+    {
+        lock (_syncRoot)
+        {
+            if (_onTheirWay.Count == 0)
+                return false;
+
+            var first = _onTheirWay[0];
+            if (!first.Send(device))
+                return true;
+
+            var holder = _holderFactory(first.Texture);
+            holder.DeviceTexture = first.Result;
+            _cache[first.Texture] = new(new WeakReference<T>(holder), first.Result, first.Version);
+            _kept[first.Texture] = holder;
+            _onTheirWay.RemoveAt(0);
+            _uploads++;
+            return true;
         }
     }
 
@@ -179,6 +253,10 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                     _cache.Remove(key);
                 }
             }
+
+            if (action == CacheAction.ForceCleanup)
+                foreach (var x in _onTheirWay)
+                    x.Dispose();
 
             if (action == CacheAction.Update)
             {

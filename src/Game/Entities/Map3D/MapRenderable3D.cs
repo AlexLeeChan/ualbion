@@ -129,7 +129,7 @@ public class MapRenderable3D : GameComponent
     /// <summary>To be called when the pictures are others now, also while another screen is there</summary>
     public void ExchangePictures()
     {
-        if (_tilemap != null && IsSubscribed) // The old ones go first, both sets together are much memory
+        if (_tilemap != null && IsSubscribed)
             TryResolve<IEtmManager>()?.HideTilemap(_tilemap);
 
         _tilemap = null;
@@ -137,23 +137,62 @@ public class MapRenderable3D : GameComponent
             Build();
     }
 
+    TilemapKey KeyOf(bool isHd) => new(_logicalMap.Id, isHd, _properties.SmoothTextures);
+    bool IsHd => TryResolve<UAlbion.Formats.IModApplier>()?.IsHd == true;
+
     void Build()
     {
-        _lastBump = -1;
-        _properties.TileCount = _logicalMap.Width * _logicalMap.Height;
-        _properties.DayPalette = Assets.LoadPalette(_logicalMap.PaletteId);
-
-        _properties.NightPalette = NightPalettes.Load(_logicalMap.PaletteId, _properties.DayPalette, Assets);
-
         if (TryResolve<IEtmManager>() is not { } etmManager)
             return; // Without a window there is nothing to draw
 
-        _tilemap = etmManager.CreateTilemap(_properties);
+        _lastBump = -1;
+        _fullUpdate = true;
+        LoadPalettes();
+        var store = TryResolve<IPictureStore>();
+        _tilemap = store?.FindTilemap(KeyOf(IsHd));
+        if (_tilemap == null)
+        {
+            _properties.IsHidden = false;
+            _tilemap = Compose(etmManager, x => Assets.LoadTexture(x));
+            store?.AddTilemap(KeyOf(IsHd), _tilemap, false);
+            return;
+        }
 
+        if (_tilemap.DayWalls != null) (_tilemap.DayWalls.Palette, _tilemap.DayFloors.Palette) = (_properties.DayPalette, _properties.DayPalette);
+        if (_tilemap.NightWalls != null) (_tilemap.NightWalls.Palette, _tilemap.NightFloors.Palette) = (_properties.NightPalette, _properties.NightPalette);
+        etmManager.ShowTilemap(_tilemap);
+    }
+
+    void LoadPalettes()
+    {
+        _properties.TileCount = _logicalMap.Width * _logicalMap.Height;
+        _properties.DayPalette = Assets.LoadPalette(_logicalMap.PaletteId);
+        _properties.NightPalette = NightPalettes.Load(_logicalMap.PaletteId, _properties.DayPalette, Assets);
+    }
+
+    /// <summary>Puts together the walls and floors of the set that isn't shown now, beside the game, if that hasn't been done yet. All of its pictures have been read</summary>
+    public void PrepareOther(IPictureStore store, UAlbion.Formats.IModApplier mods)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(mods);
+        if (TryResolve<IEtmManager>() is not { } etmManager || store.HasTilemap(KeyOf(!mods.IsHd)))
+            return;
+
+        if (_properties.DayPalette == null)
+            LoadPalettes();
+        _properties.IsHidden = true;
+        store.AddTilemap(KeyOf(!mods.IsHd), Compose(etmManager, x => mods.IsInHd(x) ? mods.GetPicture(x, !mods.IsHd)?.Asset as ITexture : Assets.LoadTexture(x)), true);
+        if (_tilemap != null)
+            store.AddTilemap(KeyOf(mods.IsHd), _tilemap, false); // It may have been there before the store
+    }
+
+    IExtrudedTilemap Compose(IEtmManager etmManager, Func<AssetId, ITexture> load)
+    {
+        var result = etmManager.CreateTilemap(_properties);
         for (int i = 0; i < _labyrinthData.FloorAndCeilings.Count; i++)
         {
             var floorInfo = _labyrinthData.FloorAndCeilings[i];
-            _tilemap.DefineFloor(i + 1, Assets.LoadTexture(floorInfo?.SpriteId ?? AssetId.None));
+            result.DefineFloor(i + 1, load((AssetId?)floorInfo?.SpriteId ?? AssetId.None));
         }
 
         _things = _logicalMap.Events is MapData3D map ? WallThings.Find(_labyrinthData, map, UsableFields.Any) : [];
@@ -163,14 +202,14 @@ public class MapRenderable3D : GameComponent
             if (wallInfo == null)
                 continue;
 
-            ITexture wall = Assets.LoadTexture(wallInfo.SpriteId);
+            ITexture wall = load(wallInfo.SpriteId);
             if (wall == null)
                 continue;
 
             bool isAlphaTested = (wallInfo.Properties & Wall.WallFlags.AlphaTested) != 0;
             // Entry 0 is a hole. In some walls it is filled with a half transparent colour (force fields and the like)
             byte? tint = (wallInfo.Properties & Wall.WallFlags.Transparent) != 0 ? wallInfo.TransparentColour : null;
-            _tilemap.DefineWall(i + 1, wall, 0, 0, 0, isAlphaTested, tint);
+            result.DefineWall(i + 1, wall, 0, 0, 0, isAlphaTested, tint);
 
             for (int n = 0; n < wallInfo.Overlays.Count; n++)
             {
@@ -178,15 +217,15 @@ public class MapRenderable3D : GameComponent
                 if (overlayInfo.SpriteId.IsNone)
                     continue;
 
-                var overlay = Assets.LoadTexture(overlayInfo.SpriteId);
-                _tilemap.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, overlayInfo.IsMasked ? 0 : null, isAlphaTested, tint, i < _things.Count && _things[i].Contains(n));
+                var overlay = load(overlayInfo.SpriteId);
+                result.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, overlayInfo.IsMasked ? 0 : null, isAlphaTested, tint, i < _things.Count && _things[i].Contains(n));
             }
         }
 
-        _tilemap.FirstLuminousIndex = FirstLuminousIndex;
-        _tilemap.HasBackSides = true;
-        _tilemap.AmbientLightLevel = 0; // The light depends on the distance, see UpdateLight
-        _fullUpdate = true;
+        result.FirstLuminousIndex = FirstLuminousIndex;
+        result.HasBackSides = true;
+        result.AmbientLightLevel = 0; // The light depends on the distance, see UpdateLight
+        return result;
     }
 
     protected override void Unsubscribed()

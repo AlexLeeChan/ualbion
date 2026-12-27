@@ -78,6 +78,12 @@ public class DungeonMap : GameComponent, IMap
             foreach (var floor in _labyrinthData.FloorAndCeilings.Where(x => x != null)) e.Ids.Add((AssetId)floor.SpriteId);
             foreach (var thing in _labyrinthData.Objects.Where(x => x != null)) e.Ids.Add((AssetId)thing.Id);
             e.Ids.Add((AssetId)_labyrinthData.BackgroundId);
+            if (e.IsAnnounced) MapPictures.AddFights(e, _mapData, Assets);
+        });
+        On<PrepareMapPicturesEvent>(_ =>
+        {
+            if (TryResolve<IPictureStore>() is { } store && TryResolve<IModApplier>() is { } mods)
+                _renderable?.PrepareOther(store, mods);
         });
         On<PicturesChangedEvent>(_ =>
         {

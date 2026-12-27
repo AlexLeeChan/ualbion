@@ -52,6 +52,11 @@ public class UserVars
 
         /// <summary>Only counts if there are HD pictures. Read by HdGraphics, which exchanges them</summary>
         public BoolVar HdGraphics { get; } = new(Library, "User.Gameplay.HdGraphics", true);
+        /// <summary>
+        /// How much memory the program may have, in MB, so that F11 works at once: the HD pictures and those of the original stay, of this map and of as many former ones as
+        /// there is room for. The same on the graphics card, but never more than half of it. 0: nothing is kept and nothing is read in advance. In no menu
+        /// </summary>
+        public IntVar HdMemory { get; } = new(Library, "User.Gameplay.HdMemory", 3072);
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);
 
         public CustomVar<List<string>, string> ActiveMods { get; } = new(

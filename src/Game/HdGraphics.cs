@@ -1,10 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
-using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
@@ -17,26 +12,22 @@ namespace UAlbion.Game;
 
 /// <summary>
 /// Shows the HD pictures or those of the original, while the game goes on. What the player wants is in the settings, whoever has changed it there: F11, the options, the
-/// extras. The other pictures are read beside the game, then all of them are exchanged at once. If he changes his mind meanwhile, what has been read is thrown away, so
-/// nothing ever waits in a queue. The map isn't loaded again, and nothing but the pictures changes
+/// extras. The store has both sets, so they are exchanged between two pictures. Only if it isn't ready yet the game goes on for a moment, with a line that says so. If he
+/// changes his mind meanwhile there is nothing to exchange, so nothing ever waits in a queue. The map isn't loaded again, and nothing but the pictures changes
 /// </summary>
-public sealed class HdGraphics : GameComponent, IDisposable
+public sealed class HdGraphics : GameComponent
 {
     const float SecondsOfResult = 2;
-    const int PicturesUntilTidy = 3; // Until everybody has drawn once with the new ones, and the lists of what is drawn have forgotten the old ones
+    const float MostSeconds = 20; // Something new comes onto the screen all the time? Then the rest is read when it is needed
     readonly HdSign _sign = new();
-    const int MostRounds = 3;
-    readonly HashSet<AssetId> _asked = [];
-    readonly Dictionary<AssetId, AssetLoadResult> _pictures = [];
-    Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> _reading;
-    int _rounds;
-    CancellationTokenSource _cancel;
+    readonly PictureStore _store;
     float _remaining; // Of the result
-    int _untilTidy;
+    float _waited;
 
     public HdGraphics()
     {
         AttachChild(_sign);
+        _store = AttachChild(new PictureStore());
         On<ToggleHdGraphicsEvent>(_ =>
         {
             if (TryResolve<IModApplier>()?.HasHd != true)
@@ -49,79 +40,65 @@ public sealed class HdGraphics : GameComponent, IDisposable
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
     }
 
-    /// <summary>The other pictures are being read</summary>
-    public bool IsReading => _reading != null;
+    /// <summary>The other pictures aren't all there yet, and somebody waits for them</summary>
+    public bool IsWaiting { get; private set; }
+
+    /// <summary>The next switch works at once</summary>
+    public bool IsReady => _store.IsReady;
+
+    public string Describe() => FormattableString.Invariant($"{_store.MapCount} maps, {_store.BytesOnCard >> 20} MB on the graphics card {_store.State}");
 
     void Update(float seconds)
     {
-        if (_untilTidy > 0 && --_untilTidy == 0)
-            Raise(new GarbageCollectionEvent { IsThorough = true }); // Hundreds of MB that nobody needs any more
-
         if (_remaining > 0 && (_remaining -= seconds) <= 0)
         {
             _remaining = 0;
             _sign.Show(null);
-            Raise(new GarbageCollectionEvent { IsThorough = true }); // What the graphics card has given back since then
         }
 
-        if (TryResolve<IModApplier>() is not { HasHd: true } mods)
+        // The intro and the credits have no other pictures, and would only stumble
+        if (TryResolve<IModApplier>() is not { HasHd: true } mods || TryResolve<IVideoManager>()?.IsFilmRunning == true)
             return;
 
         bool isWanted = ReadVar(V.User.Gameplay.HdGraphics);
-        if (_reading == null)
+        if (isWanted == mods.IsHd)
         {
-            // The intro and the credits have no other pictures, and would only stumble
-            if (isWanted != mods.IsHd && TryResolve<IVideoManager>()?.IsFilmRunning != true)
-                Begin(mods, isWanted);
-        }
-        else if (isWanted == mods.IsHd) // He has changed his mind
-        {
-            Stop();
-            ShowResult(mods.IsHd);
-        }
-        else if (_reading.IsCompleted && TryResolve<IVideoManager>()?.IsFilmRunning != true)
-            Continue(mods, isWanted);
-    }
+            if (!IsWaiting)
+                return;
 
-    void Begin(IModApplier mods, bool isHd)
-    {
-        _cancel = new CancellationTokenSource();
-        Read(mods, isHd, FindNew());
+            IsWaiting = _store.IsHurried = false; // He has changed his mind
+            ShowResult(mods.IsHd);
+            return;
+        }
+
+        _waited = IsWaiting ? _waited + seconds : 0;
+        _store.IsHurried = true;
+        _store.Look();
+        if (_store.IsReady || _waited > MostSeconds)
+        {
+            Exchange(mods, isWanted);
+            return;
+        }
+
+        if (IsWaiting)
+            return;
+
+        IsWaiting = true;
         _remaining = 0;
         _sign.Show(Assets.LoadStringSafe(Base.UAlbionString.HdGraphicsWorking));
     }
 
-    List<AssetId> FindNew()
+    void Exchange(IModApplier mods, bool isHd)
     {
-        var e = new PicturesInUseEvent();
-        Raise(e);
-        return e.Ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(_asked.Add).ToList();
-    }
-
-    void Read(IModApplier mods, bool isHd, List<AssetId> ids)
-    {
-        _rounds++;
-        _reading = mods.ReadPictures(isHd, ids, _cancel.Token);
-    }
-
-    void Continue(IModApplier mods, bool isHd)
-    {
-        if (_reading.IsFaulted)
-            Error($"Reading the pictures failed, they are read as they are needed: {_reading.Exception?.GetBaseException().Message}");
-        else foreach (var (id, picture) in _reading.Result)
-            _pictures[id] = picture;
-
-        // Perhaps the party has gone somewhere else meanwhile
-        if (_rounds < MostRounds && FindNew() is { Count: > 0 } more)
+        IsWaiting = _store.IsHurried = false;
+        mods.SwitchHd(isHd);
+        Raise(new PicturesChangedEvent());
+        if (!_store.KeepsBoth)
         {
-            Read(mods, isHd, more);
-            return;
+            _store.ForgetOthers();
+            Raise(new GarbageCollectionEvent { IsThorough = true });
         }
 
-        mods.SwitchHd(isHd, _pictures);
-        Stop();
-        Raise(new PicturesChangedEvent());
-        _untilTidy = PicturesUntilTidy;
         ShowResult(isHd);
     }
 
@@ -130,18 +107,6 @@ public sealed class HdGraphics : GameComponent, IDisposable
         _sign.Show($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(isHd ? Base.UAlbionString.On : Base.UAlbionString.Off).ToLower(System.Globalization.CultureInfo.CurrentCulture)}");
         _remaining = SecondsOfResult;
     }
-
-    void Stop()
-    {
-        _cancel?.Cancel();
-        _cancel?.Dispose();
-        (_cancel, _reading, _rounds) = (null, null, 0);
-        _asked.Clear();
-        _pictures.Clear();
-    }
-
-    protected override void Unsubscribed() => Stop();
-    public void Dispose() => Stop();
 
     /// <summary>One line at the lower left edge of the view. Nothing can be done with it, and nothing below it is hidden from the mouse</summary>
     sealed class HdSign : Dialog

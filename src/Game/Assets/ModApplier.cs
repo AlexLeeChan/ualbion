@@ -114,7 +114,7 @@ public class ModApplier : GameComponent, IModApplier
     public bool IsHd { get; private set; }
     public bool IsInHd(AssetId id) => _hdMods.Any(x => x.AssetConfig.GetAssetInfo(id).Any());
 
-    public Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, CancellationToken token)
+    public Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token)
     {
         var wanted = ids.ToList();
         return Task.Run(IReadOnlyDictionary<AssetId, AssetLoadResult> () =>
@@ -122,7 +122,7 @@ public class ModApplier : GameComponent, IModApplier
             // Enough to be five times as quick as one after the other, and the game has the rest
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4), CancellationToken = token };
             var result = new ConcurrentDictionary<AssetId, AssetLoadResult>();
-            Parallel.ForEach(wanted.Where(IsInHd).Distinct(), options, id =>
+            Parallel.ForEach(wanted.Where(IsInHd).Distinct(), options, id => QuietWork.Do(isQuiet, () =>
             {
                 try
                 {
@@ -130,23 +130,31 @@ public class ModApplier : GameComponent, IModApplier
                         result[id] = picture;
                 }
                 catch (Exception e) when (!CoreUtil.IsCriticalException(e)) { } // Whoever needs it tries again, and tells what is wrong
-            });
+            }));
             return result;
         }, token);
     }
 
-    public void SwitchHd(bool isHd, IReadOnlyDictionary<AssetId, AssetLoadResult> pictures = null)
+    public void SwitchHd(bool isHd)
     {
         isHd &= HasHd;
         if (isHd == IsHd)
             return;
 
-        if (isHd || _hdMods.Length > 0 && _assetCache.HasAny) // At the start there is nothing yet, and then nothing of them is read
-            _assetCache.Remove(IsInHd);
+        if (_assetCache.HasAny) // At the start there is nothing yet, and then not even the lists of them are read
+            _assetCache.Exchange(IsInHd);
         IsHd = isHd;
-        foreach (var (id, picture) in pictures ?? new Dictionary<AssetId, AssetLoadResult>())
-            _assetCache.Add(id, null, picture.Asset, picture.Node);
         TellFaults();
+    }
+
+    public AssetLoadResult GetPicture(AssetId id, bool isHd) => isHd == IsHd ? GetCached(id, null) : _assetCache.GetOther(id);
+    public void ForgetPicture(AssetId id, bool isHd) => _assetCache.Remove(id, isHd != IsHd);
+    public void ForgetOthers() => _assetCache.ClearOthers();
+    public void AddPicture(AssetLoadResult picture, bool isHd)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        if (isHd == IsHd) _assetCache.Add(picture.AssetId, null, picture.Asset, picture.Node);
+        else _assetCache.AddOther(picture);
     }
 
     public object LoadOriginal(AssetId id) => LoadAssetInternal(id, null, isHd: false) is { Asset: not Exception } result ? result.Asset : null;

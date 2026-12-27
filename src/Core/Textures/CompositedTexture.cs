@@ -59,7 +59,9 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         set
         {
             if (_palette == value) return;
+            bool isSame = _palette?.Texture is { } old && value?.Texture is { } next && old.Height == next.Height && old.PixelData.SequenceEqual(next.PixelData); // Read once more, e.g. when the party comes back to a map
             _palette = value;
+            if (isSame) return;
             _isMetadataDirty = true;
         }
     }
@@ -140,6 +142,9 @@ public class CompositedTexture : IReadOnlyTexture<uint>
 
         _isMetadataDirty = true;
     }
+
+    /// <summary>Puts it together now, and not when somebody asks for it. For another thread, as long as nobody else has it</summary>
+    public void Prepare() => Rebuild();
 
     public void RebuildAll() // Just for unit tests
     {

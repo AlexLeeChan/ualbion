@@ -28,6 +28,7 @@ public class AssetCache : Component
 
     readonly Dictionary<string, Dictionary<AssetId, Entry>> _langCache = [];
     readonly Dictionary<AssetId, Entry> _cache = [];
+    readonly Dictionary<AssetId, Entry> _others = []; // Of the other set, HD or not, without any language
 
     public AssetCache()
     {
@@ -58,6 +59,7 @@ public class AssetCache : Component
                 var threshold = utcNow.AddSeconds(30);
 
                 Cycle(_cache, threshold);
+                Cycle(_others, threshold);
 
                 List<string> emptyLanguages = null;
                 foreach (var kvp in _langCache)
@@ -81,6 +83,7 @@ public class AssetCache : Component
             lock (_syncRoot)
             {
                 _cache.Clear();
+                _others.Clear();
                 _langCache.Clear();
             }
         });
@@ -91,6 +94,8 @@ public class AssetCache : Component
             {
                 foreach (var id in _cache.Keys.Where(x => LocalisedTypes.Contains(x.Type) || e.Others.Contains(x)).ToList())
                     _cache.Remove(id);
+                foreach (var id in e.Others)
+                    _others.Remove(id);
                 _langCache.Clear();
             }
         });
@@ -100,6 +105,7 @@ public class AssetCache : Component
             lock (_syncRoot)
             {
                 _cache.Remove(e.Id);
+                _others.Remove(e.Id);
                 foreach (var kvp in _langCache)
                     kvp.Value.Remove(e.Id);
             }
@@ -142,14 +148,50 @@ public class AssetCache : Component
     public bool HasAny { get { lock (_syncRoot) return _cache.Count + _langCache.Count > 0; } }
 
     /// <summary>The HD pictures are switched on or off</summary>
-    public void Remove(Func<AssetId, bool> isGone)
+    public void Exchange(Func<AssetId, bool> hasTwo)
     {
         lock (_syncRoot)
         {
-            foreach (var cache in _langCache.Values.Append(_cache))
-                foreach (var id in cache.Keys.Where(isGone).ToList())
+            foreach (var cache in _langCache.Values)
+                foreach (var id in cache.Keys.Where(hasTwo).ToList())
                     cache.Remove(id);
+
+            var shown = _cache.Where(x => hasTwo(x.Key)).ToList();
+            var others = _others.ToList();
+            _others.Clear();
+            foreach (var (id, entry) in shown)
+            {
+                _cache.Remove(id);
+                _others[id] = entry;
+            }
+
+            foreach (var (id, entry) in others)
+                _cache[id] = entry;
         }
+    }
+
+    public AssetLoadResult GetOther(AssetId id)
+    {
+        lock (_syncRoot)
+            return _others.TryGetValue(id, out var entry) ? entry.Strong ?? (AssetLoadResult)entry.Weak.Target : null;
+    }
+
+    public void AddOther(AssetLoadResult result)
+    {
+        lock (_syncRoot)
+            _others[result.AssetId] = new Entry { LastAccessed = DateTime.UtcNow, Strong = result, Weak = new WeakReference(result) };
+    }
+
+    public void ClearOthers()
+    {
+        lock (_syncRoot)
+            _others.Clear();
+    }
+
+    public void Remove(AssetId id, bool isOther)
+    {
+        lock (_syncRoot)
+            (isOther ? _others : _cache).Remove(id);
     }
 
     Dictionary<AssetId, Entry> GetCache(string language)
