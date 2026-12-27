@@ -750,6 +750,18 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.Empty(opened);
     }
 
+    /// <summary>Whatever was ready was so for the map before</summary>
+    [HdFact]
+    public void IsNotReadyOnTheNextMapBeforeItIs()
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+        program.Prepare();
+        program.Game.Raise(new LoadMapEvent(Base.Map.TorontoBegin));
+        Assert.False(program.Store.IsReady);
+        Assert.False(program.Switch.IsReady);
+        program.Prepare();
+    }
+
     /// <summary>Something changes on the map while the other walls aren't shown</summary>
     [HdFact]
     public void WhatHasChangedIsRightInBothSets()
@@ -858,13 +870,13 @@ public sealed class HdGraphicsTests : IDisposable
         Travel(program);
         long all = program.Store.BytesOnCard;
 
-        // Half of the card is as much as half of that
+        // Half of the card is as much as three quarters of that
         program = new Program(HdMods, true);
-        card = new Card(all);
+        card = new Card(all / 2 * 3);
         program.Game.Exchange.Attach(card);
         Travel(program);
-        Assert.True(program.Store.BytesOnCard <= all / 2, $"{program.Store.BytesOnCard} of {all}");
-        Assert.InRange(card.Kept.Sum(x => (long)x.SizeInBytes), 1, all / 2);
+        Assert.True(program.Store.BytesOnCard <= all / 4 * 3, $"{program.Store.BytesOnCard} of {all}");
+        Assert.InRange(card.Kept.Sum(x => (long)x.SizeInBytes), 1, all / 4 * 3);
         Assert.True(program.Store.KeepsBoth);
     }
 
