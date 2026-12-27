@@ -61,39 +61,27 @@ comments only say where a rule comes from. Much of this fork was written with th
   ![Example Screenshot 5](/.github/screenshots/5_MainMenu.png?raw=true)
 </details>
 
-## Current Status
+## What works
 
-Implemented (most mechanics reverse-engineered from MAIN.EXE for 1:1 behaviour — see
-docs/re/RE_COMBAT.md / docs/re/RE_NOTES.md for the decoded formulas):
-- Rendering of 2D and 3D environments (Veldrid: D3D11 / Vulkan / OpenGL)
-- Player movement and collision in 2D and 3D (sub-tile margins, wall sliding)
-- Environment interaction: examine / manipulate / take / talk, chests, doors, locks
-- GUI system for menus, dialogs, inventory etc
-- Inventory management, merchants, item use, charges, broken/cursed gear
-- Conversations (topics, word/item queries, party joins/leaves)
-- Combat: the original's strike pipeline (to-hit, instant-kill crits, equipment wear),
-  byte-exact damage math, monster AI, animated battle view, post-combat loot
-- Magic: all four playable spell schools with RE'd magnitudes/durations, out-of-combat
-  casting, spell learning, active-spell shields
-- NPC services: healers, taverns, trainers, spell teachers, repair/identify/recharge
-- Resting/camping with the original's gating, rations and fatigue/exhaustion systems
-- The 3D automap (facing-cone discovery, connection-mask wall glyphs, floor minis,
-  goto-point markers) and the Map View / Teleporter spells
-- Sound effects (RE'd combat SFX tables) and music; day/night cycle
-- Loading/saving original-format saved games (byte-exact round trip)
-- Video playback, NPC movement/schedules, map event scripting
-- Exporting assets; mod layer system (e.g. an HD asset override mod)
+| | |
+|---|---|
+| **World** | All 176 maps in 2D and 3D, collision with sliding along walls, doors, locks, chests, traps, people with daily plans, scenes, day and night, light |
+| **Talking** | Topics, questions about words and things, joining and leaving of party members, unknown words |
+| **Fights** | Orders, hits, criticals, breaking equipment, decisions of monsters, animated battle view, messages, experience and loot |
+| **Magic** | The spells of all four schools that the party can learn, in and out of fights, scrolls, learning, shields |
+| **Services** | Healers, inns, trainers, teachers of spells, repair, identifying, recharging, merchants |
+| **Rest and time** | Camping and inns, rations, tiredness, illness, the clock |
+| **Maps of dungeons** | Discovery while walking, notes, points to travel to, the spells for the map and the teleport |
+| **Sound and films** | Music, ambient songs, sound effects with positions, intro and credits |
+| **Saved games** | The format of the original: its saved games load here, and those of this version load there. Automatic and quick saving |
+| **Picture** | Vulkan (default and best tested), Direct3D 11 (`-d3d`), OpenGL (`-gl`); full screen or window, sizes of map and figures, fog, small map, gamma, HD pictures as a mod |
+| **Mods** | Layers of mods for pictures and texts, see `mods/`; a tool for translators; export of the game's data |
 
-What doesn't work or hasn't been tried is listed under "Known gaps" above.
+Not from the original, and there for comfort: walking by click, quick save and load, "take all" for chests and loot, keys for the answers in talks.
 
-Planned improvements / changes from the original gameplay:
-- Add hotkeys to streamline the interface, reduce the amount of right clicking required etc (largely done: quicksave/quickload, window scaling, conversation number keys + Escape)
-- Add some pathfinding logic to make mouse-based movement easier (done: A* click-to-walk on 2D maps)
-- Add a take-all button when looting chests / fallen foes (done)
-- Graphical improvements in 3D environments (done, opt-in via the Extras menu: texture filtering, distance fog, minimap, gamma, interactable highlighting, bump mapping)
-- Fix bugs in original game
-- Modding support (asset override layers work; see `mods/`)
-- A built-in editor for modifying and adding assets
+Ideas that aren't done: a built-in editor for the game's data (there are only beginnings of it), justified text.
+
+Much of this list was built by Cam Sinclair and leloch; their notes on the rules of the original are in [`docs/re`](docs/re).
 
 ## Getting started
 
