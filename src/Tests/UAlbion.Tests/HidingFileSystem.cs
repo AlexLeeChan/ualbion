@@ -11,6 +11,9 @@ sealed class HidingFileSystem(IFileSystem disk, Func<string, bool> isHidden, Tes
 {
     /// <summary>Of these only the first half can be read</summary>
     public static Func<string, bool> IsDamaged { get; set; }
+
+    /// <summary>Called when somebody empties a file and then begins to fill it</summary>
+    public static Action<string> IsEmptied { get; set; }
     byte[] ReadHalf(string path) { var bytes = disk.ReadAllBytes(path); return bytes[..(bytes.Length / 2)]; }
 
     public bool IsReadOnly => disk.IsReadOnly;
@@ -24,7 +27,7 @@ sealed class HidingFileSystem(IFileSystem disk, Func<string, bool> isHidden, Tes
     public IEnumerable<string> EnumerateDirectories(string path) => disk.EnumerateDirectories(path);
     public void CreateDirectory(string path) => disk.CreateDirectory(path);
     public Stream OpenRead(string path) => isHidden(disk.ToAbsolutePath(path)) ? throw new FileNotFoundException(path) : IsDamaged?.Invoke(path) == true ? new MemoryStream(ReadHalf(path)) : disk.OpenRead(path);
-    public Stream OpenWriteTruncate(string path) => disk.OpenWriteTruncate(path);
+    public Stream OpenWriteTruncate(string path) { IsEmptied?.Invoke(path); return disk.OpenWriteTruncate(path); }
     public void DeleteFile(string path) => disk.DeleteFile(path);
     public string ReadAllText(string path) => IsSettings(path) ? settings.Text : disk.ReadAllText(path);
     public void WriteAllText(string path, string fullText)
@@ -35,7 +38,12 @@ sealed class HidingFileSystem(IFileSystem disk, Func<string, bool> isHidden, Tes
 
     public IEnumerable<string> ReadAllLines(string path) => disk.ReadAllLines(path);
     public byte[] ReadAllBytes(string path) => isHidden(disk.ToAbsolutePath(path)) ? throw new FileNotFoundException(path) : IsSettings(path) ? System.Text.Encoding.UTF8.GetBytes(settings.Text) : IsDamaged?.Invoke(path) == true ? ReadHalf(path) : disk.ReadAllBytes(path);
-    public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) => disk.WriteAllBytes(path, bytes);
+    public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) { IsEmptied?.Invoke(path); disk.WriteAllBytes(path, bytes); }
+    public void WriteSafely(string path, ReadOnlySpan<byte> bytes)
+    {
+        if (IsSettings(path)) settings.Text = System.Text.Encoding.UTF8.GetString(bytes);
+        else disk.WriteSafely(path, bytes);
+    }
     public string ToAbsolutePath(string path) => disk.ToAbsolutePath(path);
 }
 

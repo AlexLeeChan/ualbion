@@ -1187,8 +1187,15 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     void WriteSave(IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
     {
-        using var stream = disk.OpenWriteTruncate(path);
-        using var aw = AlbionSerdes.CreateWriter(stream);
+        // First all of it into the memory: the saved game that is there may be the only one, and whatever goes wrong here mustn't cost it
+        using var stream = new System.IO.MemoryStream();
+        using (var aw = AlbionSerdes.CreateWriter(stream))
+            Serialise(aw, disk, path, spellManager, npcMapType);
+        disk.WriteSafely(path, stream.ToArray());
+    }
+
+    void Serialise(SerdesNet.ISerdes aw, IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
+    {
         // Must use the same mapping the loader uses (ModApplier loads saves with
         // AssetMapping.Global) — an empty mapping throws "Type X is not currently mapped"
         // on the first id conversion and leaves a truncated save file behind.

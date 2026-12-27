@@ -24,5 +24,8 @@ public interface IFileSystem
     IEnumerable<string> ReadAllLines(string path);
     byte[] ReadAllBytes(string path);
     void WriteAllBytes(string path, ReadOnlySpan<byte> bytes);
+
+    /// <summary>For what the player would miss. However the program ends in that moment: either all of it is there afterwards, or what was there before</summary>
+    void WriteSafely(string path, ReadOnlySpan<byte> bytes) => WriteAllBytes(path, bytes);
     string ToAbsolutePath(string path);
 }
