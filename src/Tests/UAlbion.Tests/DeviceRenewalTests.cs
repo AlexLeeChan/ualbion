@@ -158,6 +158,18 @@ public sealed class DeviceRenewalTests : IDisposable
         Assert.True(holder.IsDisposed);
     }
 
+    /// <summary>Something of a kind that the list doesn't know is no reason to end a game, neither the first one nor the 300th</summary>
+    [VulkanTheory]
+    [InlineData(300)]
+    public void AnUnknownKindIsLeftAlone(int count)
+    {
+        var streams = Enumerable.Range(0, count).Select(_ => CardObjects.Track(_engine.Device.ResourceFactory, new System.IO.MemoryStream())).ToList();
+        for (int i = 0; i < count; i++) // And the list is still cleaned
+            CardObjects.Track(_engine.Device.ResourceFactory, _engine.Device.ResourceFactory.CreateBuffer(new BufferDescription(64, BufferUsage.UniformBuffer))).Dispose();
+        Assert.Empty(CardObjects.Release(_engine.Device));
+        Assert.All(streams, x => Assert.True(x.CanRead)); // Nobody else gave it back
+    }
+
     sealed class Slow
     {
         public static bool IsDone { get; set; }

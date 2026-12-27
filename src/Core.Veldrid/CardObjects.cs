@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using UAlbion.Api;
 using Veldrid;
 
 namespace UAlbion.Core.Veldrid;
@@ -30,6 +31,7 @@ public static class CardObjects
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(made);
+        ApiUtil.Assert(!IsGone(made), $"CardObjects doesn't know what a {made.GetType().Name} is, or it is gone already"); // Seen with the first one, and never a reason to end a game
         var device = Devices.GetOrCreateValue(factory);
         lock (device.SyncRoot)
         {
@@ -57,7 +59,7 @@ public static class CardObjects
         Framebuffer y => y.IsDisposed,
         CommandList y => y.IsDisposed,
         Fence y => y.IsDisposed,
-        _ => throw new NotSupportedException($"{x.GetType().Name} doesn't belong to a graphics device")
+        _ => true // Nobody can tell, so its owner has to see to it alone
     };
 
     /// <summary>To be called when everybody has given back what he has, and the device is still there</summary>
