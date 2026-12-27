@@ -202,7 +202,7 @@ public abstract class NativeMenuDialog : Dialog
         int hv = WidgetAtCursor();
         if (W != _lastW || H != _lastH || hv != _hover) { _lastW = W; _lastH = H; _hover = hv; _dirty = true; }
         if (_dirty) Rebuild((DrawLayer)order, W, H);
-        return order + 3;
+        return order + 5;
     }
 
     // With a window of 720 rows. The same sizes as below
@@ -363,9 +363,9 @@ public abstract class NativeMenuDialog : Dialog
                     DrawQuad(Solid(TrackBg), trackX, trackY, trackW, trackH, txtLayer, W, H);
                     int val = w.GetInt?.Invoke() ?? 0;
                     float frac = w.Max > w.Min ? (val - w.Min) / (float)(w.Max - w.Min) : 0;
-                    DrawQuad(Solid(TrackFill), trackX, trackY, (int)(trackW * frac), trackH, txtLayer, W, H);
+                    DrawQuad(Solid(TrackFill), trackX, trackY, (int)(trackW * frac), trackH, (DrawLayer)((int)layer + 3), W, H); // Over the track, and the knob over both. On one layer it was chance
                     int knob = (int)(14 * s);
-                    DrawQuad(Solid(Gold), trackX + (int)(trackW * frac) - knob / 2, trackY + trackH / 2 - knob / 2, knob, knob, txtLayer, W, H);
+                    DrawQuad(Solid(Gold), trackX + (int)(trackW * frac) - knob / 2, trackY + trackH / 2 - knob / 2, knob, knob, (DrawLayer)((int)layer + 4), W, H);
                     if (text != null)
                     {
                         string vs = w.Fmt != null ? w.Fmt(val) : val.ToString();

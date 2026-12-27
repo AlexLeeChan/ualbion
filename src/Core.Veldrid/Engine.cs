@@ -76,7 +76,17 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
         On<RunRenderDocEvent>(_ => _renderDoc?.LaunchReplayUI());
         On<TriggerRenderDocEvent>(_ => _renderDoc?.TriggerCapture());
         On<SetBackendEvent>(e => _newBackend = e.Value);
-        On<GarbageCollectionEvent>(_ => GC.Collect());
+        On<GarbageCollectionEvent>(e =>
+        {
+            if (!e.IsThorough)
+            {
+                GC.Collect();
+                return;
+            }
+
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+        });
         // On<RecreateWindowEvent>(e => { _recreateWindow = true; _newBackend = Device.BackendType; });
         // Raise(new EngineFlagEvent(e.Value ? FlagOperation.Set : FlagOperation.Clear, EngineFlags.VSync));
     }

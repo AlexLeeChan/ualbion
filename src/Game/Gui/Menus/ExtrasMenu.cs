@@ -55,8 +55,10 @@ public class ExtrasMenu : ModalDialog
             new Spacing(0, 3),
         };
 
-        if (Resolve<IModApplier>().HasHd)
-            elements.AddRange([HdButton(), new Spacing(0, 3)]);
+        bool hasHd = Resolve<IModApplier>().HasHd;
+        int gap = hasHd ? 0 : 3; // One line more, and the window would be higher than the screen above the status bar
+        if (hasHd)
+            elements.Add(HdButton());
 
         elements.AddRange([
             new UiTextBuilder(Base.UAlbionString.Rendering3D).Center(),
@@ -64,18 +66,18 @@ public class ExtrasMenu : ModalDialog
             ToggleRow(Base.UAlbionString.HighlightInteractable, V.Game.Graphics.HighlightInteractableTiles),
             ToggleRow(Base.UAlbionString.DistanceFog, V.Game.Graphics.DungeonFog),
             ToggleRow(Base.UAlbionString.BumpMapping, V.Game.Graphics.BumpMapping),
-            new Spacing(0, 3),
+            new Spacing(0, gap),
 
             new UiTextBuilder(Base.UAlbionString.Interface).Center(),
             ToggleRow(Base.UAlbionString.Minimap3D, V.Game.Graphics.Minimap),
             ToggleRow(Base.UAlbionString.ContextMenuReachLimit, V.Game.Ui.ContextMenuReachLimit),
             ToggleRow(Base.UAlbionString.ClassicMainMenu, V.Game.Ui.ClassicMainMenu),
-            new Spacing(0, 3),
+            new Spacing(0, gap),
 
             new UiTextBuilder(Base.UAlbionString.Gamma).Center(),
             new Slider(() => _gamma100, SetGamma, 50, 250,
                 x => (x / 100f).ToString("0.00", CultureInfo.InvariantCulture)),
-            new Spacing(0, 3),
+            new Spacing(0, gap),
 
             new Button(Base.SystemText.MsgBox_OK).OnClick(SaveAndClose),
             new Spacing(0, 2),

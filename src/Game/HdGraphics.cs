@@ -55,10 +55,13 @@ public sealed class HdGraphics : GameComponent, IDisposable
     void Update(float seconds)
     {
         if (_untilTidy > 0 && --_untilTidy == 0)
-            Raise(new GarbageCollectionEvent()); // Hundreds of MB that nobody needs any more
+            Raise(new GarbageCollectionEvent { IsThorough = true }); // Hundreds of MB that nobody needs any more
 
         if (_remaining > 0 && (_remaining -= seconds) <= 0)
+        {
             _sign.Show(null);
+            Raise(new GarbageCollectionEvent { IsThorough = true }); // What the graphics card has given back since then
+        }
 
         if (TryResolve<IModApplier>() is not { HasHd: true } mods)
             return;
@@ -123,7 +126,7 @@ public sealed class HdGraphics : GameComponent, IDisposable
 
     void ShowResult(bool isHd)
     {
-        _sign.Show($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(isHd ? Base.UAlbionString.On : Base.UAlbionString.Off)}");
+        _sign.Show($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(isHd ? Base.UAlbionString.On : Base.UAlbionString.Off).ToLower(System.Globalization.CultureInfo.CurrentCulture)}");
         _remaining = SecondsOfResult;
     }
 

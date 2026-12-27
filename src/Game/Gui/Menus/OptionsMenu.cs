@@ -64,16 +64,18 @@ public class OptionsMenu : ModalDialog
                 .ToList()));
         }
 
-        if (Resolve<IModApplier>().HasHd)
+        bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
+        var display = Choice(Base.UAlbionString.DisplayMode, isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed, () => Raise(new SetFullscreenEvent(!isFullscreen)));
+        IUiElement first = display;
+        if (Resolve<IModApplier>().HasHd) // Beside it, there is no room for one more line
         {
             _isHd = ReadVar(V.User.Gameplay.HdGraphics);
-            elements.Add(new Button($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(_isHd ? Base.UAlbionString.On : Base.UAlbionString.Off)}").OnClick(() => Raise(new ToggleHdGraphicsEvent())));
+            first = new HorizontalStacker(display, new Button($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(_isHd ? Base.UAlbionString.On : Base.UAlbionString.Off)}").OnClick(() => Raise(new ToggleHdGraphicsEvent())));
         }
 
-        bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
         elements.AddRange([
             // One line for each, there is no room for more
-            Choice(Base.UAlbionString.DisplayMode, isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed, () => Raise(new SetFullscreenEvent(!isFullscreen))),
+            first,
             Choice(Base.UAlbionString.MapSize, Base.UAlbionString.MapSizeSmall + (int)_mapSize, () => _mapSize = MapSizes.Next(_mapSize)),
             Choice(Base.UAlbionString.PeopleSize, Base.UAlbionString.PeopleSizeOriginal + (int)_peopleSize, () => _peopleSize = PeopleSizes.Next(_peopleSize)),
             Choice(Base.UAlbionString.TurnSpeed, Base.UAlbionString.TurnSpeedNormal + (int)_turnSpeed, () => _turnSpeed = TurnSpeeds.Next(_turnSpeed)),

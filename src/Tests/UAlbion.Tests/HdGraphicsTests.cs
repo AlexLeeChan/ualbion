@@ -397,6 +397,41 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.Equal(on, Assert.Single(Lines(menu)));
     }
 
+    /// <summary>With one line more both menus still fit onto the screen, and the text into its line, in all languages. The sign as well</summary>
+    [HdFact]
+    public void ThereIsRoomForTheLine()
+    {
+        var program = new Program(HdMods, true);
+        var wrong = new List<string>();
+        int seen = 0;
+        foreach (var language in program.Mods.AvailableLanguages)
+        {
+            program.Game.Raise(new SetLanguageEvent(language.Id));
+            foreach (var menu in new Component[] { new OptionsMenu(), new ExtrasMenu() })
+            {
+                program.Game.Exchange.Attach(menu);
+                program.Game.Raise(new ToggleHdGraphicsEvent());
+                program.Game.Frames(2);
+                for (int i = 0; i < 3; i++) program.Game.Raise(new LayoutEvent());
+                var root = program.Game.Exchange.Resolve<UAlbion.Game.Gui.ILayoutManager>().GetLayout();
+                foreach (var part in root.DepthFirstSearch(x => x.Children.Count == 0 && x.Element is not UiBlocker && x.Extents.Width > 0 && x.Extents.Height > 0))
+                {
+                    seen++;
+                    var frame = part.Ancestors.FirstOrDefault(x => x.Element is DialogFrame) ?? root;
+                    var (inner, outer) = (part.Extents, frame.Extents);
+                    if (inner.X < outer.X || inner.Y < outer.Y || inner.Right > outer.Right || inner.Bottom > outer.Bottom || outer.Y < 0 || outer.Bottom > 240)
+                        wrong.Add($"{language.Id} {menu.GetType().Name}: {part.Element} {inner} in {outer}");
+                }
+
+                program.Wait();
+                menu.Remove();
+            }
+        }
+
+        Assert.True(seen > 50, $"{seen}");
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong.Distinct().Take(8)));
+    }
+
     /// <summary>During the intro nothing is exchanged, afterwards at once</summary>
     [HdFact]
     public void AFilmIsNotDisturbed()
