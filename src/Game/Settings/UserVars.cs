@@ -50,6 +50,8 @@ public class UserVars
         public IntVar TurnSpeed { get; } = new(Library, "User.Gameplay.TurnSpeed", (int)Entities.Map3D.TurnSpeed.Normal); // Of the party in 3D
         public IntVar CombatDetail { get; } = new(Library, "User.Gameplay.Combat.Detail", 3);
 
+        /// <summary>Only counts if there are HD pictures. Read by HdGraphics, which exchanges them</summary>
+        public BoolVar HdGraphics { get; } = new(Library, "User.Gameplay.HdGraphics", true);
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);
 
         public CustomVar<List<string>, string> ActiveMods { get; } = new(

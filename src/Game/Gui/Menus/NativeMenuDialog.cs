@@ -80,6 +80,7 @@ public abstract class NativeMenuDialog : Dialog
         On<BackendChangedEvent>(_ => _dirty = true);
         On<GameWindowResizedEvent>(_ => _dirty = true);
         On<LanguageChangedEvent>(_ => Rebuild());
+        On<ToggleHdGraphicsEvent>(_ => _dirty = true);
         On<UiLeftClickEvent>(OnPress);
         On<UiLeftReleaseEvent>(OnRelease);
         On<UiRightClickEvent>(e => { e.Propagating = false; OnCancel(); });

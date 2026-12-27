@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UAlbion.Api.Settings;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
@@ -52,7 +53,12 @@ public class ExtrasMenu : ModalDialog
             new BoldHeader(Base.UAlbionString.ExtrasTitle),
             new Divider(CommonColor.Yellow3),
             new Spacing(0, 3),
+        };
 
+        if (Resolve<IModApplier>().HasHd)
+            elements.AddRange([HdButton(), new Spacing(0, 3)]);
+
+        elements.AddRange([
             new UiTextBuilder(Base.UAlbionString.Rendering3D).Center(),
             ToggleRow(Base.UAlbionString.SmoothTextures, V.Game.Graphics.SmoothDungeonTextures),
             ToggleRow(Base.UAlbionString.HighlightInteractable, V.Game.Graphics.HighlightInteractableTiles),
@@ -73,10 +79,16 @@ public class ExtrasMenu : ModalDialog
 
             new Button(Base.SystemText.MsgBox_OK).OnClick(SaveAndClose),
             new Spacing(0, 2),
-        };
+        ]);
 
         AttachChild(new DialogFrame(new VerticalStacker(elements)));
     }
+
+    /// <summary>As F11, which works here too: at once, and it stays so whether the window is left with OK or not</summary>
+    Button HdButton() => new Button(new DynamicText(
+            () => [new TextBlock($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(ReadVar(V.User.Gameplay.HdGraphics) ? Base.UAlbionString.On : Base.UAlbionString.Off)}") { Alignment = TextAlignment.Center }],
+            _ => ReadVar(V.User.Gameplay.HdGraphics) ? 1 : 2))
+        .OnClick(() => Raise(new ToggleHdGraphicsEvent()));
 
     Button ToggleRow(Base.UAlbionString name, BoolVar var)
     {

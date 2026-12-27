@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
@@ -33,6 +34,9 @@ public interface IVideoManager
 
     /// <summary>Something lies over the map, until then nothing moves there</summary>
     bool IsMapFrozen { get; }
+
+    /// <summary>The intro or the credits</summary>
+    bool IsFilmRunning { get; }
 }
 
 /// <summary>
@@ -65,6 +69,7 @@ public class VideoManager : ServiceComponent<IVideoManager>, IVideoManager
     public bool HidesStatusBar { get; private set; }
     public bool HidesMap { get; private set; }
     public bool IsMapFrozen => _layers.Count > 0;
+    public bool IsFilmRunning => Children.Any(x => x is Film);
 
     public VideoManager()
     {

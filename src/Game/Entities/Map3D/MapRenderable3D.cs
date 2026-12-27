@@ -123,6 +123,23 @@ public class MapRenderable3D : GameComponent
             return;
         }
 
+        Build();
+    }
+
+    /// <summary>To be called when the pictures are others now, also while another screen is there</summary>
+    public void ExchangePictures()
+    {
+        if (_tilemap != null && IsSubscribed) // The old ones go first, both sets together are much memory
+            TryResolve<IEtmManager>()?.HideTilemap(_tilemap);
+
+        _tilemap = null;
+        if (IsSubscribed)
+            Build();
+    }
+
+    void Build()
+    {
+        _lastBump = -1;
         _properties.TileCount = _logicalMap.Width * _logicalMap.Height;
         _properties.DayPalette = Assets.LoadPalette(_logicalMap.PaletteId);
 

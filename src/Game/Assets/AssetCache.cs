@@ -139,6 +139,19 @@ public class AssetCache : Component
         });
     }
 
+    public bool HasAny { get { lock (_syncRoot) return _cache.Count + _langCache.Count > 0; } }
+
+    /// <summary>The HD pictures are switched on or off</summary>
+    public void Remove(Func<AssetId, bool> isGone)
+    {
+        lock (_syncRoot)
+        {
+            foreach (var cache in _langCache.Values.Append(_cache))
+                foreach (var id in cache.Keys.Where(isGone).ToList())
+                    cache.Remove(id);
+        }
+    }
+
     Dictionary<AssetId, Entry> GetCache(string language)
     {
         var cache = _cache;

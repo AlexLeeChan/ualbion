@@ -23,6 +23,11 @@ public class UiFixedPositionElement : UiElement
     public UiFixedPositionElement(SpriteId id, Rectangle extents, DrawLayer layer, SpriteKeyFlags extraKeyFlags = 0, bool goesOn = false)
     {
         On<BackendChangedEvent>(_ => Rebuild());
+        On<PicturesChangedEvent>(_ =>
+        {
+            Unsubscribed();
+            Subscribed();
+        });
         On<GameWindowResizedEvent>(_ => Rebuild());
         _id = id;
         _extents = extents;

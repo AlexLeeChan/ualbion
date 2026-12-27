@@ -48,4 +48,6 @@ public enum UAlbionString
     SaveTimeWithYear = 44,
     SaveTimeInGame = 45, // Day, time
     NewSavedGame = 46,
+    HdGraphics = 47,
+    HdGraphicsWorking = 48,
 }

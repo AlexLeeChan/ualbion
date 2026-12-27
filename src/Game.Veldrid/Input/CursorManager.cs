@@ -46,6 +46,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
         On<PrepareFrameEvent>(_ => Render());
         On<IdleClockEvent>(_ => _frame++);
         On<GameWindowResizedEvent>(_ => SetCursor(CursorId));
+        On<PicturesChangedEvent>(_ => SetCursor(CursorId));
         On<SetCursorEvent>(e => SetCursor(e.CursorId));
         On<ShowCursorEvent>(e => { _showCursor = e.Show; _dirty = true; });
         // On<SetRelativeMouseModeEvent>(e => _relative = e.Enabled);

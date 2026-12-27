@@ -47,6 +47,7 @@ public sealed class TextureSource : ServiceComponent<ITextureSource>, ITextureSo
         AttachChild(_simple);
         AttachChild(_array);
         On<EngineUpdateEvent>(OnUpdate);
+        On<GarbageCollectionEvent>(_ => _lastCleanup = float.MinValue); // Afterwards it is known which ones nobody has any more
         On<TextureStatsEvent>(_ => Info(Stats()));
     }
 

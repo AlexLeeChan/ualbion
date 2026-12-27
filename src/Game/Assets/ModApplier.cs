@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using UAlbion.Api;
 using UAlbion.Config;
 using UAlbion.Config.Properties;
@@ -92,11 +95,61 @@ public class ModApplier : GameComponent, IModApplier
 
 
     public void LoadMods(AssetMapping mapping, IPathResolver pathResolver, IReadOnlyList<string> mods) 
-        => _mods.LoadMods(mapping, pathResolver, mods);
+    {
+        _mods.LoadMods(mapping, pathResolver, mods);
+        _hdMods = _mods.ModsInReverseDependencyOrder.Where(x => x.IsHd).ToArray();
+        _originalMods = _mods.ModsInReverseDependencyOrder.Where(x => !x.IsHd).ToArray();
+        IsHd = HasHd;
+    }
+
+    ModInfo[] _hdMods = [];
+    ModInfo[] _originalMods = [];
+    readonly HashSet<AssetId> _damaged = []; // HD pictures that the original one stands in for
+    IReadOnlyList<ModInfo> Mods(bool isHd) => isHd || !HasHd ? _mods.ModsInReverseDependencyOrder : _originalMods;
+
+    public bool HasHd => _hdMods.Length > 0;
+    public bool IsHd { get; private set; }
+    public bool IsInHd(AssetId id) => _hdMods.Any(x => x.AssetConfig.GetAssetInfo(id).Any());
+
+    public Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, CancellationToken token)
+    {
+        var wanted = ids.ToList();
+        return Task.Run(IReadOnlyDictionary<AssetId, AssetLoadResult> () =>
+        {
+            // Enough to be five times as quick as one after the other, and the game has the rest
+            var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4), CancellationToken = token };
+            var result = new ConcurrentDictionary<AssetId, AssetLoadResult>();
+            Parallel.ForEach(wanted.Where(IsInHd).Distinct(), options, id =>
+            {
+                try
+                {
+                    if (LoadAssetInternal(id, null, isHd: isHd) is { Asset: not null and not Exception } picture)
+                        result[id] = picture;
+                }
+                catch (Exception e) when (!CoreUtil.IsCriticalException(e)) { } // Whoever needs it tries again, and tells what is wrong
+            });
+            return result;
+        }, token);
+    }
+
+    public void SwitchHd(bool isHd, IReadOnlyDictionary<AssetId, AssetLoadResult> pictures = null)
+    {
+        isHd &= HasHd;
+        if (isHd == IsHd)
+            return;
+
+        if (isHd || _hdMods.Length > 0 && _assetCache.HasAny) // At the start there is nothing yet, and then nothing of them is read
+            _assetCache.Remove(IsInHd);
+        IsHd = isHd;
+        foreach (var (id, picture) in pictures ?? new Dictionary<AssetId, AssetLoadResult>())
+            _assetCache.Add(id, null, picture.Asset, picture.Node);
+    }
+
+    public object LoadOriginal(AssetId id) => LoadAssetInternal(id, null, isHd: false) is { Asset: not Exception } result ? result.Asset : null;
 
     public AssetNode GetAssetInfo(AssetId key, string language = null)
     {
-        foreach (var mod in _mods.ModsInReverseDependencyOrder)
+        foreach (var mod in Mods(IsHd))
         {
             var assetNodes = mod.AssetConfig.GetAssetInfo(key);
             foreach(var node in assetNodes)
@@ -119,7 +172,7 @@ public class ModApplier : GameComponent, IModApplier
     public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty)
     {
         ArgumentNullException.ThrowIfNull(assetProperty);
-        foreach (var mod in _mods.ModsInReverseDependencyOrder)
+        foreach (var mod in Mods(IsHd))
             foreach (var node in mod.AssetConfig.GetAssetInfo(id))
                 if (node.TryGetProperty(assetProperty, out var value))
                     return value;
@@ -204,7 +257,7 @@ public class ModApplier : GameComponent, IModApplier
             : loadResult;
     }
 
-    AssetLoadResult LoadAssetInternal(AssetId id, string language, TextWriter annotationWriter = null, bool useFallback = true)
+    AssetLoadResult LoadAssetInternal(AssetId id, string language, TextWriter annotationWriter = null, bool useFallback = true, bool? isHd = null)
     {
         if (id.IsNone)
             return null;
@@ -217,9 +270,11 @@ public class ModApplier : GameComponent, IModApplier
         Stack<(IPatch Patch, string Language)> patches = null; // Create the stack lazily, as most assets won't have any patches.
         language ??= ReadVar(V.User.Gameplay.Language);
 
+        bool hd = isHd ?? IsHd;
+
         // What isn't there in the language is looked for in the next one
         var found = language;
-        for (int i = 0; !FindAsset(id, found, found != language, annotationWriter, ref asset, ref loadedNode, ref patches); i++)
+        for (int i = 0; !FindAsset(id, found, found != language, hd, annotationWriter, ref asset, ref loadedNode, ref patches); i++)
         {
             found = useFallback && i < Languages.Count ? GetFallback(found) : null; // Two languages could be the fallback of each other
             if (found == null)
@@ -264,9 +319,29 @@ public class ModApplier : GameComponent, IModApplier
         return own.Apply(rest);
     }
 
+    void TellDamaged(AssetId id, string fault)
+    {
+        lock (_damaged)
+            if (!_damaged.Add(id))
+                return;
+
+        Error($"The HD picture {id} {fault}, that of the original is shown instead");
+    }
+
+    /// <summary>A picture of which parts are missing would stop the game as soon as somebody asks for one of them</summary>
+    string GetFault(AssetId id, object picture, string language)
+    {
+        if (picture is not Api.Visual.ITexture { Regions.Count: var count })
+            return null;
+
+        return LoadAssetInternal(id, language, isHd: false)?.Asset is Api.Visual.ITexture { Regions.Count: var needed } && count < needed
+            ? $"has {count} of {needed} parts"
+            : null;
+    }
+
     // The scale of the pictures that the mods below this one have
-    int GetScaleBelow(AssetId id, ModInfo mod) =>
-        Math.Max(1, _mods.ModsInReverseDependencyOrder
+    int GetScaleBelow(AssetId id, ModInfo mod, bool isHd) =>
+        Math.Max(1, Mods(isHd)
             .SkipWhile(x => x != mod)
             .Skip(1)
             .SelectMany(x => x.AssetConfig.GetAssetInfo(id))
@@ -275,25 +350,26 @@ public class ModApplier : GameComponent, IModApplier
     /// <param name="id">The asset</param>
     /// <param name="language">The language to look for</param>
     /// <param name="onlyLanguage">Only files of this language, the others have been tried before</param>
+    /// <param name="isHd">With the mods that have HD pictures</param>
     /// <param name="annotationWriter">For descriptions of the format</param>
     /// <param name="asset">The asset, or the reason why there is none</param>
     /// <param name="loadedNode">Where it is from</param>
     /// <param name="patches">Changes that have to be applied to it, the last one first</param>
     /// <returns>Whether there is one</returns>
-    bool FindAsset(AssetId id, string language, bool onlyLanguage, TextWriter annotationWriter, ref object asset, ref AssetNode loadedNode, ref Stack<(IPatch Patch, string Language)> patches)
+    bool FindAsset(AssetId id, string language, bool onlyLanguage, bool isHd, TextWriter annotationWriter, ref object asset, ref AssetNode loadedNode, ref Stack<(IPatch Patch, string Language)> patches)
     {
 #if DEBUG
         var filesSearched = new List<string>();
         bool isOptional = false;
         var loaderWarnings = new StringBuilder();
 
-        foreach (var mod in _mods.ModsInReverseDependencyOrder)
+        foreach (var mod in Mods(isHd))
         {
             filesSearched.Clear();
             bool anyFiles = false;
             var assetLocations = mod.AssetConfig.GetAssetInfo(id).ToArray();
 #else
-        foreach (var mod in _mods.ModsInReverseDependencyOrder)
+        foreach (var mod in Mods(isHd))
         {
             var assetLocations = mod.AssetConfig.GetAssetInfo(id);
 #endif
@@ -311,7 +387,7 @@ public class ModApplier : GameComponent, IModApplier
                 if (assetLang == null ? onlyLanguage : !string.Equals(assetLang, language, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                if (node.GetProperty(AssetProps.ForScale) is > 0 and var scale && scale != GetScaleBelow(id, mod))
+                if (node.GetProperty(AssetProps.ForScale) is > 0 and var scale && scale != GetScaleBelow(id, mod, isHd))
                     continue;
 
                 // A node of its own for every load: containers note there what they learn from the file names (e.g. the
@@ -333,6 +409,17 @@ public class ModApplier : GameComponent, IModApplier
                     // Nobody should lose more than the translation if its file is damaged. For English, which has nothing to fall back to, that is
                     // a correction of the published texts: the game can do without it, and the other languages need what is below
                     Error($"[Language] {id} (number {id.Id}) in {node.Filename} of {mod.Name} can't be read, {GetFallback(language) ?? "the published edition"} is shown instead: {e.Message}");
+                    continue;
+                }
+                catch (Exception e) when (mod.IsHd && !CoreUtil.IsCriticalException(e))
+                {
+                    TellDamaged(id, $"can't be read ({e.Message})");
+                    continue;
+                }
+
+                if (mod.IsHd && GetFault(id, modAsset, language) is { } fault)
+                {
+                    TellDamaged(id, fault);
                     continue;
                 }
 

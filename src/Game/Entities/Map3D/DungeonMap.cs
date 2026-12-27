@@ -41,6 +41,8 @@ public class DungeonMap : GameComponent, IMap
     float _backgroundBlue;
     ISkybox _skybox;
     UsableFields _usableFields;
+    MapRenderable3D _renderable;
+    Background _background;
 
     public DungeonMap(MapId mapId, MapData3D mapData, ICamera camera)
     {
@@ -65,6 +67,23 @@ public class DungeonMap : GameComponent, IMap
         On<ChangeNpcMovementEvent>(OnChangeNpcMovement);
         On<ChangeNpcSpriteEvent>(OnChangeNpcSprite);
         On<ChangeIconEvent>(ChangeIcon);
+        On<PicturesInUseEvent>(e =>
+        {
+            if (_labyrinthData == null)
+                return;
+
+            foreach (var wall in _labyrinthData.Walls.Where(x => x != null))
+                foreach (var id in wall.Overlays.Select(x => (AssetId)x.SpriteId).Prepend(wall.SpriteId))
+                    e.Ids.Add(id);
+            foreach (var floor in _labyrinthData.FloorAndCeilings.Where(x => x != null)) e.Ids.Add((AssetId)floor.SpriteId);
+            foreach (var thing in _labyrinthData.Objects.Where(x => x != null)) e.Ids.Add((AssetId)thing.Id);
+            e.Ids.Add((AssetId)_labyrinthData.BackgroundId);
+        });
+        On<PicturesChangedEvent>(_ =>
+        {
+            _renderable?.ExchangePictures();
+            BuildSky();
+        });
         // On<UnloadMapEvent>(_ => Unload());
     }
 
@@ -222,7 +241,7 @@ public class DungeonMap : GameComponent, IMap
         }
 
         // These belong to the scene so we don't render when in menus etc
-        var renderable = new MapRenderable3D(_logicalMap, _labyrinthData, properties);
+        var renderable = _renderable = new MapRenderable3D(_logicalMap, _labyrinthData, properties);
         var selection = new Selection3D();
         _sceneObjects.Add(renderable);
         _usableFields = AttachChild(new UsableFields(_logicalMap, _npc3ds, (x, y, isUsable) =>
@@ -243,16 +262,7 @@ public class DungeonMap : GameComponent, IMap
         AttachChild(new PartyGoto3D()); // party_goto: harness organic-walk (BFS over the collision grid)
         AttachChild(new NpcManager3D(_npc3ds));
 
-        if (!_labyrinthData.BackgroundId.IsNone)
-        {
-            var background = Assets.LoadTexture(_labyrinthData.BackgroundId);
-            if (background == null)
-                Error($"Could not load background image {_labyrinthData.BackgroundId}");
-
-            var factory = Resolve<ICoreFactory>();
-            _skybox = factory.CreateSkybox(background, _camera);
-        }
-
+        BuildSky();
         var palette = Assets.LoadPalette(_logicalMap.PaletteId);
         uint backgroundColour = palette.GetPaletteAtTime(0)[_labyrinthData.BackgroundColour];
         // MAP-04: >> binds tighter than &, so without parens green/blue both read the red byte
@@ -260,16 +270,6 @@ public class DungeonMap : GameComponent, IMap
         _backgroundRed = (backgroundColour & 0xff) / 255.0f;
         _backgroundGreen = ((backgroundColour & 0xff00) >> 8) / 255.0f;
         _backgroundBlue = ((backgroundColour & 0xff0000) >> 16) / 255.0f;
-
-        if (_skybox != null)
-        {
-            _skybox.Placement = new SkyPlacement(
-                _labyrinthData.BackgroundTileAmount,
-                _labyrinthData.BackgroundYPosition,
-                DungeonCamera.FocalHeight,
-                MathF.Atan(DungeonCamera.ViewWidth / 2f / DungeonCamera.FocalWidth), // The left edge of the view looks at the start
-                (byte)_labyrinthData.BackgroundColour);
-        }
 
         // Raise(new LogEvent(LogEvent.Level.Info, $"WallHeight: {_labyrinthData.WallHeight} MaxObj: {maxObjectHeightRaw} EffWallWidth: {_labyrinthData.EffectiveWallWidth}"));
 
@@ -323,6 +323,31 @@ public class DungeonMap : GameComponent, IMap
         };
     }
 
+    void BuildSky()
+    {
+        if (_labyrinthData == null || _labyrinthData.BackgroundId.IsNone)
+            return;
+
+        _skybox?.Dispose();
+        var background = Assets.LoadTexture(_labyrinthData.BackgroundId);
+        if (background == null)
+            Error($"Could not load background image {_labyrinthData.BackgroundId}");
+
+        _skybox = Resolve<ICoreFactory>().CreateSkybox(background, _camera);
+        if (_skybox == null)
+            return;
+
+        _skybox.Placement = new SkyPlacement(
+            _labyrinthData.BackgroundTileAmount,
+            _labyrinthData.BackgroundYPosition,
+            DungeonCamera.FocalHeight,
+            MathF.Atan(DungeonCamera.ViewWidth / 2f / DungeonCamera.FocalWidth), // The left edge of the view looks at the start
+            (byte)_labyrinthData.BackgroundColour);
+
+        if (_background != null)
+            _skybox.IsVisible = _background.IsSubscribed;
+    }
+
     // Walls and things share one number per field, so a wall can take the place of things as well
     void BuildThings(int x, int y)
     {
@@ -365,13 +390,14 @@ public class DungeonMap : GameComponent, IMap
         if (_labyrinthData == null)
             Setup(state);
 
-        _sceneObjects.Add(new Background(_backgroundRed, _backgroundGreen, _backgroundBlue, _skybox));
+        _background = new Background(_backgroundRed, _backgroundGreen, _backgroundBlue, () => _skybox);
+        _sceneObjects.Add(_background);
         var scene = Resolve<ISceneManager>().ActiveScene;
         scene.Add(_sceneObjects);
     }
 
     // The map stays active when another screen is shown, the things in its scene do not. All other screens want a black background
-    sealed class Background(float red, float green, float blue, ISkybox sky) : Component
+    sealed class Background(float red, float green, float blue, Func<ISkybox> sky) : Component
     {
         protected override void Subscribed()
         {
@@ -383,8 +409,8 @@ public class DungeonMap : GameComponent, IMap
 
         void Show(bool isVisible)
         {
-            if (sky != null)
-                sky.IsVisible = isVisible;
+            if (sky() is { } current)
+                current.IsVisible = isVisible;
         }
     }
 

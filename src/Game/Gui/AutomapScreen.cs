@@ -71,6 +71,7 @@ public class AutomapScreen : Dialog
             Raise(new ShowAutomapEvent());
         });
         On<BackendChangedEvent>(_ => Release());
+        On<PicturesChangedEvent>(_ => _drawn = null);
         On<GameWindowResizedEvent>(_ =>
         {
             if (_map == null || TryResolve<IAutomapper>() is not { } automapper || GetMargin() == _margin)

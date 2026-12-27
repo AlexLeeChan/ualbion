@@ -15,6 +15,9 @@ public class ModernExtrasMenu : NativeMenuDialog
 
     protected override void BuildWidgets()
     {
+        if (Resolve<UAlbion.Formats.IModApplier>().HasHd)
+            AddToggle(Text(Base.UAlbionString.HdGraphics), () => Get(V.User.Gameplay.HdGraphics), _ => Raise(new ToggleHdGraphicsEvent()));
+
         AddHeader(Heading(Base.UAlbionString.Rendering3D));
         AddToggle(Text(Base.UAlbionString.SmoothTextures), () => Get(V.Game.Graphics.SmoothDungeonTextures), x => Set(V.Game.Graphics.SmoothDungeonTextures, x));
         AddToggle(Text(Base.UAlbionString.HighlightInteractable), () => Get(V.Game.Graphics.HighlightInteractableTiles), x => Set(V.Game.Graphics.HighlightInteractableTiles, x));

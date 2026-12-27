@@ -22,6 +22,14 @@ public class BatchManager<TKey, TInstance> : ServiceComponent<IBatchManager<TKey
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         On<EngineUpdateEvent>(OnUpdate);
+        On<PicturesChangedEvent>(_ => _lastCleanup = float.MinValue); // What isn't drawn any more is forgotten with the next picture, and with it hundreds of MB
+        On<PicturesInUseEvent>(e =>
+        {
+            lock (_syncRoot)
+                foreach (var kvp in _batchLookup)
+                    if (kvp.Value.AssignedCount > 0 && kvp.Key is SpriteKey { Texture.Id: { } id })
+                        e.Ids.Add(id);
+        });
     }
 
     public BatchLease<TKey, TInstance> Borrow(TKey key, int count, object owner)

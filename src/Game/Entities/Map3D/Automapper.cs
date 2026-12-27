@@ -66,6 +66,12 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
 
         On<ShowAutomapEvent>(_ => Toggle());
         On<RevealAutomapEvent>(_ => _isMagic = true);
+        On<UAlbion.Core.Events.PicturesChangedEvent>(_ => // The colours of the floors come from their pictures
+        {
+            _picture = null;
+            _floors.Clear();
+            Minimap.Refresh();
+        });
         On<FastClockEvent>(_ =>
         {
             // After arriving and after loading a game

@@ -22,12 +22,18 @@ public class OptionsMenu : ModalDialog
     MapSize _mapSize;
     PeopleSize _peopleSize;
     TurnSpeed _turnSpeed;
+    bool _isHd; // As the window shows it
 
     public OptionsMenu() : base(DialogPositioning.Center)
     {
         DisappearWithScreen(Close);
         On<LanguageChangedEvent>(_ => Build());
         On<FullscreenChangedEvent>(_ => Build()); // Also by the keys
+        On<EngineUpdateEvent>(_ =>
+        {
+            if (_isHd != ReadVar(V.User.Gameplay.HdGraphics) && Resolve<IModApplier>().HasHd)
+                Build();
+        });
     }
 
     protected override void Subscribed()
@@ -56,6 +62,12 @@ public class OptionsMenu : ModalDialog
             elements.Add(new HorizontalStacker(languages
                 .Select(IUiElement (x) => new Button(x.DisplayName) { IsPressed = x.Id == current }.OnClick(() => Raise(new SetLanguageEvent(x.Id))))
                 .ToList()));
+        }
+
+        if (Resolve<IModApplier>().HasHd)
+        {
+            _isHd = ReadVar(V.User.Gameplay.HdGraphics);
+            elements.Add(new Button($"{Assets.LoadStringSafe(Base.UAlbionString.HdGraphics)}: {Assets.LoadStringSafe(_isHd ? Base.UAlbionString.On : Base.UAlbionString.Off)}").OnClick(() => Raise(new ToggleHdGraphicsEvent())));
         }
 
         bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);

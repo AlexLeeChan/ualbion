@@ -71,6 +71,7 @@ public static class AssetSystem
         ModApplier modApplier = new ModApplier();
         exchange.Attach(modApplier);
         modApplier.LoadMods(mapping, pathResolver, mods ?? V.User.Gameplay.ActiveMods.Read(settings));
+        modApplier.SwitchHd(false); // Until the settings are known. If they are off, nothing of them is read
         mapping.ConsistencyCheck();
 
         exchange.Attach(new Container("Logging",
@@ -83,6 +84,7 @@ public static class AssetSystem
             .Add(new SpellManager());
 
         settings.Reload();
+        modApplier.SwitchHd(V.User.Gameplay.HdGraphics.Read(settings));
         PerfTracker.StartupEvent("Loaded mods");
 
         return exchange;

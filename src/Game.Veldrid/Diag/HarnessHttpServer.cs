@@ -1374,6 +1374,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
         var state = TryResolve<UAlbion.Game.State.IGameState>();
         return "{" +
             $"\"clockRunning\":{((clock?.IsRunning ?? false).ToString().ToLowerInvariant())}," +
+            $"\"isHd\":{(TryResolve<UAlbion.Formats.IModApplier>()?.IsHd == true ? "true" : "false")},\"isReading\":{(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.IsReading == true ? "true" : "false")}," +
             $"\"inputMode\":{JsonString(TryResolve<UAlbion.Game.Input.IInputManager>()?.InputMode.ToString())}," +
             $"\"activeScene\":{JsonString(scene?.ActiveSceneId.ToString())}," +
             $"\"activeChains\":{(events?.Contexts?.Count ?? -1)}," +

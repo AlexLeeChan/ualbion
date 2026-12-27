@@ -25,6 +25,7 @@ public class UiSpriteElement : UiElement
     public UiSpriteElement(SpriteId id)
     {
         On<BackendChangedEvent>(_ => _dirty = true);
+        On<PicturesChangedEvent>(_ => _dirty = true);
         On<LanguageChangedEvent>(_ => _dirty = true); // It may have letters
         Id = id;
     }

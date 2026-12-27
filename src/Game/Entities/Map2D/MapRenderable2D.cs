@@ -12,13 +12,14 @@ namespace UAlbion.Game.Entities.Map2D;
 public class MapRenderable2D : Component
 {
     readonly LogicalMap2D _logicalMap;
-    readonly IMapLayer _mapLayer;
+    readonly IGameFactory _factory;
+    IMapLayer _mapLayer;
     int _mapFrame;
 
     public MapRenderable2D(LogicalMap2D logicalMap, ITileGraphics tileset, IGameFactory factory, Vector2 tileSize)
     {
         ArgumentNullException.ThrowIfNull(tileset);
-        ArgumentNullException.ThrowIfNull(factory);
+        _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _logicalMap = logicalMap ?? throw new ArgumentNullException(nameof(logicalMap));
         TileSize = tileSize;
 
@@ -29,6 +30,21 @@ public class MapRenderable2D : Component
         After<DebugFlagEvent>(_ => _mapLayer.DebugFlags = ReadVar(V.User.Debug.DebugFlags));
 
         On<SlowClockEvent>(_ => _mapLayer.FrameNumber = ++_mapFrame);
+    }
+
+    /// <summary>The same map with other pictures</summary>
+    public void SetTileset(ITileGraphics tileset)
+    {
+        var old = _mapLayer;
+        var (underlay, overlay, highlight) = (old.IsUnderlayActive, old.IsOverlayActive, old.HighlightIndex);
+        RemoveChild(old); // First, so that there are never two of them on the graphics card
+        _mapLayer = AttachChild(_factory.CreateMapLayer(_logicalMap, tileset, TileSize));
+        _mapLayer.HighlightIndex = highlight;
+        if (!IsSubscribed) // It gets the rest when the map comes back
+            return;
+
+        _mapLayer.DebugFlags = ReadVar(V.User.Debug.DebugFlags);
+        (_mapLayer.IsUnderlayActive, _mapLayer.IsOverlayActive, _mapLayer.FrameNumber) = (underlay, overlay, _mapFrame);
     }
 
     public Vector2 TileSize { get; }

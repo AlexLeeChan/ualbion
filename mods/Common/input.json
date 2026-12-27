@@ -5,6 +5,7 @@
     "Alt+Enter": "e:toggle_fullscreen",
     "Alt+KeypadEnter": "e:toggle_fullscreen",
     "Ctrl+M": "mute",
+    "F11": "toggle_hd",
 
     "Alt+1": "set_language English",
     "Alt+2": "set_language German",

@@ -43,6 +43,13 @@ public class Sprite : Component, IPositioned
         _textureLoaderFunc = textureLoaderFunc ?? DefaultLoader;
 
         On<BackendChangedEvent>(_ => Dirty = true);
+        On<PicturesChangedEvent>(_ =>
+        {
+            _spriteLease?.Dispose();
+            _spriteLease = null;
+            Dirty = true;
+            UpdateSprite(); // Others ask for its size at once
+        });
         On(_onPrepareFrameDelegate);
         On<WorldCoordinateSelectEvent>(Select);
         On<HoverEvent>(_ =>

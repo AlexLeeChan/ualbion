@@ -130,22 +130,32 @@ class ModLoader : Component // Shouldn't be referenced outside ModApplier
         }
         typeConfig ??= new TypeConfig(modName, modMapping);
 
-        AssetConfig assetConfig = parentAssetConfig;
-        if (modConfig.AssetConfig != null)
+        AssetConfig LoadAssetConfig()
         {
-            var assetConfigPath = Path.Combine(path, modConfig.AssetConfig);
-            if (!modDisk.FileExists(assetConfigPath))
-            {
-                Error($"Mod {modName} specifies {modConfig.AssetConfig} as an asset config file, but it could not be found.");
-                return;
-            }
+            if (modConfig.AssetConfig == null)
+                return parentAssetConfig ?? new AssetConfig(modName, new RangeLookup());
 
             var acl = new AssetConfigLoader(modDisk, jsonUtil, pathResolver, typeConfig);
-            assetConfig = acl.Load(assetConfigPath, modName, parentAssetConfig);
+            return acl.Load(Path.Combine(path, modConfig.AssetConfig), modName, parentAssetConfig);
         }
 
-        assetConfig ??= new AssetConfig(modName, new RangeLookup());
+        if (modConfig.AssetConfig != null && !modDisk.FileExists(Path.Combine(path, modConfig.AssetConfig)))
+        {
+            Error($"Mod {modName} specifies {modConfig.AssetConfig} as an asset config file, but it could not be found.");
+            return;
+        }
 
+        AssetConfig LoadHdConfig()
+        {
+            try { return LoadAssetConfig(); }
+            catch (Exception e) when (!UAlbion.Core.CoreUtil.IsCriticalException(e)) // The game goes on with the pictures of the original
+            {
+                Error($"The HD pictures of {modName} can't be used: {e.Message}");
+                return new AssetConfig(modName, new RangeLookup());
+            }
+        }
+
+        var assetConfig = ModInfo.HasHdPictures(modName, modConfig) ? new Lazy<AssetConfig>(LoadHdConfig) : new Lazy<AssetConfig>(LoadAssetConfig());
         var modInfo = new ModInfo(modName, typeConfig, assetConfig, modConfig, modMapping, jsonUtil, modDisk);
 
         if (parentTypeConfig != null && typeConfig.Languages?.Keys.Any(x => parentTypeConfig.Languages?.ContainsKey(x) != true) == true)

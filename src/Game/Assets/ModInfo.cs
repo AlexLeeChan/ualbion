@@ -6,10 +6,12 @@ namespace UAlbion.Game.Assets;
 
 public class ModInfo
 {
+    readonly Lazy<AssetConfig> _assetConfig;
+
     public ModInfo(
         string name,
         TypeConfig typeConfig,
-        AssetConfig assetConfig,
+        Lazy<AssetConfig> assetConfig,
         ModConfig modConfig,
         AssetMapping mapping,
         IJsonUtil json,
@@ -19,7 +21,7 @@ public class ModInfo
         ArgumentNullException.ThrowIfNull(disk);
 
         Name = name ?? throw new ArgumentNullException(nameof(name));
-        AssetConfig = assetConfig ?? throw new ArgumentNullException(nameof(assetConfig));
+        _assetConfig = assetConfig ?? throw new ArgumentNullException(nameof(assetConfig));
         TypeConfig = typeConfig ?? throw new ArgumentNullException(nameof(typeConfig));
         ModConfig = modConfig ?? throw new ArgumentNullException(nameof(modConfig));
 
@@ -38,7 +40,10 @@ public class ModInfo
 
     public string Name { get; }
     public string ShaderPath => ModConfig.ShaderPath;
-    public AssetConfig AssetConfig { get; }
+    /// <summary>That of a mod with HD pictures is only read when it is needed. As long as they are off, nothing of it is</summary>
+    public AssetConfig AssetConfig => _assetConfig.Value;
+    public bool IsHd => HasHdPictures(Name, ModConfig);
+    public static bool HasHdPictures(string name, ModConfig config) => config?.IsHd ?? name?.StartsWith("HD_", StringComparison.OrdinalIgnoreCase) == true;
     public TypeConfig TypeConfig { get; }
     public ModConfig ModConfig { get; }
     public ModContext ModContext { get; }

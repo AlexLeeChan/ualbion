@@ -29,6 +29,11 @@ public class DialogFrame : UiElement
             _sprite?.Dispose();
             _sprite = null;
         });
+        On<PicturesChangedEvent>(_ =>
+        {
+            _sprite?.Dispose();
+            _sprite = null;
+        });
         AttachChild(child);
     }
 

@@ -1,4 +1,6 @@
 ﻿using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Config.Properties;
@@ -28,6 +30,23 @@ public interface IModApplier : IComponent
     /// a picture does not have to repeat what the original asset says about it (e.g. its palette).
     /// </summary>
     T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty);
+
+    /// <summary>Is there any mod with HD pictures?</summary>
+    bool HasHd { get; }
+    /// <summary>Are its pictures shown?</summary>
+    bool IsHd { get; }
+    /// <summary>Has one of them another picture, or other tiles, for this? Reads their lists if nobody has done so yet</summary>
+    bool IsInHd(AssetId id);
+
+    /// <summary>Reads what the other pictures would be, beside the game. Nothing changes by that. Whatever can't be read is missing in the result</summary>
+    Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, CancellationToken token);
+
+    /// <summary>From now on the others are found. Whoever holds a picture has to be told, see PicturesChangedEvent</summary>
+    /// <param name="pictures">Those that have been read already, or null</param>
+    void SwitchHd(bool isHd, IReadOnlyDictionary<AssetId, AssetLoadResult> pictures = null);
+
+    /// <summary>Without HD, for rules that count on the pixels of the original. Not kept</summary>
+    object LoadOriginal(AssetId id);
 
     object LoadAsset(AssetId id, string language = null);
     object LoadAssetCached(AssetId id, string language = null);

@@ -25,6 +25,8 @@ public class ModernOptionsMenu : NativeMenuDialog
         bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
         AddHeader(Heading(Base.UAlbionString.Display));
         AddButton($"{Text(Base.UAlbionString.DisplayMode)}: {Text(isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed)}", () => Raise(new SetFullscreenEvent(!isFullscreen)));
+        if (Resolve<IModApplier>().HasHd)
+            AddToggle(Text(Base.UAlbionString.HdGraphics), () => ReadVar(V.User.Gameplay.HdGraphics), _ => Raise(new ToggleHdGraphicsEvent()));
         var mapSize = MapSizes.Read(ReadVar(V.User.Gameplay.MapSize));
         AddButton($"{Text(Base.UAlbionString.MapSize)}: {Text(Base.UAlbionString.MapSizeSmall + (int)mapSize)}", () =>
         {

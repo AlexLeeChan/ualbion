@@ -13,7 +13,16 @@ public class RepeatedBackground : UiElement
     PositionedSpriteBatch _sprite;
     (int Width, int Height, Vector2 Window) _last; // What the picture was built for, see DialogFrame
 
-    public RepeatedBackground(IUiElement child) => AttachChild(child);
+    public RepeatedBackground(IUiElement child)
+    {
+        On<Core.Events.PicturesChangedEvent>(_ =>
+        {
+            _sprite?.Dispose();
+            _sprite = null;
+        });
+        AttachChild(child);
+    }
+
     protected override void Unsubscribed()
     {
         _sprite?.Dispose();

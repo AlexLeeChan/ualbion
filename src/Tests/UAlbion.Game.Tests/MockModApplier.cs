@@ -38,6 +38,13 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
     public string GetBaseLanguage(string language) => language;
     public void SaveAssets(AssetConversionOptions options) => throw new NotImplementedException();
 
+    public bool HasHd => false;
+    public bool IsHd => false;
+    public bool IsInHd(AssetId id) => false;
+    public System.Threading.Tasks.Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, System.Threading.CancellationToken token) => throw new NotImplementedException();
+    public void SwitchHd(bool isHd, IReadOnlyDictionary<AssetId, AssetLoadResult> pictures = null) { }
+    public object LoadOriginal(AssetId id) => _assets[id];
+
     public MockModApplier Add(AssetId id, object asset)
     {
         _assets[id] = asset;
