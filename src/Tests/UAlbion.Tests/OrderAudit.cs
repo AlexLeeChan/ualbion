@@ -258,7 +258,7 @@ public class OrderAudit
         ["animation, some pictures of it"] = g => Animate(g, false, "start_anim 3 0 0 3", "play 5"),
         [HdTrip] = g =>
         {
-            var hd = g.Exchange.AllSubscribers.OfType<HdGraphics>().First();
+            if (g.Exchange.AllSubscribers.OfType<HdGraphics>().FirstOrDefault() is not { } hd) return; // Only in a game that has everything
             for (int n = 0; n < 2; n++) { g.Type(Key.F11); for (int i = 0; i < 6000 && (i == 0 || hd.IsReading); i++) { g.Frame(); System.Threading.Thread.Sleep(2); } g.Frames(80); }
         },
         ["mouse look on and off"] = g => { g.Raise(new ToggleMouseLookEvent()); g.Frames(4); g.Raise(new ToggleMouseLookEvent()); },

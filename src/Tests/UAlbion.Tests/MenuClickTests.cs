@@ -181,7 +181,7 @@ public class MenuClickTests
     static readonly string[] NeedsAnAnswer =
     [
         "AutomapScreen", "ClockWidget", "CombatDialog", "CombatPositionDialog", "Compass", "ContextMenu", "ConversationOptionsWindow", "ConversationParticipantLabel", "ConversationTopicWindow",
-        "ExtrasMenu", "InventoryScreen", "ItemPromptDialog", "ListPromptDialog", "LoadMapPromptDialog", "MainMenu", "ModernExtrasMenu", "ModernMainMenu", "ModernOptionsMenu", "ModernSaveMenu", "MonsterEye",
+        "ExtrasMenu", "HdSign", "InventoryScreen", "ItemPromptDialog", "ListPromptDialog", "LoadMapPromptDialog", "MainMenu", "ModernExtrasMenu", "ModernMainMenu", "ModernOptionsMenu", "ModernSaveMenu", "MonsterEye",
         "NumericPromptDialog", "OptionsMenu", "PartyMemberPromptDialog", "PickSaveSlotMenu", "SpellPromptDialog", "StatusBar", "TextPromptDialog", "VersionText", "YesNoMessageBox"
     ];
 

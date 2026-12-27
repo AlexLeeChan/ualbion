@@ -154,7 +154,7 @@ public sealed class HdGraphicsTests : IDisposable
                 foreach (var x in batch.Instances)
                     if (x.Size.X != 0 && x.Position.X < 1e6)
                         result.Add($"{Describe(batch.Key.Texture)} {(withPlaces ? FormattableString.Invariant($"at {x.Position.X:0.0} {x.Position.Y:0.0} {x.Size.X:0.00} x {x.Size.Y:0.00} part {x.TexPosition} {x.TexSize} {x.TexLayer} {batch.Key.Sampler}") : "")}");
-            foreach (var layer in Game.Exchange.AllSubscribers.OfType<MockGameFactory.MockMapLayer>().Distinct())
+            foreach (var layer in ConversationPlayer.Descendants((IComponent)Game.Exchange.Resolve<IMapManager>()).OfType<MockGameFactory.MockMapLayer>().Where(x => x.IsSubscribed).Distinct()) // It listens to nothing, so it isn't among the subscribers
                 result.Add($"map in 2D: {Describe(layer.Tileset.Texture)} {layer.IsUnderlayActive} {layer.IsOverlayActive} {layer.HighlightIndex != null}");
             foreach (var map in Etm.Maps)
             {
@@ -162,7 +162,7 @@ public sealed class HdGraphicsTests : IDisposable
                 if (withPlaces) result.Add($"map in 3D: {Hash(MemoryMarshal.AsBytes(string.Join('\n', map.Tiles.Distinct().Order()).AsSpan()))} {map.Shade} {map.Scale}");
             }
 
-            if (Game.Game.Scene == SceneId.World3D && Factory.Sky is MockGameFactory.MockSkybox { IsDisposed: false } sky)
+            if (Factory.Sky is MockGameFactory.MockSkybox { IsDisposed: false } sky) // Also behind another screen, where it mustn't be seen
                 result.Add($"sky: {Describe(sky.Texture)} {sky.Placement} {sky.IsVisible}");
             result.Sort(StringComparer.Ordinal);
             return result;
@@ -252,8 +252,10 @@ public sealed class HdGraphicsTests : IDisposable
         var (inHd, state) = (hd.Look(), hd.State);
         hd.Toggle();
         Assert.False(hd.Mods.IsHd);
+        var atOnce = Pictures(hd);
         Settle(hd);
         var switchedOff = hd.Look();
+        AssertSame(Pictures(hd), atOnce, $"{screen}, at once"); // And not only when something else has made it draw again
         Assert.Equal(state, hd.State);
         Assert.NotEqual(inHd, switchedOff);
         AssertSame(Open(screen, HdMods, false).Look(), switchedOff, $"{screen}, switched off and started that way");
@@ -261,7 +263,9 @@ public sealed class HdGraphicsTests : IDisposable
             AssertSame(Open(screen, [], true).Look(), switchedOff, $"{screen}, switched off and never heard of HD");
         hd.Toggle();
         Assert.True(hd.Mods.IsHd);
+        atOnce = Pictures(hd);
         Settle(hd);
+        AssertSame(Pictures(hd), atOnce, $"{screen}, at once with HD");
         AssertSame(inHd, hd.Look(), $"{screen}, there and back");
         Assert.Equal(state, hd.State);
         Assert.Empty(hd.Game.Game.Observer.Errors);
@@ -270,6 +274,60 @@ public sealed class HdGraphicsTests : IDisposable
         original.Toggle();
         Settle(original);
         AssertSame(inHd, original.Look(), $"{screen}, switched on and started that way");
+    }
+
+    /// <summary>Only the pictures. The letters belong to the sign, and to messages that go by themselves</summary>
+    static List<string> Pictures(Program program) => program.Look(false).Where(x => !x.StartsWith("Font", StringComparison.Ordinal)).Distinct().ToList();
+
+    /// <summary>Between two movements of the mouse the pointer is only drawn again if it is told so</summary>
+    [HdFact]
+    public void ThePointerDoesNotWaitForTheMouse()
+    {
+        var program = new Program(HdMods, true);
+        program.Game.Raise(new PrepareFrameEvent());
+        ITexture pointer() => program.Batches().Single(x => x.Key.RenderOrder == DrawLayer.Cursor && x.Instances.Length > 0 && x.Instances[0].Size.X != 0).Key.Texture;
+        var before = pointer();
+        program.Mods.SwitchHd(false);
+        program.Game.Raise(new PicturesChangedEvent());
+        program.Game.Raise(new PrepareFrameEvent());
+        Assert.NotSame(before, pointer());
+        Assert.Equal(before.LogicalSize(), pointer().LogicalSize());
+        Assert.True(before.Width > pointer().Width);
+    }
+
+    /// <summary>Whether somebody can stand in front of a thing depends on its lowest corner, and an HD picture may have another one</summary>
+    [HdTheory]
+    [InlineData("Map.TorontoBegin 31 76")]
+    [InlineData("Map.Nakiridaani 120 120")]
+    [InlineData("Map.JirinaarTownHall 20 20")]
+    public void TheGroundIsTheSame(string map)
+    {
+        string look(Program program)
+        {
+            var ground = program.Game.Exchange.Resolve<UAlbion.Game.Entities.Map2D.IGround2D>();
+            return string.Concat(from y in Enumerable.Range(0, ground.Height + 1) from x in Enumerable.Range(0, ground.Width + 1) from right in new[] { false, true } select ground.CanPassInFront(x, y, right) ? '1' : '0');
+        }
+
+        var expected = look(new Program([], true, map));
+        Assert.Contains('1', expected);
+        var hd = new Program(HdMods, true, map);
+        Assert.Equal(expected, look(hd));
+        hd.Toggle();
+        Assert.Equal(expected, look(hd));
+        Assert.Equal(expected, look(new Program(HdMods, false, map)));
+    }
+
+    /// <summary>What a mod says about a picture only counts together with that picture</summary>
+    [HdFact]
+    public void ItsNotesGoWithIt()
+    {
+        var program = new Program(HdMods, true);
+        float scale() => program.Mods.GetAssetProperty((AssetId)(SpriteId)Base.Portrait.Tom, UAlbion.Config.Properties.AssetProps.LogicalScale);
+        Assert.Equal(4, scale());
+        Assert.True(program.Mods.GetAssetInfo((AssetId)(SpriteId)Base.Portrait.Tom).Filename.Contains("Portraits", StringComparison.Ordinal));
+        program.Toggle();
+        Assert.NotEqual(4, scale());
+        Assert.False(program.Mods.GetAssetInfo((AssetId)(SpriteId)Base.Portrait.Tom).Filename.Contains("Assets/Portraits", StringComparison.Ordinal));
     }
 
     /// <summary>Switched in one screen, then back to the one behind it</summary>
@@ -328,7 +386,10 @@ public sealed class HdGraphicsTests : IDisposable
 
         // Held down: Windows says it thirty times in a second
         changes.Clear();
+        int presses = 0;
+        program.Game.Exchange.Attach(new AdHocComponent("presses", x => x.On<ToggleHdGraphicsEvent>(_ => presses++)));
         program.Game.Type(Key.F11, repeats: 40);
+        Assert.Equal(1, presses);
         program.Wait();
         program.Game.Frames(60);
         Assert.Equal([true], changes);
@@ -600,6 +661,9 @@ public sealed class HdGraphicsTests : IDisposable
             if (fault == "damaged")
             {
                 Assert.NotEmpty(program.Game.Game.Observer.Errors);
+                program.Toggle();
+                program.Toggle();
+                Settle(program);
                 Assert.Equal(program.Game.Game.Observer.Errors.Distinct(), program.Game.Game.Observer.Errors); // Once for each picture
                 Assert.All(program.Game.Game.Observer.Errors, x => Assert.Contains("HD picture", x, StringComparison.Ordinal));
             }

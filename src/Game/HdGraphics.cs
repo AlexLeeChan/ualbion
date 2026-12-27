@@ -59,6 +59,7 @@ public sealed class HdGraphics : GameComponent, IDisposable
 
         if (_remaining > 0 && (_remaining -= seconds) <= 0)
         {
+            _remaining = 0;
             _sign.Show(null);
             Raise(new GarbageCollectionEvent { IsThorough = true }); // What the graphics card has given back since then
         }
@@ -156,8 +157,7 @@ public sealed class HdGraphics : GameComponent, IDisposable
 
         public void Show(string text)
         {
-            if (text != null)
-                _text.Text = text;
+            _text.Text = text ?? "";
             IsActive = text != null;
         }
 
