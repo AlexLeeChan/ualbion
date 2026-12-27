@@ -28,6 +28,8 @@ using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Menus;
 using UAlbion.Game.Scenes;
 using UAlbion.Game.Tests;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Veldrid.Sdl2;
 using Xunit;
 
@@ -55,6 +57,41 @@ public sealed class HdGraphicsTests : IDisposable
         HeadlessGame.Settings = null;
         HeadlessGame.Full = false;
         HeadlessGame.Random = null;
+        if (GameDataFactAttribute.BasePath != null && Directory.Exists(MadeUpFolder))
+            Directory.Delete(MadeUpFolder, true);
+    }
+
+    const string MadeUp = "_CorrectionTest"; // Nothing with such a name gets into the repository
+    static string MadeUpFolder => Path.Combine(ModFolder, MadeUp);
+
+    /// <summary>A mod that also has frames of windows and their backgrounds, and tiles with another lowest corner</summary>
+    static void BuildMod(string map)
+    {
+        var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
+        var (mapId, _) = (MapId.Parse(map.Split(' ')[0]), 0);
+        var data = (UAlbion.Formats.Assets.Maps.MapData2D)assets.LoadMap(mapId);
+        var tiles = assets.LoadTileGraphics(data.TilesetId.ToTilesetGfx()).Texture;
+        int set = data.TilesetId.Id, palette = data.PaletteId.Id;
+        Directory.CreateDirectory(Path.Combine(MadeUpFolder, "Core"));
+        Directory.CreateDirectory(Path.Combine(MadeUpFolder, "Tiles"));
+        File.WriteAllText(Path.Combine(MadeUpFolder, "modinfo.json"), """{ "Name": "Made up", "Description": "", "Author": "", "Version": "0.1.0", "IsHd": true, "Dependencies": [ "Albion" ], "InheritTypeConfigFrom": "Base", "AssetConfig": "assets.json" }""");
+        File.WriteAllText(Path.Combine(MadeUpFolder, "assets.json"), $$"""
+            { "coregfx.0-*": { "Files": { "Core": {} }, "Loader": "png8", "Container": "dir", "Pattern": "{id}_{frame}_{name}.png", "Palette": "pal.0", "LogicalScale": 4 },
+              "tilegfx.{{set}}": { "Files": { "Tiles": {} }, "Loader": "pngtile8", "Container": "dir", "Pattern": "{id}_{frame}.png", "Palette": "pal.{{palette}}" } }
+            """);
+        var colour = new Rgba32(200, 40, 40, 255);
+        for (int id = (int)Base.CoreGfx.UiBackground; id <= (int)Base.CoreGfx.UiWindowBottomRight; id++)
+        {
+            var region = assets.LoadTexture((SpriteId)(Base.CoreGfx)id).Regions[0];
+            using var image = new Image<Rgba32>(region.Width * 4, region.Height * 4, colour);
+            image.SaveAsPng(Path.Combine(MadeUpFolder, "Core", $"{id}_0_{(Base.CoreGfx)id}.png"));
+        }
+
+        var tile = Path.Combine(MadeUpFolder, "Tiles", $"{set}_0.png");
+        using (var image = new Image<Rgba32>(64, 64, colour))
+            image.SaveAsPng(tile);
+        for (int i = 1; i < tiles.Regions.Count; i++)
+            File.Copy(tile, Path.Combine(MadeUpFolder, "Tiles", $"{set}_{i}.png"));
     }
 
     sealed class SameChance : ServiceComponent<IRandom>, IRandom { readonly Random _random = new(5); public int Generate(int max) => max <= 0 ? 0 : _random.Next(max); }
@@ -154,7 +191,7 @@ public sealed class HdGraphicsTests : IDisposable
                 foreach (var x in batch.Instances)
                     if (x.Size.X != 0 && x.Position.X < 1e6)
                         result.Add($"{Describe(batch.Key.Texture)} {(withPlaces ? FormattableString.Invariant($"at {x.Position.X:0.0} {x.Position.Y:0.0} {x.Size.X:0.00} x {x.Size.Y:0.00} part {x.TexPosition} {x.TexSize} {x.TexLayer} {batch.Key.Sampler}") : "")}");
-            foreach (var layer in ConversationPlayer.Descendants((IComponent)Game.Exchange.Resolve<IMapManager>()).OfType<MockGameFactory.MockMapLayer>().Where(x => x.IsSubscribed).Distinct()) // It listens to nothing, so it isn't among the subscribers
+            foreach (var layer in ConversationPlayer.Descendants((IComponent)Game.Exchange.Resolve<UAlbion.Game.State.ISceneManager>()).OfType<MockGameFactory.MockMapLayer>()) // It listens to nothing, so it isn't among the subscribers
                 result.Add($"map in 2D: {Describe(layer.Tileset.Texture)} {layer.IsUnderlayActive} {layer.IsOverlayActive} {layer.HighlightIndex != null}");
             foreach (var map in Etm.Maps)
             {
@@ -295,13 +332,28 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.True(before.Width > pointer().Width);
     }
 
-    /// <summary>Whether somebody can stand in front of a thing depends on its lowest corner, and an HD picture may have another one</summary>
-    [HdTheory]
-    [InlineData("Map.TorontoBegin 31 76")]
-    [InlineData("Map.Nakiridaani 120 120")]
-    [InlineData("Map.JirinaarTownHall 20 20")]
-    public void TheGroundIsTheSame(string map)
+    /// <summary>Which of its layers are shown, the mark, and the moment of the moving tiles</summary>
+    [HdFact]
+    public void TheMapIn2DStaysAsItIs()
     {
+        var program = new Program(HdMods, true);
+        MockGameFactory.MockMapLayer layer() => ConversationPlayer.Descendants((IComponent)program.Game.Exchange.Resolve<UAlbion.Game.State.ISceneManager>()).OfType<MockGameFactory.MockMapLayer>().Single();
+        program.Game.Raise(new ToggleUnderlayEvent());
+        program.Game.Raise(new StopClockEvent());
+        program.Game.Frames(2);
+        var before = layer();
+        Assert.True(before.FrameNumber > 0 && before.HighlightIndex != null);
+        program.Toggle();
+        Assert.NotSame(before, layer());
+        Assert.Equal((before.IsUnderlayActive, before.IsOverlayActive, before.FrameNumber, before.HighlightIndex, before.DebugFlags), (layer().IsUnderlayActive, layer().IsOverlayActive, layer().FrameNumber, layer().HighlightIndex, layer().DebugFlags));
+    }
+
+    /// <summary>Whether somebody can stand in front of a thing depends on its lowest corner. In a mod with HD tiles it may be another one than
+    /// in the original, and then the party would stand elsewhere and a saved game would be another one</summary>
+    [GameDataFact]
+    public void TheGroundIsTheSameWithTilesThatAreFull()
+    {
+        const string map = "Map.TorontoBegin 31 76";
         string look(Program program)
         {
             var ground = program.Game.Exchange.Resolve<UAlbion.Game.Entities.Map2D.IGround2D>();
@@ -310,11 +362,31 @@ public sealed class HdGraphicsTests : IDisposable
 
         var expected = look(new Program([], true, map));
         Assert.Contains('1', expected);
-        var hd = new Program(HdMods, true, map);
-        Assert.Equal(expected, look(hd));
-        hd.Toggle();
-        Assert.Equal(expected, look(hd));
-        Assert.Equal(expected, look(new Program(HdMods, false, map)));
+        BuildMod(map);
+        var program = new Program([MadeUp], true, map);
+        Assert.True(program.Mods.IsHd); // Because the mod says so, not because of its name
+        Assert.Contains(program.Look(false), x => x.StartsWith("map in 2D", StringComparison.Ordinal));
+        Assert.NotEqual(new Program([], true, map).Look(false).Single(x => x.StartsWith("map in 2D", StringComparison.Ordinal)), program.Look(false).Single(x => x.StartsWith("map in 2D", StringComparison.Ordinal)));
+        Assert.Equal(expected, look(program));
+    }
+
+    /// <summary>The window of a question has a frame, the names in a talk have a background</summary>
+    [GameDataTheory]
+    [InlineData("question", "DialogFrame ")]
+    [InlineData("talk", "Background ")]
+    public void FramesAndBackgroundsToo(string screen, string name)
+    {
+        BuildMod(Screens[screen].Map);
+        List<string> look(Program x) => Pictures(x).Where(y => y.StartsWith(name, StringComparison.Ordinal)).ToList();
+        var program = Open(screen, [MadeUp], true);
+        var on = look(program);
+        Assert.NotEmpty(on);
+        program.Toggle();
+        var off = look(program); // At once
+        Assert.Empty(on.Intersect(off));
+        Assert.Equal(look(Open(screen, [MadeUp], false)), off);
+        program.Toggle();
+        Assert.Equal(on, look(program));
     }
 
     /// <summary>What a mod says about a picture only counts together with that picture</summary>
