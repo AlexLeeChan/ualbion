@@ -72,8 +72,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                 if (entry.Version != texture.Version)
                 {
                     holder.DeviceTexture = null;
-                    entry.Texture?.Dispose();
-                    _cache[texture] = new(entry.Holder, null, texture.Version);
+                    Put(texture, new(entry.Holder, null, texture.Version));
                     Dirty(texture);
                 }
 
@@ -81,7 +80,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
             }
 
             holder = _holderFactory(texture);
-            _cache[texture] = new(new WeakReference<T>(holder), null, texture.Version);
+            Put(texture, new(new WeakReference<T>(holder), null, texture.Version));
             Dirty(texture);
             if (_kept.ContainsKey(texture)) // It is shown before all of it has been sent
             {
@@ -91,6 +90,14 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             return holder;
         }
+    }
+
+    /// <summary>There may be one that nobody has shown for a while, and that hasn't been cleaned up yet. It is given back here, nobody would do it later</summary>
+    void Put(ITexture texture, CacheEntry entry)
+    {
+        if (_cache.TryGetValue(texture, out var old) && old.Texture != entry.Texture)
+            old.Texture?.Dispose();
+        _cache[texture] = entry;
     }
 
     /// <summary>See <see cref="ICardPictures"/></summary>
@@ -152,7 +159,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             var holder = _holderFactory(first.Texture);
             holder.DeviceTexture = first.Result;
-            _cache[first.Texture] = new(new WeakReference<T>(holder), first.Result, first.Version);
+            Put(first.Texture, new(new WeakReference<T>(holder), first.Result, first.Version));
             _kept[first.Texture] = holder;
             _onTheirWay.RemoveAt(0);
             _uploads++;

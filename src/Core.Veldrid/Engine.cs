@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using SixLabors.ImageSharp;
@@ -25,6 +26,7 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
 
     public GraphicsDevice Device { get; private set; }
     GraphicsBackend? _newBackend;
+    volatile bool _haveShadersChanged;
     IRenderSystem _renderSystem;
     bool _done;
     bool _active = true;
@@ -103,7 +105,7 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
         base.Unsubscribed();
     }
 
-    void OnShadersUpdated(object _, EventArgs eventArgs) => _newBackend = Device?.BackendType;
+    void OnShadersUpdated(object _, EventArgs eventArgs) => _haveShadersChanged = true; // Not on our thread, and perhaps in the middle of a renewal
 
     public void Run()
     {
@@ -155,6 +157,11 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
                 : frameCounter.StartFrame();
 
             _frameTimeAverager.AddTime(deltaSeconds);
+            if (_haveShadersChanged)
+            {
+                _haveShadersChanged = false;
+                _newBackend ??= Device.BackendType; // After this frame
+            }
 
             PerfTracker.BeginFrame();
             using (PerfTracker.FrameEvent("Raising begin frame"))
@@ -277,6 +284,7 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
 
             Error($"Failed to create graphics device for {backend}: {ex}");
             Error($"Falling back to {oldBackend}");
+            DestroyAllObjects(); // Perhaps it was there already, and only somebody else had a problem with it
             ChangeBackend(oldBackend.Value, null);
         }
     }
@@ -285,17 +293,28 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
     {
         using (PerfTracker.InfrequentEvent("Destroying objects"))
         {
-            Device?.WaitForIdle();
+            if (Device == null)
+                return;
+
+            Device.WaitForIdle();
             Raise(new DestroyDeviceObjectsEvent());
-            Device?.Dispose();
+            var left = CardObjects.Release(Device);
+            if (left.Count > 0)
+                Warn($"{left.Count} objects of the graphics device had not been given back: {string.Join(", ", left.Distinct().Take(5))}");
+            Device.Dispose();
             Device = null;
         }
     }
 
     public void RenderFrame(bool captureWithRenderDoc)
     {
-        if(_newBackend != null)
-            ChangeBackend(_newBackend.Value, Device?.BackendType);
+        if (_newBackend != null)
+        {
+            var before = Device?.BackendType;
+            DestroyAllObjects();
+            ChangeBackend(_newBackend.Value, before);
+        }
+
         _newBackend = null;
 
         if (captureWithRenderDoc)

@@ -61,7 +61,7 @@ public abstract class ResourceSetHolder : Component, IResourceSetHolder
 
         var layoutSource = Resolve<IResourceLayoutSource>();
         var layout = layoutSource.GetLayout(GetType(), e.Device);
-        _resourceSet = Build(e.Device, layout);
+        _resourceSet = CardObjects.Track(e.Device.ResourceFactory, Build(e.Device, layout));
         _resourceSet.Name = Name;
         if (resub)
             Resubscribe();

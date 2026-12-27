@@ -41,7 +41,7 @@ public sealed class CommandListHolder : Component, ICommandListHolder
         if (CommandList != null)
             Dispose();
 
-        CommandList = e.Device.ResourceFactory.CreateCommandList();
+        CommandList = CardObjects.Track(e.Device.ResourceFactory, e.Device.ResourceFactory.CreateCommandList());
         CommandList.Name = Name;
         Off<PrepareDeviceObjectsEvent>();
     }

@@ -62,8 +62,8 @@ public sealed class ShaderCache(string shaderCachePath) : Component, IShaderCach
             if (entry == null)
                 throw new InvalidOperationException($"No shader could be built for ({vertex.Name}, {fragment.Name}): {compileException}");
 
-            var vertexShader = factory.CreateShader(entry.VertexShader);
-            var fragmentShader = factory.CreateShader(entry.FragmentShader);
+            var vertexShader = CardObjects.Track(factory, factory.CreateShader(entry.VertexShader));
+            var fragmentShader = CardObjects.Track(factory, factory.CreateShader(entry.FragmentShader));
             vertexShader.Name = "S_" + vertex.Name;
             fragmentShader.Name = "S_" + fragment.Name;
             return [vertexShader, fragmentShader];

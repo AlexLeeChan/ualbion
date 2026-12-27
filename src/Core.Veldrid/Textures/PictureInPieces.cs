@@ -56,8 +56,8 @@ sealed class PictureInPieces(ITexture texture) : IDisposable
 
     Texture Create(GraphicsDevice device, PixelFormat format)
     {
-        var result = device.ResourceFactory.CreateTexture(new TextureDescription(
-            (uint)texture.Width, (uint)texture.Height, 1, 1, (uint)texture.ArrayLayers, format, TextureUsage.Sampled, TextureType.Texture2D));
+        var result = CardObjects.Track(device.ResourceFactory, device.ResourceFactory.CreateTexture(new TextureDescription(
+            (uint)texture.Width, (uint)texture.Height, 1, 1, (uint)texture.ArrayLayers, format, TextureUsage.Sampled, TextureType.Texture2D)));
         result.Name = "T_" + texture.Name;
         return result;
     }

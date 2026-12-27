@@ -113,7 +113,7 @@ public class PipelineHolder : Component, IPipelineHolder
                 _resourceLayouts.Select(x => layoutSource.GetLayout(x, device)).ToArray(),
                 outputDescription);
 
-            _pipeline = device.ResourceFactory.CreateGraphicsPipeline(in pipelineDescription);
+            _pipeline = CardObjects.Track(device.ResourceFactory, device.ResourceFactory.CreateGraphicsPipeline(in pipelineDescription));
             _pipeline.Name = Name;
             GC.ReRegisterForFinalize(this);
             Off<PrepareFrameResourcesEvent>();

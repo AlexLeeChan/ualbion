@@ -39,7 +39,7 @@ public class SamplerHolder : Component, ISamplerHolder
         if (Sampler != null)
             Dispose();
 
-        Sampler = gd.ResourceFactory.CreateSampler(new SamplerDescription(
+        Sampler = CardObjects.Track(gd.ResourceFactory, gd.ResourceFactory.CreateSampler(new SamplerDescription(
             _addressModeU,
             _addressModeV,
             _addressModeW,
@@ -49,7 +49,7 @@ public class SamplerHolder : Component, ISamplerHolder
             _minimumLod,
             _maximumLod,
             _lodBias,
-            _borderColor));
+            _borderColor)));
 
         GC.ReRegisterForFinalize(this);
         if (!string.IsNullOrEmpty(_name))

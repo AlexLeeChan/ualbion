@@ -89,10 +89,10 @@ public sealed class MultiBuffer<T> : Component, IBufferHolder<T> where T : unman
 
         if (DeviceBuffer == null)
         {
-            DeviceBuffer = e.Device.ResourceFactory.CreateBuffer(
+            DeviceBuffer = CardObjects.Track(e.Device.ResourceFactory, e.Device.ResourceFactory.CreateBuffer(
                 _usage is BufferUsage.StructuredBufferReadOnly or BufferUsage.StructuredBufferReadWrite 
                     ? new BufferDescription(size, _usage, (uint)Unsafe.SizeOf<T>(), true) 
-                    : new BufferDescription(size, _usage));
+                    : new BufferDescription(size, _usage)));
 
             DeviceBuffer.Name = _name;
         }

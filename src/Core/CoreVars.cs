@@ -31,6 +31,9 @@ public class CoreVars
 
         // #71: gamma correction applied at the final composite. 1.0 = no change (default, vanilla).
         public FloatVar Gamma { get; } = new(Library, "Core.Visual.Gamma", 1.0f);
+
+        /// <summary>For developers: the graphics are built up again when a shader file changes. Read at the start</summary>
+        public BoolVar WatchShaders { get; } = new(Library, "Core.Visual.WatchShaders", false);
     }
 
     public UserVars User { get; } = new();
