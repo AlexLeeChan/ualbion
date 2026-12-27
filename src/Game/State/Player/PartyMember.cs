@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Numerics;
 using UAlbion.Api.Settings;
 using UAlbion.Core.Events;
@@ -15,7 +16,7 @@ public class PartyMember : GameComponent, IPlayer
 {
     readonly CharacterSheet _base;
     IEffectiveCharacterSheet _lastEffective;
-    DateTime _lastChangeTime;
+    long _lastChangeTime;
     float _lerp = 1.0f;
     Func<Vector3> _positionFunc;
 
@@ -53,7 +54,7 @@ public class PartyMember : GameComponent, IPlayer
         if (_lerp >= 1.0f)
             Off<EngineUpdateEvent>();
 
-        var elapsed = (DateTime.Now - _lastChangeTime).TotalSeconds;
+        var elapsed = Stopwatch.GetElapsedTime(_lastChangeTime).TotalSeconds; // Not by the clock on the wall, which can go back
         var oldLerp = _lerp;
 
         var lerpDuration = ReadVar(V.Game.Ui.Transitions.InventoryChangLerpSeconds);
@@ -87,7 +88,7 @@ public class PartyMember : GameComponent, IPlayer
         _lastEffective = Effective;
         Effective = EffectiveSheetCalculator.GetEffectiveSheet(_base, Resolve<IVarSet>(), LoadItem);
         _lastEffective ??= Effective;
-        _lastChangeTime = DateTime.Now;
+        _lastChangeTime = Stopwatch.GetTimestamp();
         _lerp = 0.0f;
         On<EngineUpdateEvent>(EngineUpdate);
     }

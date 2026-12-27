@@ -51,4 +51,5 @@ public enum UAlbionString
     DamagedSavedGame = 47, // Its number
     HdGraphics = 48,
     HdGraphicsWorking = 49,
+    DamagedSavedGames = 50, // Their numbers
 }

@@ -36,7 +36,7 @@ public class SelectionManager : ServiceComponent<ISelectionManager>, ISelectionM
     {
         SayGoodbye();
         foreach (var x in _selection.Front)
-            if (x is IComponent { IsSubscribed: false } component)
+            if (x is IComponent { IsSubscribed: false } component && !_switchedOff.Exists(y => y.TryGetTarget(out var known) && known == component)) // Some never come back, and are met with every picture
                 _switchedOff.Add(new WeakReference<IComponent>(component));
 
         if (_selection.Front.RemoveAll(static x => x is IComponent { IsSubscribed: false }) > 0)

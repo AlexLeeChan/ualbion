@@ -12,6 +12,7 @@ public interface IFileSystem
     bool FileExists(string path);
     bool DirectoryExists(string path);
     /// <summary>When the file was changed for the last time, in the time of this computer. Null if there is none, or if nobody knows</summary>
+    /// <summary>UTC: in the night when the clocks go back, an hour of the local time is there twice</summary>
     DateTime? GetLastWriteTime(string path);
     IEnumerable<string> EnumerateFiles(string path, string filter = null);
     IEnumerable<string> EnumerateDirectories(string path);

@@ -42,7 +42,10 @@ public sealed class SavedGameList(int rowsPerPage)
     }
 
     /// <summary>All of them, the newest first</summary>
-    /// <param name="isSaving">Before them the next empty place. The others aren't listed, one of them is the next as soon as this one is used</param>
+    /// <param name="isSaving">
+    /// Before them the next empty place. The others aren't listed, one of them is the next as soon as this one is used. The last two are never offered: the program writes
+    /// there by itself, without asking, and with a key that doesn't ask either
+    /// </param>
     public static List<Row> Read(IFileSystem disk, IPathResolver resolver, bool isSaving)
     {
         var used = new List<Row>();
@@ -51,14 +54,14 @@ public sealed class SavedGameList(int rowsPerPage)
         {
             if (SavedGameInfo.Load(disk, GetPath(resolver, i)) is { } info)
                 used.Add(new Row(i, info));
-            else
+            else if (i < Autosaver.AutosaveSlot)
                 empty.Add(i);
         }
 
         // Whole seconds, more isn't known of ours either
         var rows = used.OrderByDescending(x => x.Info.SavedAt?.ToUnixTimeSeconds() ?? long.MinValue).ThenBy(x => x.Place).ToList();
-        if (isSaving && empty.Count > 0) // The program writes to the last two by itself, so they come last
-            rows.Insert(0, new Row(empty.OrderBy(x => x >= Autosaver.AutosaveSlot).First(), null));
+        if (isSaving && empty.Count > 0)
+            rows.Insert(0, new Row(empty[0], null));
         return rows;
     }
 

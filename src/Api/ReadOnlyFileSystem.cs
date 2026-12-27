@@ -28,7 +28,7 @@ public class ReadOnlyFileSystem : IFileSystem
     public override string ToString() => $"FileSystem @ {_currentDirectory} (ReadOnly)";
     public IFileSystem Duplicate(string currentDirectory) => new ReadOnlyFileSystem(currentDirectory);
     public bool DirectoryExists(string path)             => Directory.Exists(ToAbsolutePath(path));
-    public DateTime? GetLastWriteTime(string path)       => FileExists(path) ? File.GetLastWriteTime(ToAbsolutePath(path)) : null;
+    public DateTime? GetLastWriteTime(string path)       => FileExists(path) ? File.GetLastWriteTimeUtc(ToAbsolutePath(path)) : null;
     public bool FileExists(string path)                  => File.Exists(ToAbsolutePath(path));
     public Stream OpenRead(string path)                  => File.OpenRead(ToAbsolutePath(path));
     public string ReadAllText(string path)               => File.ReadAllText(ToAbsolutePath(path));

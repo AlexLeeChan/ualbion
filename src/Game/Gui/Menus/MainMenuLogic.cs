@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
+using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
+using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Gui.Menus;
 
@@ -96,9 +100,18 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
             return false;
         }
 
-        // The one on top of the list. If it can't be read, the player is told so, and it is the turn of the next one
+        // The one on top of the list. If it can't be read, the player is told so, and it is the turn of the next one. One sentence, however many there are
+        var damaged = new List<ushort>();
         foreach (var (place, _) in games)
         {
+            if (!SavedGameInfo.IsReadable(Resolve<IFileSystem>(), Assets, GetPath(place)))
+            {
+                damaged.Add(place);
+                continue;
+            }
+
+            await TellDamaged(damaged);
+            damaged.Clear();
             var loading = RaiseA(new LoadGameEvent(place));
             if (!IsProgramStart)
                 return false;
@@ -106,7 +119,18 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
             await loading; // Until he has read it
         }
 
+        await TellDamaged(damaged);
         return true;
+    }
+
+    async AlbionTask TellDamaged(List<ushort> places)
+    {
+        const int most = 6;
+        if (places.Count == 0)
+            return;
+
+        var numbers = string.Join(", ", places.Take(most)) + (places.Count > most ? "..." : "");
+        await RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)(places.Count == 1 ? Base.UAlbionString.DamagedSavedGame : Base.UAlbionString.DamagedSavedGames), numbers)));
     }
 
     public async AlbionTask<bool> TellNoSavedGames()

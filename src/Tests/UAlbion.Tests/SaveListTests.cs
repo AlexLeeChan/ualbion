@@ -5,10 +5,12 @@ using System.Linq;
 using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
 using UAlbion.Game.Events;
+using UAlbion.Game.Gui;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Gui.Dialogs;
 using UAlbion.Game.Gui.Menus;
@@ -110,17 +112,20 @@ public sealed class SaveListTests : IDisposable
         Assert.Equal(8, Places(false)[0]);
     }
 
-    /// <summary>All 99 places can be used one after the other, those for the automatic ones at the very end</summary>
+    /// <summary>97 places can be used one after the other, but not those for the automatic ones</summary>
     [GameDataFact]
     public void AllPlacesCanBeUsed()
     {
-        for (int i = 1; i <= 99; i++)
+        for (int i = 1; i <= 97; i++)
         {
             Assert.Equal(i, Places(true)[0]);
             Save(i, Noon.AddMinutes(i));
         }
 
-        Assert.Equal(Enumerable.Range(1, 99).Reverse(), Places(true)); // No new one any more
+        Assert.Equal(Enumerable.Range(1, 97).Reverse(), Places(true)); // No new one any more: nobody is asked before 98 and 99 are written
+        Save(98, Noon.AddMinutes(98));
+        Save(99, Noon.AddMinutes(99));
+        Assert.Equal(Enumerable.Range(1, 99).Reverse(), Places(true));
         var menu = Open(true);
         Assert.Equal(Enumerable.Range(90, 10).Reverse(), Numbers(menu));
         _game.Type(Key.End);
@@ -294,6 +299,24 @@ public sealed class SaveListTests : IDisposable
         Assert.Equal((ushort?)3, loaded);
     }
 
+    /// <summary>The list of what was switched off under the pointer doesn't grow while a window is open</summary>
+    [GameDataFact]
+    public void NothingGrowsWhileTheListIsOpen()
+    {
+        Save(1, Noon);
+        var selection = _game.Exchange.Resolve<ISelectionManager>();
+        var field = selection.GetType().GetField("_switchedOff", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        foreach (var open in new Func<Component>[] { () => Open(false), () => { var options = new OptionsMenu(); _game.Exchange.Attach(options); return options; } })
+        {
+            var menu = open();
+            _game.Frames(20);
+            int before = ((System.Collections.ICollection)field.GetValue(selection))!.Count;
+            _game.Frames(200);
+            Assert.True(((System.Collections.ICollection)field.GetValue(selection))!.Count <= before + 1, $"{before} > {((System.Collections.ICollection)field.GetValue(selection))!.Count}");
+            menu.Remove();
+        }
+    }
+
     public static TheoryData<string> Damages => ["empty", "one byte", "a few bytes", "half", "the last byte", "other bytes"];
 
     void Damage(int n, string how)
@@ -360,13 +383,13 @@ public sealed class SaveListTests : IDisposable
             var messages = new List<ShowMessageEvent>();
             game.Exchange.Attach(new AdHocComponent("messages", x => x.On<ShowMessageEvent>(messages.Add)));
             PressContinue(game);
-            Assert.Equal([(ushort)3], loads);
+            Assert.Empty(loads);
             Assert.Single(Texts(game));
             Assert.Contains(" 3 ", string.Concat(messages[0].Text.GetBlocks().Select(x => x.Text)), StringComparison.Ordinal);
             Assert.False(game.Game.State.Loaded);
             game.Raise(new DismissMessageEvent());
             game.Frames(20);
-            Assert.Equal([(ushort)3, (ushort)5], loads);
+            Assert.Equal([(ushort)5], loads);
             Assert.True(game.Game.State.Loaded);
             Assert.Equal((Game.Scenes.SceneId.World2D, false), (game.Game.Scene, IsMenuThere(game)));
             Assert.Empty(Texts(game));
@@ -384,15 +407,11 @@ public sealed class SaveListTests : IDisposable
         {
             var (game, loads) = StartProgram(isModern);
             PressContinue(game);
-            for (int i = 0; i < 2; i++)
-            {
-                Assert.False(IsMenuThere(game));
-                Assert.Single(Texts(game));
-                game.Raise(new DismissMessageEvent());
-                game.Frames(3);
-            }
-
-            Assert.Equal(2, loads.Count);
+            Assert.False(IsMenuThere(game));
+            Assert.Single(Texts(game)); // One for all of them
+            game.Raise(new DismissMessageEvent());
+            game.Frames(3);
+            Assert.Empty(loads);
             Assert.False(game.Game.State.Loaded);
             Assert.Empty(Texts(game));
             Assert.True(IsMenuThere(game));
@@ -463,5 +482,85 @@ public sealed class SaveListTests : IDisposable
         _game.Type(Key.PageDown);
         _game.Type(Key.Return);
         Assert.Equal((ushort?)expected[14], _closed);
+
+        // With the mouse, also on the second page
+        for (int row = 0; row < 14; row++)
+        {
+            var menu = Open(isSaving, true);
+            if (row >= 7) _game.Type(Key.PageDown);
+            Draw(menu);
+            var place = PlaceOfSlot(menu, row % 7);
+            _game.Point((place.X + 3, place.Y)); // It has to move
+            Draw(menu);
+            _game.Point(place);
+            Draw(menu);
+            _game.Click();
+            Assert.True(_isClosed && _closed == expected[row], $"row {row} with the mouse: {_closed}");
+        }
+    }
+
+    void Draw(Component menu) { for (int i = 0; i < 2; i++) ((IUiElement)menu).Render(_game.Window is var w ? new Rectangle(0, 0, w.UiWidth, w.UiHeight) : default, 100, null); }
+
+    (int X, int Y) PlaceOfSlot(Component menu, int n)
+    {
+        var slot = ((System.Collections.IList)menu.GetType().GetField("_slots", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(menu))![n]!;
+        var member = slot.GetType().GetField("Rect") is { } f ? f.GetValue(slot) : slot.GetType().GetProperty("Rect")!.GetValue(slot);
+        var r = (Rectangle)member!;
+        var place = _game.Window.PixelToUi(new System.Numerics.Vector2(r.X + r.Width / 2f, r.Y + r.Height / 2f));
+        return ((int)place.X, (int)place.Y);
+    }
+
+    /// <summary>The button is pressed on one row, something is saved, the rows move, and the button is released: that is none of them</summary>
+    [GameDataFact]
+    public void APressBeforeSomethingIsSavedDoesNotCountInTheModernMenu()
+    {
+        for (int i = 1; i <= 5; i++)
+            Save(i, Noon.AddYears(-1).AddHours(i));
+
+        var menu = Open(false, true);
+        Draw(menu);
+        var place = PlaceOfSlot(menu, 2);
+        _game.Point((place.X + 3, place.Y));
+        Draw(menu);
+        _game.Point(place);
+        _game.Press();
+        _game.Raise(new SaveGameEvent(50, "somebody else"));
+        Draw(menu);
+        _game.Release();
+        Assert.False(_isClosed, $"{_closed}");
+        _game.Click();
+        Assert.Equal((ushort?)4, _closed); // The row that is there now
+    }
+
+    /// <summary>Somebody moves with the keys and then clicks, without having moved the mouse: the row under the mouse counts, not the light one</summary>
+    [GameDataFact]
+    public void AClickMeansTheRowUnderTheMouse()
+    {
+        for (int i = 1; i <= 9; i++)
+            Save(i, Noon.AddHours(i));
+
+        var menu = Open(false);
+        _game.Point(PlaceOf(Rows(menu)[5].Button));
+        _game.Type(Key.Home);
+        _game.Type(Key.Down);
+        Assert.Equal(1, Light(menu));
+        _game.Click();
+        Assert.Equal((ushort?)4, _closed);
+    }
+
+    /// <summary>On the last Sunday of October the hour from two to three is there twice. The later one is the newest, whatever the clock on the wall says</summary>
+    [GameDataFact]
+    public void TheNightWhenTheClocksGoBack()
+    {
+        Save(1, new DateTimeOffset(2026, 10, 25, 2, 50, 0, TimeSpan.FromHours(2)), "summer");
+        Save(2, new DateTimeOffset(2026, 10, 25, 2, 10, 0, TimeSpan.FromHours(1)), "winter");
+        Assert.Equal([2, 1], Places(false));
+        Assert.Equal(new[] { "02:10", "02:50" }, SavedGameList.Read(_disk, _resolver, false).Select(x => x.Info.DescribeTime(new DateTime(2026, 10, 25), "HH:mm", "yyyy")));
+
+        // The same without our files: by the time that Windows keeps
+        foreach (int n in new[] { 1, 2 }) File.Delete(Slot(n) + ".time");
+        File.SetLastWriteTimeUtc(Slot(1), new DateTime(2026, 10, 25, 0, 50, 0, DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(Slot(2), new DateTime(2026, 10, 25, 1, 10, 0, DateTimeKind.Utc));
+        Assert.Equal([2, 1], Places(false));
     }
 }

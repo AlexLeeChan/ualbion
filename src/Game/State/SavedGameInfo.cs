@@ -44,7 +44,25 @@ public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? Elap
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { } // Then that of the file has to do
 
-        return disk.GetLastWriteTime(savePath);
+        return disk.GetLastWriteTime(savePath) is { } written ? new DateTimeOffset(written).ToLocalTime() : null;
+    }
+
+    /// <summary>
+    /// Can it be loaded? One in a format of the future counts as well: whoever loads it is told what is the matter with it
+    /// </summary>
+    public static bool IsReadable(IFileSystem disk, IAssetManager assets, string savePath)
+    {
+        ArgumentNullException.ThrowIfNull(disk);
+        ArgumentNullException.ThrowIfNull(assets);
+        try
+        {
+            using (var file = disk.OpenRead(savePath))
+                if (SavedGame.ReadMark(file) > SavedGame.CurrentMark)
+                    return true;
+
+            return assets.LoadSavedGame(savePath) != null;
+        }
+        catch (Exception e) when (!UAlbion.Core.CoreUtil.IsCriticalException(e)) { return false; }
     }
 
     /// <summary>Null if there is none</summary>
