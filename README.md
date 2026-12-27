@@ -8,7 +8,8 @@ A new program for the 1995 RPG **Albion**, for today's Windows and without DOSBo
 - **The rules are those of the original:** fights, magic, trade, training, rest, time, people with daily plans, all 176 maps.
 - **No known fault stops you from playing or finishing the game.** What is still open is small and listed [below](#known-gaps).
 - **Better than the original where it was broken:** its known faults are repaired, saving is safe even if the program is interrupted.
-- **Comfort of today:** full screen, sizes of map and figures, quick save, walking by click, a small map in 3D, support for HD graphics.
+- **HD graphics:** HD mods can replace every kind of picture in the game, and **F11 switches between HD and the original during the game**, usually without any wait.
+- **Comfort of today:** full screen, sizes of map and figures, quick save, walking by click, a small map in 3D.
 
 Prerequisites:
 * [.NET 9](https://docs.microsoft.com/en-us/dotnet/core/install/)
@@ -30,7 +31,8 @@ What is different from leloch's version:
 - **Sound and films:** ambient songs, sounds of places and people, and a player for the intro and the credits (Smacker)
 - **Saved games:** written beside the old file before they replace it, with date and time in the list. The original can still load them
 - **Languages:** English, German and French if you have those editions, Czech letters, and a tool for translators (`src/Tools/Translation`)
-- **Display:** full screen, sizes of the map and of the figures, larger replacement pictures in mods (F11 switches them if there are any)
+- **HD graphics:** larger pictures from mods for land, dungeons, people, fights, items and windows, switched by F11 (see [HD graphics](#hd-graphics))
+- **Display:** full screen, sizes of the map and of the figures
 
 Known faults of the original are repaired where they were found.
 
@@ -82,6 +84,18 @@ Not from the original, and there for comfort: walking by click, quick save and l
 Ideas that aren't done: a built-in editor for the game's data (there are only beginnings of it), justified text.
 
 Much of this list was built by Cam Sinclair and leloch; their notes on the rules of the original are in [`docs/re`](docs/re).
+
+## HD graphics
+
+The game supports HD mods: mods with larger pictures in place of the original ones, in true colour or with the palette of the game.
+
+- **Everything can be replaced:** tiles of the 2D maps, walls, floors, objects and skies of the 3D maps, people, monsters, battle views, portraits, items, full-screen pictures and the windows themselves.
+- **F11 switches between HD and original during the game.** Both sets are kept ready in memory, so you see the same moment in the other graphics; only in the first seconds on a new map it may take up to a second. The same switch is in the options as "HD graphics".
+- **The size is up to the mod:** four times as wide and high works well. The rules, the sizes on the screen and the saved games stay the same.
+- **Palettes still work:** night, poison and other colour changes of the original also colour the HD pictures.
+- **A mod needn't be complete.** What it doesn't have is shown as in the original.
+
+No HD pictures are in this repository, as they are made from the pictures of the game. How to make a mod from your own copy is described in [`mods/HD`](mods/HD/README.md).
 
 ## Getting started
 
