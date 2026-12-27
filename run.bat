@@ -14,9 +14,7 @@ dotnet run --project src\Tools\Exporter
 goto end
 
 :build
-dotnet build -c Release src\ualbion.full.sln
-copy /Y %BINDIR%\native\win-x64\SDL2.dll %BINDIR%
-copy /Y deps\veldrid-spirv\bin\Debug\libveldrid-spirv.dll %BINDIR%
+dotnet build -c Release src\ualbion.sln
 pushd %BINDIR%
 goto end
 
@@ -25,8 +23,7 @@ set UALBION_PUB=%BINDIR%\publish
 if not exist %UALBION_PUB% goto l1
 RD /S /Q %UALBION_PUB%
 :l1
-dotnet publish -c Release src\ualbion.nodeps.sln
-::copy libveldrid-spirv.dll %UALBION_PUB%
+dotnet publish -c Release src\UAlbion\UAlbion.csproj
 pushd %UALBION_PUB%
 goto end
 
