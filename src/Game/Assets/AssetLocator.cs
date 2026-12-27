@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using SerdesNet;
@@ -11,7 +12,7 @@ namespace UAlbion.Game.Assets;
 
 public sealed class AssetLocator : ServiceComponent<IAssetLocator>, IAssetLocator
 {
-    readonly Dictionary<string, string> _hashCache = [];
+    readonly ConcurrentDictionary<string, string> _hashCache = new(); // Several threads read
     IAssetLoaderRegistry _assetLoaderRegistry;
     IContainerRegistry _containerRegistry;
 
