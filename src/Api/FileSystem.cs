@@ -37,33 +37,75 @@ public class FileSystem : IFileSystem
     public IEnumerable<string> ReadAllLines(string path)  => File.ReadAllLines(ToAbsolutePath(path));
     public byte[] ReadAllBytes(string path)               => File.ReadAllBytes(ToAbsolutePath(path));
     public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) => File.WriteAllBytes(ToAbsolutePath(path), bytes);
-    public void WriteSafely(string path, ReadOnlySpan<byte> bytes)
+    public void Exchange(string source, string target) => File.Move(ToAbsolutePath(source), ToAbsolutePath(target), true);
+    public SafeWriting WriteSafely(string path, ReadOnlySpan<byte> bytes)
     {
         path = ToAbsolutePath(path);
-        var beside = path + ".new"; // In the same folder, there Windows exchanges it in one step
-        try
+        var copy = WriteCopy(path, bytes);
+        for (int i = 0; i < 16; i++) // One second, as Windows takes more than 60 ms for these 50. The picture stands still meanwhile
         {
-            using (var file = new FileStream(beside, FileMode.Create, FileAccess.Write))
+            try
             {
-                file.Write(bytes);
-                file.Flush(true); // On the disk, not only in the memory of Windows
+                File.Move(copy, path, true);
+                return SafeWriting.Exchanged;
             }
-
-            for (int i = 0; i < 40; i++)
-            {
-                try
-                {
-                    File.Move(beside, path, true);
-                    return;
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); } // A scanner or a backup has it for a moment
-            }
-
-            // Somebody has it all the time, but perhaps lets others write. Better this way than not at all: the whole one is beside it until this is done. If it can't be done either, it is told
-            File.WriteAllBytes(path, bytes);
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); } // A scanner or a backup has it for a moment
         }
-        finally { File.Delete(beside); } // Nothing to do if it has its place
+
+        FileStream file;
+        try { file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); }
+        catch
+        {
+            File.Delete(copy); // Nobody has touched the old one
+            throw;
+        }
+
+        // From here on until the end the copy may be the only whole one, so it stays if anything goes wrong. It isn't emptied first either
+        using (file)
+        {
+            file.Write(bytes);
+            file.SetLength(bytes.Length);
+            file.Flush(true);
+        }
+
+        File.Delete(copy);
+        return SafeWriting.Direct;
     }
+
+    /// <summary>In the same folder, there Windows exchanges it in one step. On the disk, not only in the memory of Windows</summary>
+    static string WriteCopy(string path, ReadOnlySpan<byte> bytes)
+    {
+        Exception fault = null;
+        foreach (var copy in SafeFile.CopiesOf(path))
+        {
+            FileStream file;
+            try { file = new FileStream(copy, FileMode.Create, FileAccess.Write); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) // Somebody has an old one, or it is read-only
+            {
+                fault = e;
+                continue;
+            }
+
+            try
+            {
+                using (file)
+                {
+                    file.Write(bytes);
+                    file.Flush(true);
+                }
+
+                return copy;
+            }
+            catch
+            {
+                File.Delete(copy); // The disk is full. Half a copy is of no use to anybody
+                throw;
+            }
+        }
+
+        throw new IOException($"Nothing can be written beside {path}: {fault?.Message}", fault);
+    }
+
     public IEnumerable<string> EnumerateFiles(string path, string filter = null)
         => filter == null ? Directory.EnumerateFiles(ToAbsolutePath(path)) : Directory.EnumerateFiles(ToAbsolutePath(path), filter);
     public IEnumerable<string> EnumerateDirectories(string path) => Directory.EnumerateDirectories(ToAbsolutePath(path));

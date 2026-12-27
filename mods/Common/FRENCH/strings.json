@@ -48,5 +48,7 @@
   "47": "La sauvegarde %s est endommagée et ne peut pas être lue.",
   "48": "Graphismes HD",
   "49": "Graphismes HD : un instant",
-  "50": "Les sauvegardes %s sont endommagées et ne peuvent pas être lues."
+  "50": "Les sauvegardes %s sont endommagées et ne peuvent pas être lues.",
+  "51": "La partie n'a pas pu être sauvegardée à l'emplacement %s. Le disque est peut-être plein, ou un autre programme utilise le fichier.",
+  "52": "La partie est sauvegardée. Un autre programme utilisait le fichier."
 }

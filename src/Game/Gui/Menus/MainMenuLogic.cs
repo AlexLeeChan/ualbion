@@ -35,11 +35,12 @@ public interface IMainMenuLogic
 public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogic
 {
     int _savedSteps = -1; // When the game that is running was saved
+    bool _isTold; // It couldn't be saved, and he knows it
     bool _hasSeenIntro;
 
     public MainMenuLogic()
     {
-        On<SaveGameEvent>(_ => _savedSteps = CurrentStep);
+        On<GameSavedEvent>(_ => _savedSteps = CurrentStep);
         OnAsync<ProgramStartEvent>(async e =>
         {
             Raise(new SetSceneEvent(Scenes.SceneId.MainMenu));
@@ -93,6 +94,7 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
 
     public async AlbionTask<bool> ContinueLastGame()
     {
+        SavedGameInfo.MendAll(Resolve<IFileSystem>(), Assets, Resolve<IPathResolver>(), x => Warn(x));
         var games = SavedGameList.Read(Resolve<IFileSystem>(), Resolve<IPathResolver>(), false);
         if (games.Count == 0)
         {
@@ -163,8 +165,15 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
             return true;
 
         // The original keeps a game that hasn't been saved in a place of its own. Here that is the place of the automatic saves.
-        if (TryResolve<IGameState>() is { CanSave: true } && _savedSteps != CurrentStep)
-            Raise(new SaveGameEvent(Autosaver.AutosaveSlot, Assets.LoadStringSafe(Base.UAlbionString.Autosave)));
+        if (TryResolve<IGameState>() is { CanSave: true } && _savedSteps != CurrentStep && !_isTold)
+        {
+            await RaiseA(new SaveGameEvent(Autosaver.AutosaveSlot, Assets.LoadStringSafe(Base.UAlbionString.Autosave)));
+            if (_savedSteps != CurrentStep) // He has just been told. Perhaps another place works, or he ends it all the same
+            {
+                _isTold = true;
+                return true;
+            }
+        }
 
         Raise(new QuitEvent());
         return false;

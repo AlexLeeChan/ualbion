@@ -48,5 +48,7 @@
   "47": "Saved game %s is damaged and can't be read.",
   "48": "HD graphics",
   "49": "HD graphics: one moment",
-  "50": "The saved games %s are damaged and can't be read."
+  "50": "The saved games %s are damaged and can't be read.",
+  "51": "The game could not be saved in place %s. Perhaps the disk is full, or another program is using the file.",
+  "52": "The game is saved. Another program was using the file."
 }

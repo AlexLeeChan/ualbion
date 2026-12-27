@@ -853,10 +853,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         SavedGame loaded;
         try
         {
-            if (GetFormat(IdToPath(id)) is var format && format > SavedGame.CurrentMark) // Before anything of it is read
+            var path = SavedGameInfo.Mend(Resolve<IFileSystem>(), Assets, IdToPath(id), x => Warn(x));
+            if (GetFormat(path) is var format && format > SavedGame.CurrentMark) // Before anything of it is read
                 return RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.NewerSavedGame, $"{format}", $"{SavedGame.CurrentMark}")));
 
-            loaded = Assets.LoadSavedGame(IdToPath(id));
+            loaded = Assets.LoadSavedGame(path);
             if (loaded == null && Resolve<IFileSystem>().FileExists(IdToPath(id)))
                 throw new FormatException("see above");
         }
@@ -1178,20 +1179,39 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         // go through the SpriteId path (which throws). Defaults to TwoD if no map is loaded.
         var npcMapType = TryResolve<IMapManager>()?.Current?.MapType ?? UAlbion.Formats.Assets.Maps.MapType.TwoD;
         var path = IdToPath(id);
-        WriteSave(disk, path, spellManager, npcMapType);
+        SafeWriting how;
+        try { how = WriteSave(disk, path, spellManager, npcMapType); }
+        catch (Exception ex) when (!UAlbion.Core.CoreUtil.IsCriticalException(ex)) // What was there before still is, or a copy of this one
+        {
+            Error($"The game could not be saved in place {id}: {ex.Message}");
+            await RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SaveFailed, $"{id}")));
+            return;
+        }
+
         SaveDiscoveredWords(disk, path);
         try { SavedGameInfo.WriteTime(disk, path, DateTimeOffset.Now); }
         catch (Exception ex) { Error($"The time of the saved game could not be written: {ex.Message}"); } // It has its own
         Raise(new GameSavedEvent());
+        if (how != SafeWriting.Direct)
+            return;
+
+        Warn($"The saved game in place {id} was in use all the time, it has been written over");
+        var text = Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SavedWhileInUse);
+        if (id == Autosaver.AutosaveSlot) Raise(new DescriptionTextEvent(text)); // Nobody has asked for it, and it may be so on every map
+        else await RaiseA(new ShowMessageEvent(text));
     }
 
-    void WriteSave(IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
+    SafeWriting WriteSave(IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
     {
         // First all of it into the memory: the saved game that is there may be the only one, and whatever goes wrong here mustn't cost it
         using var stream = new System.IO.MemoryStream();
         using (var aw = AlbionSerdes.CreateWriter(stream))
             Serialise(aw, disk, path, spellManager, npcMapType);
-        disk.WriteSafely(path, stream.ToArray());
+
+        // The next copy gets the name of the one that is there, and that may be all that is left of this place
+        if (SavedGameInfo.Mend(disk, Assets, path, x => Warn(x)) != path)
+            throw new System.IO.IOException("the only whole one is a copy beside it, and that can't take its place now");
+        return disk.WriteSafely(path, stream.ToArray());
     }
 
     void Serialise(SerdesNet.ISerdes aw, IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)

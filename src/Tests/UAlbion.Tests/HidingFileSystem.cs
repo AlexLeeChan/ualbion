@@ -39,11 +39,14 @@ sealed class HidingFileSystem(IFileSystem disk, Func<string, bool> isHidden, Tes
     public IEnumerable<string> ReadAllLines(string path) => disk.ReadAllLines(path);
     public byte[] ReadAllBytes(string path) => isHidden(disk.ToAbsolutePath(path)) ? throw new FileNotFoundException(path) : IsSettings(path) ? System.Text.Encoding.UTF8.GetBytes(settings.Text) : IsDamaged?.Invoke(path) == true ? ReadHalf(path) : disk.ReadAllBytes(path);
     public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) { IsEmptied?.Invoke(path); disk.WriteAllBytes(path, bytes); }
-    public void WriteSafely(string path, ReadOnlySpan<byte> bytes)
+    public SafeWriting WriteSafely(string path, ReadOnlySpan<byte> bytes)
     {
-        if (IsSettings(path)) settings.Text = System.Text.Encoding.UTF8.GetString(bytes);
-        else disk.WriteSafely(path, bytes);
+        if (!IsSettings(path)) return disk.WriteSafely(path, bytes);
+        settings.Text = System.Text.Encoding.UTF8.GetString(bytes);
+        return SafeWriting.Exchanged;
     }
+
+    public void Exchange(string source, string target) => disk.Exchange(source, target);
     public string ToAbsolutePath(string path) => disk.ToAbsolutePath(path);
 }
 

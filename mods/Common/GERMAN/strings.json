@@ -48,5 +48,7 @@
   "47": "Der Spielstand %s ist beschädigt und lässt sich nicht lesen.",
   "48": "HD-Grafik",
   "49": "HD-Grafik: einen Moment",
-  "50": "Die Spielstände %s sind beschädigt und lassen sich nicht lesen."
+  "50": "Die Spielstände %s sind beschädigt und lassen sich nicht lesen.",
+  "51": "Das Spiel konnte auf Platz %s nicht gespeichert werden. Vielleicht ist der Datenträger voll, oder ein anderes Programm benutzt die Datei.",
+  "52": "Das Spiel ist gespeichert. Ein anderes Programm hat die Datei benutzt."
 }

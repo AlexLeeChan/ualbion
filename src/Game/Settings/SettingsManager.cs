@@ -177,6 +177,18 @@ public class SettingsManager : GameComponent, ISettings
     }
 
     // When the first load happens there will only be settings, no underlying config as the asset system hasn't been set up yet.
+    /// <summary>If they can't be read, a copy that is still beside them (<see cref="IFileSystem.WriteSafely"/>), otherwise none. That is no reason not to start</summary>
+    VarSet Read(string path, IFileSystem disk, IJsonUtil jsonUtil)
+    {
+        foreach (var x in SafeFile.CopiesOf(path).Prepend(path).Where(disk.FileExists))
+        {
+            try { return VarSetLoader.Load(VarSetName, x, disk, jsonUtil); }
+            catch (Exception e) when (e is JsonException or System.IO.IOException or UnauthorizedAccessException) { Error($"The settings in {x} can't be read: {e.Message}"); }
+        }
+
+        return null;
+    }
+
     // After the mods are loaded, Reload() is called manually to ensure that the values from config.json etc come through.
     public void Reload()
     {
@@ -185,9 +197,9 @@ public class SettingsManager : GameComponent, ISettings
         var jsonUtil = Resolve<IJsonUtil>();
         var path = pathResolver.ResolvePath(UserPath);
 
-        if (disk.FileExists(path))
+        if (Read(path, disk, jsonUtil) is { } saved)
         {
-            _set = VarSetLoader.Load(VarSetName, path, disk, jsonUtil);
+            _set = saved;
 
             // Note: If version doesn't match discard old config and go back to defaults.
             // This is just to clear out any bad entries from before the format was stabilised,

@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Security.Cryptography;
 using UAlbion.Api;
+using UAlbion.Config;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Save;
 
@@ -63,6 +65,55 @@ public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? Elap
             return assets.LoadSavedGame(savePath) != null;
         }
         catch (Exception e) when (!UAlbion.Core.CoreUtil.IsCriticalException(e)) { return false; }
+    }
+
+    /// <summary>
+    /// Has the writing of this game not come to its end, e.g. as the program was gone? Then there is a copy beside it (<see cref="IFileSystem.WriteSafely"/>). If the saved game itself can't be read, a whole
+    /// copy takes its place, otherwise nobody needs it any more. Costs nothing if there is none
+    /// </summary>
+    /// <param name="tell">What has been done</param>
+    /// <returns>What is to be read: the saved game, or the copy if it can't take its place</returns>
+    public static string Mend(IFileSystem disk, IAssetManager assets, string savePath, Action<string> tell)
+    {
+        ArgumentNullException.ThrowIfNull(disk);
+        ArgumentNullException.ThrowIfNull(tell);
+        var copies = SafeFile.CopiesOf(savePath).Where(disk.FileExists).ToList();
+        if (copies.Count == 0)
+            return savePath;
+
+        try
+        {
+            if (disk.FileExists(savePath) && IsReadable(disk, assets, savePath))
+            {
+                foreach (var x in copies)
+                    disk.DeleteFile(x);
+                return savePath;
+            }
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return savePath; } // It doesn't hurt anybody
+
+        var copy = copies.Where(x => IsReadable(disk, assets, x)).OrderByDescending(x => disk.GetLastWriteTime(x)).FirstOrDefault();
+        if (copy == null)
+            return savePath;
+
+        try
+        {
+            disk.Exchange(copy, savePath);
+            tell($"{savePath} could not be read, its writing had been interrupted. The copy that was beside it has taken its place");
+            return savePath;
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            tell($"{savePath} can't be read, the copy beside it is read instead. It can't take its place: {e.Message}");
+            return copy;
+        }
+    }
+
+    /// <summary>All of them, before they are listed</summary>
+    public static void MendAll(IFileSystem disk, IAssetManager assets, IPathResolver resolver, Action<string> tell)
+    {
+        for (int i = 1; i <= SavedGameList.HighestPlace; i++)
+            Mend(disk, assets, SavedGameList.GetPath(resolver, i), tell);
     }
 
     /// <summary>Null if there is none</summary>

@@ -99,6 +99,7 @@ public class ModernSaveMenu : QuestionDialog
 
     void Load()
     {
+        SavedGameInfo.MendAll(Resolve<IFileSystem>(), Assets, Resolve<IPathResolver>(), x => Warn(x));
         _list.Load(Resolve<IFileSystem>(), Resolve<IPathResolver>(), _saveMode);
         LoadSlots();
     }

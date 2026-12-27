@@ -52,4 +52,6 @@ public enum UAlbionString
     HdGraphics = 48,
     HdGraphicsWorking = 49,
     DamagedSavedGames = 50, // Their numbers
+    SaveFailed = 51, // The number of the place
+    SavedWhileInUse = 52,
 }

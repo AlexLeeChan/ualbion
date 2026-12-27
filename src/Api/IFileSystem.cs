@@ -25,7 +25,21 @@ public interface IFileSystem
     byte[] ReadAllBytes(string path);
     void WriteAllBytes(string path, ReadOnlySpan<byte> bytes);
 
-    /// <summary>For what the player would miss. However the program ends in that moment: either all of it is there afterwards, or what was there before</summary>
-    void WriteSafely(string path, ReadOnlySpan<byte> bytes) => WriteAllBytes(path, bytes);
+    /// <summary>
+    /// For what the player would miss. However the program ends in that moment, and whatever fails: there is always a whole one, that of before, the new one, or a copy beside it
+    /// (<see cref="SafeFile.CopiesOf"/>). An exception says that the new one isn't in its place
+    /// </summary>
+    SafeWriting WriteSafely(string path, ReadOnlySpan<byte> bytes)
+    {
+        WriteAllBytes(path, bytes);
+        return SafeWriting.Exchanged;
+    }
+
+    /// <summary>In one step. What was there before is gone</summary>
+    void Exchange(string source, string target)
+    {
+        WriteAllBytes(target, ReadAllBytes(source));
+        DeleteFile(source);
+    }
     string ToAbsolutePath(string path);
 }
