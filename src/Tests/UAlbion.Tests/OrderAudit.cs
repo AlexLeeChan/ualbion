@@ -222,7 +222,7 @@ public class OrderAudit
         ["menu of the map, then the backpack"] = g => { g.Point((180, 90)); g.Click(MouseButton.Right); g.Frames(4); g.Raise(new InventoryOpenEvent(Base.PartyMember.Tom)); g.Frames(4); g.Raise(new InventoryCloseEvent()); g.Raise(new CloseWindowEvent()); },
         ["right button held, backpack"] = g => { g.Point((180, 90)); g.Press(MouseButton.Right); g.Frames(20); g.Raise(new InventoryOpenEvent(Base.PartyMember.Tom)); g.Frames(4); g.Release(MouseButton.Right); g.Raise(new InventoryCloseEvent()); },
         ["right button held, main menu"] = g => { g.Point((180, 90)); g.Press(MouseButton.Right); g.Frames(20); g.Raise(new PushSceneEvent(SceneId.MainMenu)); g.Frames(4); g.Release(MouseButton.Right); g.Raise(new PopSceneEvent()); },
-        ["right button held, message"] = g => { g.Point((180, 90)); g.Press(MouseButton.Right); g.Frames(20); g.Raise(new ShowMessageEvent(Base.SystemText.InvMsg_ThisIsAVitalItem)); g.Frames(4); g.Release(MouseButton.Right); g.Raise(new DismissMessageEvent()); },
+        ["right button held, message"] = g => { g.Point((180, 90)); g.Press(MouseButton.Right); g.Frames(20); g.Raise(new ShowMessageEvent(Base.SystemText.InvMsg_ThisIsAVitalItem)); g.Frames(4); g.Release(MouseButton.Right); g.Raise(new DismissMessageEvent()); g.Frames(3); g.Raise(new CloseWindowEvent()); },
         ["left button held on a button of the backpack"] = g => { g.Raise(new InventoryOpenEvent(Base.PartyMember.Tom)); g.Point((318, 173)); g.Press(); g.Frames(2); g.Raise(new InventoryCloseEvent()); g.Frames(2); g.Release(); },
         ["message"] = g => { g.Raise(new ShowMessageEvent(Base.SystemText.InvMsg_ThisIsAVitalItem)); g.Frames(4); g.Raise(new DismissMessageEvent()); },
         ["question"] = g => { Ask(g, new YesNoPromptEvent(new StringId(Base.SystemText.InvMsg_ReallyThrowThisItemAway))); g.Frames(4); g.Raise(new RespondEvent(2)); },
@@ -240,7 +240,7 @@ public class OrderAudit
         ["save"] = g => { g.Raise(new SaveGameEvent(97, "x")); g.Frames(4); },
         ["map of the dungeon"] = g => { g.Raise(new ShowAutomapEvent()); g.Frames(6); g.Point((3, 3)); g.Frames(4); g.Raise(new ShowAutomapEvent()); },
         ["map of the dungeon, main menu"] = g => { g.Raise(new ShowAutomapEvent()); g.Frames(6); g.Raise(new PushSceneEvent(SceneId.MainMenu)); g.Frames(3); g.Raise(new PopSceneEvent()); g.Frames(3); g.Raise(new ShowAutomapEvent()); },
-        ["member goes and comes"] = g => { Begin(g, "remove_party_member PartyMember.Mellthas"); g.Frames(4); Begin(g, "add_party_member PartyMember.Mellthas"); g.Frames(4); },
+        ["member goes and comes"] = g => { Begin(g, "remove_party_member PartyMember.Mellthas"); g.Frames(4); for (int i = 0; i < 5; i++) { g.Raise(new DismissMessageEvent()); g.Frame(); g.Raise(new InventoryCloseEvent()); g.Frame(); g.Raise(new RespondEvent(1)); g.Frame(); } Begin(g, "add_party_member PartyMember.Mellthas"); g.Frames(4); },
     };
 
     public static TheoryData<string> PlaceNames => ["2D", "3D"];
@@ -270,12 +270,13 @@ public class OrderAudit
                     a = b;
                 }
 
+                var before = game.Game.Scene;
                 trip(game);
                 game.Frames(3); game.Point(at); Rest(game);
                 var now = Fingerprint.Take(game.Exchange);
                 noise.UnionWith(always); var diff = Fingerprint.Differ(a, now, noise);
                 if (name == "nothing") always.UnionWith(a.Keys.Union(now.Keys).Where(k => a.GetValueOrDefault(k) != now.GetValueOrDefault(k)));
-                OrderAuditFile.Write($"SEEN TRIP {place} {name}: {diff.Count} differences, {noise.Count} change by themselves of {a.Count}, scene {game.Game.Scene}, errors {string.Join(" / ", game.Game.Observer.Errors.Take(2))}");
+                OrderAuditFile.Write($"SEEN TRIP {place} {name}: {diff.Count} differences, {noise.Count} change by themselves of {a.Count}, scene {game.Game.Scene}{(game.Game.Scene == before && !game.IsMenuOpen ? "" : " NOT HOME")}, errors {string.Join(" / ", game.Game.Observer.Errors.Take(2))}");
                 foreach (var d in diff.Take(400)) OrderAuditFile.Write("SEEN    " + d);
                 real += diff.Count;
             }

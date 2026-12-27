@@ -77,7 +77,7 @@ public class OrderAuditAway
         {
             if (place == "2D" && screen == "map") continue;
             HashSet<string> always = null;
-            foreach (var (name, change) in Changes)
+            foreach (var (name, change) in Changes.Where(x => screen != "map" || x.Key != "member leaves")) // Nobody leaves while somebody looks at the map
                 try
                 {
                     Dictionary<string, string> Run(bool away)
@@ -96,7 +96,7 @@ public class OrderAuditAway
                     var a = Run(false); var b = Run(true);
                     if (always == null) { var c = Run(false); always = a.Keys.Union(b.Keys).Union(c.Keys).Where(k => a.GetValueOrDefault(k) != b.GetValueOrDefault(k) || a.GetValueOrDefault(k) != c.GetValueOrDefault(k)).ToHashSet(); }
                     var diff = Fingerprint.Differ(a, b, always);
-                    OrderAuditFile.Write($"SEEN TRIP {place} {screen}, {name}: {diff.Count} differences");
+                    OrderAuditFile.Write($"SEEN TRIP {place} {screen}, {name}: {diff.Count} differences{(a["SCENE | x"] == b["SCENE | x"] ? "" : " NOT HOME")}");
                     foreach (var d in diff.Where(x => !x.StartsWith("BatchManager", StringComparison.Ordinal)).Take(1200)) OrderAuditFile.Write("SEEN    " + d);
                 }
                 catch (Exception e) { OrderAuditFile.Write($"SEEN TRIP {place} {screen}, {name}: 0 differences FAILED {e.GetType().Name} {e.Message}"); }
