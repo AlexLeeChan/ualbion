@@ -46,7 +46,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     {
         public AssetLoadResult Picture;
         public IExtrudedTilemap Tilemap;
-        public Task Work; // Until it is put together
+        public Task Work; // Until it is put together. Its threads only have these pictures, and nobody else has them until then
+        public CancellationTokenSource Cancel; // Of that work
         public long Bytes;
         public bool IsOnCard;
         public int Visit; // The number of the map on which it was used last
@@ -57,6 +58,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     readonly Dictionary<(AssetId Id, bool IsHd), Kept> _pictures = [];
     readonly Dictionary<TilemapKey, Kept> _tilemaps = [];
     readonly HashSet<(AssetId Id, bool IsHd)> _missing = []; // Can't be read
+    readonly HashSet<TilemapKey> _missingTilemaps = []; // Can't be put together beside the game
     readonly Dictionary<AssetId, bool> _hasTwo = [];
     List<AssetId> _always;
     List<(AssetId Id, bool IsHd)> _asked;
@@ -216,19 +218,31 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     {
         Raise(new PrepareMapPicturesEvent());
         bool result = true;
-        foreach (var kept in _tilemaps.Values.Where(x => x.Work != null))
+        foreach (var (key, kept) in _tilemaps.Where(x => x.Value.Work != null).ToList())
         {
-            if (!kept.Work.IsCompleted)
-            {
-                result = false;
-                continue;
-            }
-
-            kept.Work = null;
-            SendToCard(kept);
+            if (!kept.Work.IsCompleted) result = false;
+            else Finish(key, kept);
         }
 
         return result;
+    }
+
+    /// <summary>The threads are through with it</summary>
+    /// <returns>False if it went wrong. Then it is gone, and whoever shows it puts it together himself, as if there were no store</returns>
+    bool Finish(TilemapKey key, Kept kept)
+    {
+        var work = kept.Work;
+        kept.Work = null;
+        if (work.IsCompletedSuccessfully)
+        {
+            SendToCard(kept);
+            return true;
+        }
+
+        Error($"The walls of {key.Map} can't be prepared, they are put together when they are needed: {work.Exception?.GetBaseException().Message}");
+        _tilemaps.Remove(key);
+        _missingTilemaps.Add(key);
+        return false;
     }
 
     void SendToCard(Kept kept)
@@ -240,13 +254,19 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
                 card.Keep(texture);
     }
 
-    public bool HasTilemap(TilemapKey key) => _tilemaps.ContainsKey(key);
+    public bool HasTilemap(TilemapKey key) => _tilemaps.ContainsKey(key) || _missingTilemaps.Contains(key); // Not again and again
     public IExtrudedTilemap FindTilemap(TilemapKey key)
     {
         if (!_tilemaps.TryGetValue(key, out var kept))
             return null;
 
-        kept.Work?.Wait(); // Quicker than to begin anew
+        if (kept.Work != null)
+        {
+            ((IAsyncResult)kept.Work).AsyncWaitHandle.WaitOne(); // Quicker than to begin anew. Its threads need nothing of this one
+            if (!Finish(key, kept))
+                return null;
+        }
+
         kept.Visit = _visit;
         return kept.Tilemap;
     }
@@ -262,15 +282,19 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             var parts = PartsOf(tilemap).ToList();
             bool isQuiet = !IsHurried;
-            kept.Work = Task.Run(() => Parallel.ForEach(parts, x => QuietWork.Do(isQuiet, x.Prepare)));
+            kept.Cancel = new CancellationTokenSource();
+            var options = new ParallelOptions { CancellationToken = kept.Cancel.Token };
+            kept.Work = Task.Run(() => Parallel.ForEach(parts, options, x => QuietWork.Do(isQuiet, () => x.Prepare(options.CancellationToken))), options.CancellationToken);
         }
         else SendToCard(kept);
     }
 
     // ---------------------------------------------------------------------------------------------------------------- The ceiling
 
+    /// <summary>Nobody finds it any more. If it is still being put together that ends as well, but nobody waits for the end: what there is of it goes away with the threads</summary>
     void Drop(Kept kept)
     {
+        kept.Cancel?.Cancel();
         if (TryResolve<ICardPictures>() is { } card && kept.IsOnCard)
             foreach (var texture in kept.Textures)
                 card.Forget(texture);
@@ -288,7 +312,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             mods?.ForgetPicture(key.Id, key.IsHd);
         }
 
-        foreach (var (key, kept) in _tilemaps.Where(x => x.Value.Work == null && isGone(x.Key.IsHd, x.Value)).ToList())
+        foreach (var (key, kept) in _tilemaps.Where(x => isGone(x.Key.IsHd, x.Value)).ToList())
         {
             Drop(kept);
             bytes += kept.Bytes;
@@ -318,8 +342,13 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             gone = 0;
         }
 
-        while (isTooMuch() && _pictures.Values.Concat(_tilemaps.Values).Where(x => x.Visit < _visit).Select(x => (int?)x.Visit).Min() is { } oldest)
+        // Each map once, so it ends whatever happens
+        foreach (int oldest in _pictures.Values.Concat(_tilemaps.Values).Select(x => x.Visit).Where(x => x < _visit).Distinct().Order().ToList())
+        {
+            if (!isTooMuch())
+                break;
             gone += DropWhere((_, x) => x.Visit <= oldest);
+        }
 
         if (needed == 0 && isTooMuch())
         {
@@ -352,6 +381,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _pictures.Clear();
         _tilemaps.Clear();
         _missing.Clear();
+        _missingTilemaps.Clear();
         _cancel.Cancel();
         _cancel.Dispose();
         _cancel = new CancellationTokenSource();

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using UAlbion.Api;
 using UAlbion.Api.Visual;
 
@@ -144,7 +145,8 @@ public class CompositedTexture : IReadOnlyTexture<uint>
     }
 
     /// <summary>Puts it together now, and not when somebody asks for it. For another thread, as long as nobody else has it</summary>
-    public void Prepare() => Rebuild();
+    /// <param name="token">Nobody wants it any more. It ends before the next layer, and whoever asks for the picture after all gets a whole one</param>
+    public void Prepare(CancellationToken token = default) => Rebuild(token);
 
     public void RebuildAll() // Just for unit tests
     {
@@ -152,12 +154,23 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         Rebuild();
     }
 
-    void Rebuild()
+    void Rebuild(CancellationToken token = default)
     {
         using var _ = PerfTracker.FrameEvent("6.1.2.1 Rebuild MultiTextures");
         if (!_isMetadataDirty)
             return;
 
+        bool isWhole = false;
+        try
+        {
+            RebuildAll(token);
+            isWhole = true;
+        }
+        finally { _isMetadataDirty |= !isWhole; }
+    }
+
+    void RebuildAll(CancellationToken token)
+    {
         RebuildLayout();
 
         if (_texture == null || _texture.Width != Width || _texture.Height != Height || _texture.ArrayLayers != _layerSizes.Count)
@@ -170,6 +183,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         {
             for (int i = 0; i < lsi.Frames; i++)
             {
+                token.ThrowIfCancellationRequested();
                 if (_layerLookup.TryGetValue(new LayerKey(lsi.Id, i), out var destinationLayer))
                 {
                     Span<uint> toBuffer = _texture.GetMutableLayerBuffer(destinationLayer).Buffer;

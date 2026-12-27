@@ -9,6 +9,20 @@ namespace UAlbion.Core.Tests;
 /// <summary>Larger replacement pictures take the same place as the originals.</summary>
 public class ScaledTextureTests
 {
+    /// <summary>Another thread was at it and was told to stop: whoever asks for it afterwards gets all of it</summary>
+    [Fact]
+    public void AfterAnInterruptionThePictureIsWhole()
+    {
+        var stone = new SimpleTexture<uint>(null, "Stone", 2, 2, [0xff112233, 0xff112233, 0xff112233, 0xff112233]);
+        stone.AddRegion(0, 0, 2, 2);
+        var texture = new CompositedTexture(null, "Walls", new TestPictures.TestPalette(1, [new uint[256]]));
+        texture.AddTexture(1, stone, 0, 0, null, false);
+        using var cancel = new System.Threading.CancellationTokenSource();
+        cancel.Cancel();
+        Assert.Throws<System.OperationCanceledException>(() => texture.Prepare(cancel.Token));
+        Assert.Equal(0xff112233, texture.GetLayerBuffer(texture.GetSubImageAtTime(1, 0, false)).Buffer[0]);
+    }
+
     [Fact]
     public void LogicalSizeIsThatOfTheOriginal()
     {

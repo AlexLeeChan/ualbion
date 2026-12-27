@@ -125,7 +125,7 @@ public sealed class HdGraphicsTests : IDisposable
         public Vector4 Shade { get; set; }
         public float ObjectYScaling { get; set; }
         public int TileCount { get; set; }
-        public CompositedTexture DayWalls => null;
+        public CompositedTexture DayWalls { get; init; }
         public CompositedTexture DayFloors => null;
         public CompositedTexture NightWalls => null;
         public CompositedTexture NightFloors => null;
@@ -838,7 +838,7 @@ public sealed class HdGraphicsTests : IDisposable
         var some = Travel(program);
         for (int i = 0; i < Tour.Length; i++)
             Assert.Equal(all[i].Where(x => x >= some[i][0]), some[i]); // The newest ones, without a gap
-        Assert.Contains(some, x => x.Count > 1); // Not only the one that is there
+        Assert.Contains(some.Zip(all), x => x.First.Count > 1 && x.First.Count < x.Second.Count); // Only as many as needed, not all of the former ones at once
         Assert.True(some[^1].Count < all[^1].Count);
         Assert.True((500L << 20) + BytesOf(program) <= (500L + most) << 20, $"{BytesOf(program) >> 20} MB of {most}");
         Assert.Equal(1, program.Toggle()); // At once here as well
@@ -913,6 +913,130 @@ public sealed class HdGraphicsTests : IDisposable
         Settle(program);
         AssertSame(Open("town in 3D", HdMods, true).Look(), program.Look(), "without room");
         Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>The colours of walls that take as long as the test wants, or that can't be put together at all</summary>
+    sealed class SlowColours : IPalette
+    {
+        readonly SimpleTexture<uint> _texture = new(null, 256, 1);
+        int _asked;
+        public SlowColours() => _texture.AddRegion(0, 0, 256, 1);
+        public ManualResetEventSlim Gate { get; } = new();
+        public bool IsBroken { get; init; }
+        public int Asked => _asked;
+        public uint Id => 1;
+        public string Name => "Slow";
+        public bool IsAnimated => false;
+        public IEnumerable<(byte, int)> AnimatedEntries => [];
+        public IReadOnlyTexture<uint> Texture
+        {
+            get
+            {
+                Interlocked.Increment(ref _asked);
+                Assert.True(Gate.Wait(60_000));
+                return IsBroken ? throw new InvalidOperationException("No colours") : _texture;
+            }
+        }
+    }
+
+    const int SlowWalls = 40;
+
+    /// <summary>Walls of the other set that are being put together from now on</summary>
+    static TilemapKey AddSlowWalls(Program program, SlowColours colours)
+    {
+        var stone = new SimpleTexture<byte>(null, "Stone", 4, 4, new byte[16]);
+        stone.AddRegion(0, 0, 4, 4);
+        bool wasOpen = colours.Gate.IsSet;
+        colours.Gate.Set();
+        var walls = new CompositedTexture(AssetId.None, "Walls", colours);
+        if (!wasOpen) colours.Gate.Reset();
+        for (int i = 1; i <= SlowWalls; i++) walls.AddTexture(i, stone, 0, 0, null, false);
+        var key = new TilemapKey(Base.Map.Drinno, !program.Mods.IsHd, false);
+        program.Store.AddTilemap(key, new Tilemap { DayWalls = walls }, true);
+        Assert.True(SpinWait.SpinUntil(() => colours.Asked > 0, 30_000)); // At work
+        return key;
+    }
+
+    /// <summary>False if it doesn't come back by itself</summary>
+    static bool ComesBack(Action action)
+    {
+        Exception fault = null;
+        var thread = new Thread(() => { try { action(); } catch (Exception e) { fault = e; } }) { IsBackground = true };
+        thread.Start();
+        bool result = thread.Join(30_000);
+        PictureStore.MemoryOfProgram = () => 0; // Lets it go
+        thread.Join(30_000);
+        Assert.Null(fault);
+        return result;
+    }
+
+    static object WallsOf(Program program, TilemapKey key) =>
+        ((System.Collections.IDictionary)typeof(PictureStore).GetField("_tilemaps", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(program.Store)!)[key];
+
+    /// <summary>The party leaves the map while walls are being put together, and there isn't room enough. That went on for ever: the oldest map was the one whose walls were left alone</summary>
+    [HdTheory]
+    [InlineData("another map")]
+    [InlineData("another game")]
+    [InlineData("the end of the program")]
+    public void WallsAreGivenUpWhileTheyArePutTogether(string how)
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54", 900);
+        program.Prepare();
+        var colours = new SlowColours();
+        var key = AddSlowWalls(program, colours);
+        PictureStore.MemoryOfProgram = () => 1000L << 20;
+        var work = (System.Threading.Tasks.Task)WallsOf(program, key).GetType().GetField("Work")!.GetValue(WallsOf(program, key));
+        var store = program.Store;
+        Assert.True(ComesBack(() =>
+        {
+            if (how == "another map") program.Do("load_map Map.TorontoBegin");
+            else if (how == "another game") program.Do("new_game Map.TorontoBegin 31 76");
+            else program.Switch.Remove();
+        }));
+        Assert.False(work.IsCompleted); // Nobody waited for it
+        Assert.False(store.HasTilemap(key));
+        int asked = colours.Asked;
+        colours.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => work.IsCompleted, 30_000));
+        Assert.True(work.IsCanceled);
+        Assert.InRange(colours.Asked, asked, asked + SlowWalls / 2); // And the threads stop soon
+        if (how == "the end of the program") return;
+        program.Prepare();
+        Assert.Equal(1, program.Toggle());
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>In the way as well: F11 when there is no room for both sets throws the other one away, also what is only being made</summary>
+    [HdFact]
+    public void NothingOfTheOtherSetStaysBehind()
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+        program.Prepare();
+        var colours = new SlowColours();
+        var key = AddSlowWalls(program, colours);
+        program.Store.ForgetOthers();
+        Assert.Null(WallsOf(program, key));
+        colours.Gate.Set();
+    }
+
+    /// <summary>If the threads can't put them together it is told once, and nobody waits for them again and again</summary>
+    [HdTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WallsThatCannotBePreparedHoldNobodyUp(bool isAskedFor)
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+        program.Prepare();
+        var colours = new SlowColours { IsBroken = true };
+        var key = AddSlowWalls(program, colours);
+        colours.Gate.Set();
+        if (isAskedFor) Assert.Null(program.Store.FindTilemap(key)); // So it is put together there
+        program.Game.Frames(60);
+        program.Prepare();
+        Assert.True(program.Store.HasTilemap(key));
+        Assert.Null(program.Store.FindTilemap(key));
+        Assert.Single(program.Game.Game.Observer.Errors, x => x.Contains("No colours", StringComparison.Ordinal));
+        Assert.Equal(1, program.Toggle());
     }
 
     /// <summary>Another game begins with its own pictures, whatever was kept or was being read for the last one</summary>
