@@ -21,8 +21,8 @@ public class AutomapScene : Container, IAutoMapScene
     // Before the children: a window that comes back with this screen has its keys on top, see FlatScene
     protected override void Subscribing()
     {
-        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
         Raise(new PushInputModeEvent(InputMode.Automap));
+        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
     }
 
     protected override void Subscribed()

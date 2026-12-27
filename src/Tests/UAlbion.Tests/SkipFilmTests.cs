@@ -80,7 +80,7 @@ public class SkipFilmTests
         return AssetMapping.Global.EnumerateAssetsOfType(AssetType.Script).Where(x => assets.LoadScript(x)?.Any(e => e is PlayAnimationEvent or PlayEvent) == true && MapOf(assets, x.Id) != null).Select(x => x.Id).ToList();
     }
 
-    static MapId? MapOf(IAssetManager assets, int script)
+    internal static MapId? MapOf(IAssetManager assets, int script)
     {
         foreach (var id in AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map))
             if (assets.LoadMap(id) is BaseMapData map && map.Events.Any(x => x.Event is DoScriptEvent e && e.ScriptId.Id == script))

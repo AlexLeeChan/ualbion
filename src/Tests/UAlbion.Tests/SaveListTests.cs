@@ -294,6 +294,150 @@ public sealed class SaveListTests : IDisposable
         Assert.Equal((ushort?)3, loaded);
     }
 
+    public static TheoryData<string> Damages => ["empty", "one byte", "a few bytes", "half", "the last byte", "other bytes"];
+
+    void Damage(int n, string how)
+    {
+        var time = File.GetLastWriteTime(Slot(n));
+        var bytes = File.ReadAllBytes(Slot(n));
+        File.WriteAllBytes(Slot(n), how switch
+        {
+            "empty" => [],
+            "one byte" => bytes[..1],
+            "a few bytes" => bytes[..9],
+            "half" => bytes[..(bytes.Length / 2)],
+            "the last byte" => bytes[..^1],
+            _ => Enumerable.Repeat((byte)0xEE, bytes.Length).ToArray()
+        });
+        File.Delete(Slot(n) + ".time");
+        File.SetLastWriteTime(Slot(n), time);
+    }
+
+    /// <summary>At the start of the program, with the menu that is there then</summary>
+    (MouseGame Game, List<ushort> Loads) StartProgram(bool isModern)
+    {
+        var game = new MouseGame("Map.TorontoBegin 31 76");
+        game.Exchange.Resolve<IPathResolver>().RegisterPath("SAVES", _folder);
+        var state = game.Game.State;
+        typeof(GameState).GetProperty(nameof(GameState.Session))!.SetValue(state, 0);
+        typeof(GameState).GetField("_isOver", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(state, true);
+        game.Exchange.Attach(new MainMenuLogic());
+        game.Raise(new SetSceneEvent(Game.Scenes.SceneId.MainMenu));
+        if (!IsMenuThere(game)) game.Exchange.Attach(isModern ? new ModernMainMenu() : new MainMenu());
+        var loads = new List<ushort>();
+        game.Exchange.Attach(new AdHocComponent("loads", x => x.On<LoadGameEvent>(e => loads.Add(e.Id))));
+        game.Frame();
+        Assert.False(state.Loaded);
+        Assert.True(IsMenuThere(game));
+        return (game, loads);
+    }
+
+    static bool IsMenuThere(MouseGame game) => game.Exchange.AllSubscribers.Any(x => x is MainMenu or ModernMainMenu);
+    static List<TextDialog> Texts(MouseGame game) => game.Exchange.AllSubscribers.OfType<TextDialog>().Distinct().ToList();
+
+    static void PressContinue(MouseGame game)
+    {
+        var menu = game.Exchange.AllSubscribers.First(x => x is MainMenu or ModernMainMenu);
+        var logic = game.Exchange.Resolve<IMainMenuLogic>();
+        menu.GetType().GetMethod("Run", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(menu, [(Func<AlbionTask<bool>>)logic.ContinueLastGame]);
+        game.Frames(3);
+    }
+
+    /// <summary>The newest one can't be read: that is told, and then it is the turn of the next one. There was an empty screen without anything to click on</summary>
+    [GameDataTheory]
+    [MemberData(nameof(Damages))]
+    public void ContinueWithADamagedGame(string how)
+    {
+        Save(3, Noon.AddHours(2));
+        Save(5, Noon.AddHours(1));
+        Save(6, Noon);
+        Damage(3, how);
+        File.SetLastWriteTime(Slot(3), DateTime.Now.AddDays(1));
+        Assert.Equal([3, 5, 6], Places(false));
+        foreach (bool isModern in new[] { false, true })
+        {
+            var (game, loads) = StartProgram(isModern);
+            var messages = new List<ShowMessageEvent>();
+            game.Exchange.Attach(new AdHocComponent("messages", x => x.On<ShowMessageEvent>(messages.Add)));
+            PressContinue(game);
+            Assert.Equal([(ushort)3], loads);
+            Assert.Single(Texts(game));
+            Assert.Contains(" 3 ", string.Concat(messages[0].Text.GetBlocks().Select(x => x.Text)), StringComparison.Ordinal);
+            Assert.False(game.Game.State.Loaded);
+            game.Raise(new DismissMessageEvent());
+            game.Frames(20);
+            Assert.Equal([(ushort)3, (ushort)5], loads);
+            Assert.True(game.Game.State.Loaded);
+            Assert.Equal((Game.Scenes.SceneId.World2D, false), (game.Game.Scene, IsMenuThere(game)));
+            Assert.Empty(Texts(game));
+        }
+    }
+
+    [GameDataFact]
+    public void ContinueWithNothingButDamagedGames()
+    {
+        Save(3, Noon.AddHours(2));
+        Save(5, Noon);
+        Damage(3, "half");
+        Damage(5, "empty");
+        foreach (bool isModern in new[] { false, true })
+        {
+            var (game, loads) = StartProgram(isModern);
+            PressContinue(game);
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.False(IsMenuThere(game));
+                Assert.Single(Texts(game));
+                game.Raise(new DismissMessageEvent());
+                game.Frames(3);
+            }
+
+            Assert.Equal(2, loads.Count);
+            Assert.False(game.Game.State.Loaded);
+            Assert.Empty(Texts(game));
+            Assert.True(IsMenuThere(game));
+        }
+    }
+
+    /// <summary>From the list as well, and in the middle of a game, which goes on</summary>
+    [GameDataTheory]
+    [MemberData(nameof(Damages))]
+    public void LoadingADamagedGameTellsSo(string how)
+    {
+        Save(3, Noon);
+        Damage(3, how);
+        _game.Raise(new LoadGameEvent(3));
+        _game.Frames(3);
+        Assert.Single(Texts(_game));
+        Assert.True(_game.Game.State.Loaded);
+        _game.Raise(new DismissMessageEvent());
+        _game.Frames(3);
+        Assert.Empty(Texts(_game));
+    }
+
+    [GameDataTheory]
+    [MemberData(nameof(Damages))]
+    public void ADamagedGameCanBeOverwritten(string how)
+    {
+        Save(3, Noon);
+        Damage(3, how);
+        var saving = _game.Exchange.Resolve<IMainMenuLogic>().Save(3);
+        _game.Frame();
+        _game.Raise(new RespondEvent(1)); // Yes
+        _game.Frame();
+        Assert.Single(_game.Exchange.AllSubscribers.OfType<TextPromptDialog>().Distinct());
+        foreach (var c in "ab".EnumerateRunes())
+            _game.Raise(new TextEntryCharEvent(c));
+        _game.Raise(new TextEntryCompleteEvent());
+        _game.Frames(3);
+        Assert.True(saving.IsCompleted && saving.GetResult());
+        Assert.EndsWith("ab", SavedGameInfo.Load(_disk, Slot(3)).Name, StringComparison.Ordinal);
+        Assert.NotNull(SavedGameInfo.Load(_disk, Slot(3)).ElapsedTime);
+        _game.Raise(new LoadGameEvent(3));
+        _game.Frames(3);
+        Assert.Empty(Texts(_game));
+    }
+
     /// <summary>The other menu has the same order, the same keys and pages</summary>
     [GameDataTheory]
     [InlineData(false)]

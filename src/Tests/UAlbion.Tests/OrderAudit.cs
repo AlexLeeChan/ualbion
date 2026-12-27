@@ -12,6 +12,7 @@ using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game;
 using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
@@ -186,6 +187,20 @@ public class OrderAudit
     /// <summary>Everything runs out: numbers that glide, messages, clicks that wait for a second one</summary>
     internal static MouseGame Prepare(string place) { var g = Start(place); Trips["backpack"](g); g.Frames(3); Fight(g); Win(g); Trips["main menu"](g); g.Frames(3); if (place == "3D") { Trips["map of the dungeon"](g); g.Frames(3); } return g; }
     internal static void Trip(MouseGame g, string name) => Trips[name](g);
+    internal static IEnumerable<string> TripNames => Trips.Keys;
+
+    /// <summary>One of those that scripts and maps play, until it is over</summary>
+    static void Animate(MouseGame g, bool isEnded, params string[] events)
+    {
+        foreach (var e in events)
+            Begin(g, e);
+        g.Frames(4);
+        if (isEnded) g.Click();
+        for (int i = 0; i < 4000 && g.Input.InputMode == Formats.Config.InputMode.Film; i++) g.Frame();
+        g.Raise(new ShowMapEvent());
+        g.Frames(4);
+    }
+
     internal static void Rest(MouseGame g)
     {
         for (int i = 0; i < 12; i++) { g.Raise(new DismissMessageEvent()); g.Frame(); }
@@ -236,6 +251,10 @@ public class OrderAudit
         ["fight, main menu in it"] = g => { Fight(g); g.Raise(new PushSceneEvent(SceneId.MainMenu)); g.Frames(4); g.Raise(new PopSceneEvent()); g.Frames(4); Win(g); },
         ["talk"] = g => { Begin(g, "change_language PartyMember.Tom Celtic SetToMaximum"); Begin(g, "start_dialogue NpcSheet.Riko"); g.Frames(8); g.Raise(new EndDialogueEvent()); g.Frames(4); },
         ["film"] = g => { g.Raise(new PlayFilmEvent(Base.Video.Intro)); g.Frames(6); g.Raise(new CloseWindowEvent()); g.Frames(3); g.Type(Key.Escape); g.Frames(10); },
+        ["animation"] = g => Animate(g, false, "play_anim 3 0 0 1 3"),
+        ["animation, ended by a click"] = g => Animate(g, true, "play_anim 3 0 0 1 3"),
+        ["animation, some pictures of it"] = g => Animate(g, false, "start_anim 3 0 0 3", "play 5"),
+        ["animation in a script"] = g => { var script = g.Exchange.RaiseA(Event.Parse("do_script Script.57", out _), null); for (int i = 0; i < 6000 && !script.IsCompleted; i++) { g.Frame(); g.Raise(new DismissMessageEvent()); if (i % 8 == 0) g.Click(); } g.Frames(20); },
         ["mouse look on and off"] = g => { g.Raise(new ToggleMouseLookEvent()); g.Frames(4); g.Raise(new ToggleMouseLookEvent()); },
         ["save"] = g => { g.Raise(new SaveGameEvent(97, "x")); g.Frames(4); },
         ["map of the dungeon"] = g => { g.Raise(new ShowAutomapEvent()); g.Frames(6); g.Point((3, 3)); g.Frames(4); g.Raise(new ShowAutomapEvent()); },
@@ -271,12 +290,13 @@ public class OrderAudit
                 }
 
                 var before = game.Game.Scene;
+                var modes = ModeTests.Modes(game);
                 trip(game);
                 game.Frames(3); game.Point(at); Rest(game);
                 var now = Fingerprint.Take(game.Exchange);
                 noise.UnionWith(always); var diff = Fingerprint.Differ(a, now, noise);
                 if (name == "nothing") always.UnionWith(a.Keys.Union(now.Keys).Where(k => a.GetValueOrDefault(k) != now.GetValueOrDefault(k)));
-                OrderAuditFile.Write($"SEEN TRIP {place} {name}: {diff.Count} differences, {noise.Count} change by themselves of {a.Count}, scene {game.Game.Scene}{(game.Game.Scene == before && !game.IsMenuOpen ? "" : " NOT HOME")}, errors {string.Join(" / ", game.Game.Observer.Errors.Take(2))}");
+                OrderAuditFile.Write($"SEEN TRIP {place} {name}: {diff.Count} differences, {noise.Count} change by themselves of {a.Count}, scene {game.Game.Scene}{(game.Game.Scene == before && !game.IsMenuOpen ? "" : " NOT HOME")}{(ModeTests.Modes(game) == modes ? "" : $" NOT HOME, keys and mouse are {ModeTests.Modes(game)} instead of {modes}")}, errors {string.Join(" / ", game.Game.Observer.Errors.Take(2))}");
                 foreach (var d in diff.Take(400)) OrderAuditFile.Write("SEEN    " + d);
                 real += diff.Count;
             }

@@ -857,13 +857,14 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 return RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.NewerSavedGame, $"{format}", $"{SavedGame.CurrentMark}")));
 
             loaded = Assets.LoadSavedGame(IdToPath(id));
+            if (loaded == null && Resolve<IFileSystem>().FileExists(IdToPath(id)))
+                throw new FormatException("see above");
         }
         catch (Exception ex)
         {
-            // No dedicated SYSTEXTS entry exists for this (the original never guarded it);
-            // the log line is the surface. The current game state is left untouched.
+            // The original never guarded it. The current game state is left untouched
             Error($"Failed to load save {id}: corrupt or unreadable save file ({ex.Message})");
-            return AlbionTask.CompletedTask;
+            return RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.DamagedSavedGame, $"{id}")));
         }
 
         if (loaded == null)

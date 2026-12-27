@@ -24,8 +24,8 @@ public class DungeonScene : Container, IDungeonScene
     {
         var settings = Resolve<ISettings>();
         var mode = V.User.Gameplay.UseMouseLook.Read(settings) ? MouseMode.MouseLook : MouseMode.Normal3D;
-        Raise(new PushMouseModeEvent(mode));
         Raise(new PushInputModeEvent(InputMode.World3D));
+        Raise(new PushMouseModeEvent(mode));
     }
 
     protected override void Unsubscribed()

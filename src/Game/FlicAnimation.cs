@@ -125,8 +125,8 @@ public class FlicAnimation : GameComponent
 
         var continuation = _continuation;
         (_left, _continuation) = (0, null);
+        Raise(new PopMouseModeEvent()); // First, see InputManager
         Raise(new PopInputModeEvent());
-        Raise(new PopMouseModeEvent());
         continuation();
     }
 

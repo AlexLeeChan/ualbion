@@ -6,6 +6,10 @@ using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Input;
 
+/// <summary>
+/// What the keys and the mouse stand for, each on a pile of its own. Some modes of the keys (World2D, ContextMenu) bring one of the mouse and take it with them when they go.
+/// So whoever needs both puts on that of the keys first and that of the mouse on top of it, and takes them off the other way round: otherwise he takes one of somebody else
+/// </summary>
 public class InputManager : ServiceComponent<IInputManager>, IInputManager
 {
     readonly Dictionary<InputMode, IComponent> _inputModes = [];

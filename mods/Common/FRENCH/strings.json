@@ -45,6 +45,7 @@
   "44": "d/M/yyyy HH:mm",
   "45": "Dans le jeu : jour %s, %s",
   "46": "Nouvelle sauvegarde",
-  "47": "Graphismes HD",
-  "48": "Graphismes HD : un instant"
+  "47": "La sauvegarde %s est endommagée et ne peut pas être lue.",
+  "48": "Graphismes HD",
+  "49": "Graphismes HD : un instant"
 }

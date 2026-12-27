@@ -54,6 +54,7 @@ sealed class SelectionHandler2D : GameComponent
         On<UAlbion.Formats.ScriptEvents.PartyMoveEvent>(_ => _path.Clear());
         On<UAlbion.Formats.ScriptEvents.PartyJumpEvent>(_ => _path.Clear()); // It led there from somewhere else
         On<UAlbion.Formats.MapEvents.DoScriptEvent>(_ => _path.Clear()); // Now the scene says where they go
+        On<ScriptEndedEvent>(_ => _path.Clear()); // Whoever clicks in the middle of it doesn't mean the time afterwards
         On<UiRightClickEvent>(e =>
         {
             e.Propagating = false;

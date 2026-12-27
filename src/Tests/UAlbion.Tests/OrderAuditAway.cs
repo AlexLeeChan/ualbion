@@ -89,7 +89,7 @@ public class OrderAuditAway
                         if (away) { change(g); g.Frames(12); }
                         close(g); g.Frames(6); g.Point((180, 120)); OrderAudit.Rest(g);
                         var f = Fingerprint.Take(g.Exchange);
-                        f["SCENE | x"] = g.Game.Scene.ToString();
+                        f["SCENE | x"] = $"{g.Game.Scene} {ModeTests.Modes(g)}";
                         return f;
                     }
 

@@ -5,7 +5,6 @@ using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
-using UAlbion.Formats.Assets.Save;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
 
@@ -90,13 +89,24 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
 
     public async AlbionTask<bool> ContinueLastGame()
     {
-        // The one on top of the list
-        if (SavedGameList.Read(Resolve<IFileSystem>(), Resolve<IPathResolver>(), false) is [var newest, ..])
-            Raise(new LoadGameEvent(newest.Place));
-        else
+        var games = SavedGameList.Read(Resolve<IFileSystem>(), Resolve<IPathResolver>(), false);
+        if (games.Count == 0)
+        {
             await Begin();
+            return false;
+        }
 
-        return false;
+        // The one on top of the list. If it can't be read, the player is told so, and it is the turn of the next one
+        foreach (var (place, _) in games)
+        {
+            var loading = RaiseA(new LoadGameEvent(place));
+            if (!IsProgramStart)
+                return false;
+
+            await loading; // Until he has read it
+        }
+
+        return true;
     }
 
     public async AlbionTask<bool> TellNoSavedGames()
@@ -113,8 +123,7 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
             if (!await RaiseQueryA(new YesNoPromptEvent(Base.SystemText.MainMenu_DoYouReallyWantToOverwriteThisSavedGame)))
                 return true;
 
-            using var s = AlbionSerdes.CreateReader(Resolve<IFileSystem>().OpenRead(GetPath(slot)));
-            name = SavedGame.GetName(s) ?? "";
+            name = SavedGameInfo.Load(Resolve<IFileSystem>(), GetPath(slot))?.Name ?? ""; // None if it is damaged
         }
 
         name = await RaiseQueryA(new TextPromptEvent { Title = Base.SystemText.MainMenu_PleaseEnterANameForThisSavedGame, Value = name });

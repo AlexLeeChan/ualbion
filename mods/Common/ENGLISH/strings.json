@@ -45,6 +45,7 @@
   "44": "d MMM yyyy HH:mm",
   "45": "In the game: day %s, %s",
   "46": "New saved game",
-  "47": "HD graphics",
-  "48": "HD graphics: one moment"
+  "47": "Saved game %s is damaged and can't be read.",
+  "48": "HD graphics",
+  "49": "HD graphics: one moment"
 }

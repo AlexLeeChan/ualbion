@@ -89,6 +89,8 @@ public class OrderAuditWalks
                 home++;
                 g.Point(at); OrderAudit.Rest(g);
                 if (!IsClear(g)) ComeHome(g);
+                if (!ModeTests.Modes(g).StartsWith(place == "2D" ? "World2D [Global] Normal2D" : "World3D [Global] ", StringComparison.Ordinal))
+                    OrderAuditFile.Write($"SEEN TRIP {place} walk {seed}, modes: 0 differences NOT HOME {ModeTests.Modes(g)} [{string.Join("; ", log)}]");
                 var diff = Fingerprint.Differ(a, Fingerprint.Take(g.Exchange), noise);
                 OrderAuditFile.Write($"SEEN TRIP {place} walk {seed}: {diff.Count} differences, errors {string.Join(" / ", g.Game.Observer.Errors.Take(2))} [{string.Join("; ", log)}]");
                 foreach (var d in diff.Where(x => !x.StartsWith("BatchManager", StringComparison.Ordinal)).Take(1500)) OrderAuditFile.Write("SEEN    " + d);

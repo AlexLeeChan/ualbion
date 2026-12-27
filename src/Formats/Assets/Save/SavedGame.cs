@@ -407,8 +407,8 @@ public class SavedGame
     {
         ArgumentNullException.ThrowIfNull(s);
         ushort nameLength = s.UInt16("NameLength", 0);
-        if (nameLength > 1024)
-            return "Invalid";
+        if (nameLength > 1024) // Damaged
+            return null;
 
         s.UInt16(nameof(Unk0), 0);
         return SavedGameName.FromBytes(s.Bytes(nameof(Name), null, nameLength));
