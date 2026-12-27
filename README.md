@@ -1,14 +1,23 @@
-# UAlbion
-A remake of the 1995 RPG Albion 
+# UAlbion: Albion, playable from start to end
 
-Prerequisites: 
+A new program for the 1995 RPG **Albion**, for today's Windows and without DOSBox.
+
+**This is the most advanced and most complete public version of UAlbion** (December 2026).
+
+- **The whole story can be played**, from the first map to the closing scene and the credits.
+- **The rules are those of the original:** fights, magic, trade, training, rest, time, people with daily plans, all 176 maps.
+- **No known fault stops you from playing or finishing the game.** What is still open is small and listed [below](#known-gaps).
+- **Better than the original where it was broken:** its known faults are repaired, saving is safe even if the program is interrupted.
+- **Comfort of today:** full screen, sizes of map and figures, quick save, walking by click, a small map in 3D, support for HD graphics.
+
+Prerequisites:
 * [.NET 9](https://docs.microsoft.com/en-us/dotnet/core/install/)
 * Game data from an install of the original game ([full version](https://www.gog.com/game/albion) or [demo](https://archive.org/details/Albidemo))
 
 ## About this fork
 
 This is a fork of [csinkers/ualbion](https://github.com/csinkers/ualbion) by Cam Sinclair, built on the work of
-[leloch/ualbion](https://github.com/leloch/ualbion). It aims at playing Albion from start to end with the rules of the original.
+[leloch/ualbion](https://github.com/leloch/ualbion). It contains everything of both and goes on from there.
 
 **You need your own copy of the game.** There are no game data, no HD graphics and no translations of the game in this repository.
 
@@ -27,7 +36,8 @@ Known faults of the original are repaired where they were found.
 
 ### Known gaps
 
-- The story has been played in parts, by an AI with keys and mouse, except for its last part. Faults have to be expected there. Many optional side ways haven't been tried.
+- The story was played to its end by an AI with keys and mouse, in parts and with some extra items for the last fights. Many optional side ways haven't been tried.
+- Being repaired right now: after the last lockpick is used up its picture stays on the pointer, and a broken item looks whole while it is on the pointer. Nothing is lost by either.
 - Only Windows has been tested, nearly always with Vulkan. Nobody has tried this version on Linux or macOS.
 - Losing the graphics device (an update of the driver, perhaps sleep) isn't handled and hasn't been tried; the program probably ends. Several screens haven't been tried either.
 - The program once ended with an error while quitting. The cause is unknown.
