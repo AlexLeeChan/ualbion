@@ -10,12 +10,20 @@
 #define TF_TEXTURE_TYPE_WALL 0x2U
 #define TF_TEXTURE_TYPE_MASK 0x3U
 #define TF_USE_PALETTE 0x4U
-#define TF_HIGHLIGHT 0x8U
 #define TF_RED_TINT 0x10U
 #define TF_GREEN_TINT 0x20U
 #define TF_BLUE_TINT 0x40U
 #define TF_TRANSPARENT 0x80U
 #define TF_NO_TEXTURE 0x100U
+#define TF_FLOOR_UNSHADED 0x200U
+#define TF_CEILING_UNSHADED 0x400U
+#define TF_WALL_UNSHADED 0x800U
+#define TF_BACK_NORTH 0x1000U
+#define TF_BACK_SOUTH 0x2000U
+#define TF_BACK_WEST 0x4000U
+#define TF_BACK_EAST 0x8000U
+#define TF_BACK_MASK 0xF000U
+#define TF_INDEX_MASK 0xFFFF0000U
 
 // EngineFlags
 #define EF_SHOW_BOUNDING_BOXES 0x1U
@@ -43,6 +51,9 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 layout(set = 2, binding = 0) uniform Properties {
@@ -55,8 +66,7 @@ layout(set = 2, binding = 0) uniform Properties {
     uint uAmbient;
     uint uFogColor;
     float uYScale;
-    vec4 uFog;
-    vec4 uShade;
+    vec4 uRelief;
 };
 
 // UAlbion.Core.Veldrid.Vertex3DTextured
@@ -73,4 +83,7 @@ layout(location = 0) out vec2 oTexCoords;
 layout(location = 1) out flat uint oTextures;
 layout(location = 2) out flat uint oFlags;
 layout(location = 3) out float oViewDepth;
+layout(location = 4) out float oPlaneDepth;
+layout(location = 5) out flat float oShadeOffset;
+layout(location = 6) out flat float oFaceDepth;
 

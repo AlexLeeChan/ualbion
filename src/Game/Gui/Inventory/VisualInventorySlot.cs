@@ -96,6 +96,7 @@ public sealed class VisualInventorySlot : UiElement
     event Action Hover;
     event Action Blur;
 
+    public bool ShowsVitalThings { get; set; }
     public bool Hoverable { get => _button.Hoverable; set => _button.Hoverable = value; }
     public bool SuppressNextDoubleClick { get => _button.SuppressNextDoubleClick; set => _button.SuppressNextDoubleClick = value; }
 
@@ -140,6 +141,8 @@ public sealed class VisualInventorySlot : UiElement
     public override int Render(Rectangle extents, int order, LayoutNode parent)
     {
         Rebuild(extents);
+        if (ShowsVitalThings && !_slotId.Slot.IsSpecial())
+            _button.Theme = _getSlot() is { Item: { Type: AssetType.Item } item } && (Assets.LoadItem(item).Flags & ItemFlags.PlotItem) != 0 ? ButtonTheme.VitalSlot : ButtonTheme.InventorySlot;
         return base.Render(extents, order, parent);
     }
 }

@@ -152,7 +152,7 @@ public class AlbionPalette : IPalette
     {
         if (_unambiguous == null)
         {
-            _unambiguous = new uint[256];
+            var result = new uint[256]; // Nobody may see it before it is complete: pictures are read by several threads
             var used = new HashSet<uint>();
             for (int i = 0; i < 256; i++)
             {
@@ -167,9 +167,11 @@ public class AlbionPalette : IPalette
                 if (used.Contains(entry))
                     entry = Search(entry, used);
 
-                _unambiguous[i] = entry;
+                result[i] = entry;
                 used.Add(entry);
             }
+
+            _unambiguous = result;
         }
 
         return _unambiguous;

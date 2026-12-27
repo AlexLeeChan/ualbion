@@ -12,15 +12,37 @@ public static class Describe // Helper for converting enums to game text
         {
             PlayerClass.Pilot => Base.SystemText.Class_Pilot,
             PlayerClass.Scientist => Base.SystemText.Class_Scientist,
-            PlayerClass.IskaiWarrior => Base.SystemText.Class_Warrior2,
+            PlayerClass.IskaiWarrior => Base.SystemText.Class_Warrior,
             PlayerClass.DjiKasMage => Base.SystemText.Class_DjiKasMage,
             PlayerClass.Druid => Base.SystemText.Class_Druid,
             PlayerClass.EnlightenedOne => Base.SystemText.Class_EnlightenedOne,
             PlayerClass.Technician => Base.SystemText.Class_Technician,
             PlayerClass.OquloKamulos => Base.SystemText.Class_OquloKamulos,
-            PlayerClass.Warrior => Base.SystemText.Class_Warrior,
+            PlayerClass.Warrior => Base.SystemText.Class_Warrior2, // The same word in English, that of a woman in German
             _ => throw new ArgumentOutOfRangeException(nameof(playerClass), playerClass, $"Unhandled item type \"{playerClass}\"")
         };
+
+    public static TextId DescribeAttribute(PhysicalAttribute attribute) => attribute switch
+    {
+        PhysicalAttribute.Strength => Base.SystemText.Attrib_Strength,
+        PhysicalAttribute.Intelligence => Base.SystemText.Attrib_Intelligence,
+        PhysicalAttribute.Dexterity => Base.SystemText.Attrib_Dexterity,
+        PhysicalAttribute.Speed => Base.SystemText.Attrib_Speed,
+        PhysicalAttribute.Stamina => Base.SystemText.Attrib_Stamina,
+        PhysicalAttribute.Luck => Base.SystemText.Attrib_Luck,
+        PhysicalAttribute.MagicResistance => Base.SystemText.Attrib_MagicResistance,
+        PhysicalAttribute.MagicTalent => Base.SystemText.Attrib_MagicTalent,
+        _ => throw new ArgumentOutOfRangeException(nameof(attribute), attribute, $"Unhandled attribute \"{attribute}\"")
+    };
+
+    public static TextId DescribeSkill(Skill skill) => skill switch
+    {
+        Skill.Melee => Base.SystemText.Skill_CloseRangeCombat,
+        Skill.Ranged => Base.SystemText.Skill_LongRangeCombat,
+        Skill.CriticalChance => Base.SystemText.Skill_CriticalHit,
+        Skill.LockPicking => Base.SystemText.Skill_Lockpicking,
+        _ => throw new ArgumentOutOfRangeException(nameof(skill), skill, $"Unhandled skill \"{skill}\"")
+    };
 
     public static TextId DescribeItemType(ItemType type)
         => type switch

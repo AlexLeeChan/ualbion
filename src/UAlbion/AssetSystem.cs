@@ -39,13 +39,17 @@ public static class AssetSystem
         AssetMapping mapping,
         IFileSystem disk,
         IJsonUtil jsonUtil,
-        IReadOnlyList<string> mods)
+        IReadOnlyList<string> mods,
+        string settingsDir = null) // Null = where the settings of the player are
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(disk);
         ArgumentNullException.ThrowIfNull(jsonUtil);
 
         var pathResolver = new PathResolver(baseDir, appName);
+        if (settingsDir != null)
+            pathResolver.RegisterPath("CONFIG", settingsDir);
+
         var settings = new SettingsManager();
 
         var assetServices = new Container("AssetServices");
@@ -67,6 +71,7 @@ public static class AssetSystem
         ModApplier modApplier = new ModApplier();
         exchange.Attach(modApplier);
         modApplier.LoadMods(mapping, pathResolver, mods ?? V.User.Gameplay.ActiveMods.Read(settings));
+        modApplier.SwitchHd(false); // Until the settings are known. If they are off, nothing of them is read
         mapping.ConsistencyCheck();
 
         exchange.Attach(new Container("Logging",
@@ -79,6 +84,7 @@ public static class AssetSystem
             .Add(new SpellManager());
 
         settings.Reload();
+        modApplier.SwitchHd(V.User.Gameplay.HdGraphics.Read(settings));
         PerfTracker.StartupEvent("Loaded mods");
 
         return exchange;

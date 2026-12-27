@@ -75,27 +75,24 @@ public class InventoryMiscPage : UiElement
 
     IEnumerable<TextBlock> BuildTemporarySpells()
     {
-        // The active-spell table (RE 5B): per-member type 1 = physical defense boost,
-        // type 2 = magic resistance boost, decaying hourly; plus the party-wide Light
-        // entry. Shown as "<effect> <pct>% (<hours>h)".
+        // Attack, protection and magic resistance, with strength and hours. The original shows the strength twice.
         var state = TryResolve<IGameState>();
         var tf = Resolve<ITextFormatter>();
         if (state == null)
             yield break;
 
-        for (int type = 1; type <= 2; type++)
+        bool isFaulty = ReadVar(V.User.Debug.OriginalFaults);
+        for (int type = 0; type < 3; type++)
         {
-            int pct = state.GetActiveSpellPct(_activeCharacter, type);
-            int hours = state.GetActiveSpellHours(_activeCharacter, type);
-            if (pct <= 0 || hours <= 0)
+            int percent = state.GetActiveSpellPct(_activeCharacter, type);
+            if (percent <= 0)
                 continue;
 
-            var name = tf.Format(type == 1
-                ? Base.SystemText.Examine1_Protection
-                : Base.SystemText.Attrib_MagicResistance).GetBlocks().First();
-            name.Text += $" +{pct}% ({hours}h)";
-            name.ArrangementFlags = TextArrangementFlags.ForceNewLine;
-            yield return name;
+            int hours = isFaulty ? percent : state.GetActiveSpellHours(_activeCharacter, type);
+            var text = tf.Format((Base.SystemText)((int)Base.SystemText.SpellClass_Attack + type)).GetBlocks().First();
+            text.Text += "  " + string.Concat(tf.Format(Base.SystemText.Inv3_NHours, percent, hours).GetBlocks().Select(x => x.Text));
+            text.ArrangementFlags = TextArrangementFlags.ForceNewLine;
+            yield return text;
         }
     }
 

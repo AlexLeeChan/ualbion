@@ -54,21 +54,24 @@ public static class PerfTracker
 
         _frameCount++;
 
-        CountersTemp.Clear();
-        foreach (var kvp in FrameCounters)
-            CountersTemp.Add(kvp);
-
-        foreach (var kvp in CountersTemp)
+        lock (SyncRoot) // The threads that put walls together count as well
         {
-            var count = kvp.Value;
-            if (!FrameTimes.TryGetValue(kvp.Key, out var stats))
-            {
-                stats = new Stats { Fast = count * MillisecondsToTicks };
-                FrameTimes[kvp.Key] = stats;
-            }
+            CountersTemp.Clear();
+            foreach (var kvp in FrameCounters)
+                CountersTemp.Add(kvp);
 
-            stats.AddMs(count);
-            FrameCounters[kvp.Key] = 0;
+            foreach (var kvp in CountersTemp)
+            {
+                var count = kvp.Value;
+                if (!FrameTimes.TryGetValue(kvp.Key, out var stats))
+                {
+                    stats = new Stats { Fast = count * MillisecondsToTicks };
+                    FrameTimes[kvp.Key] = stats;
+                }
+
+                stats.AddMs(count);
+                FrameCounters[kvp.Key] = 0;
+            }
         }
     }
 

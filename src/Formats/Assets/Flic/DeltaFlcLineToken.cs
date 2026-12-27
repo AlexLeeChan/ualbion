@@ -21,7 +21,7 @@ public class DeltaFlcLineToken
         ColumnSkipCount = s.UInt8(null, 0);
         SignedCount = s.Int8(null, 0); // +ve = verbatim, -ve = RLE
 
-        if (SignedCount > 0)
+        if (SignedCount >= 0) // Nothing follows a zero
         {
             PixelData = new ushort[SignedCount];
             for (int j = 0; j < SignedCount; j++)

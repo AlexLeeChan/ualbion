@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using UAlbion.Api.Eventing;
@@ -8,6 +10,7 @@ using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 using UAlbion.Game.Input;
@@ -76,17 +79,28 @@ public abstract class NativeMenuDialog : Dialog
     {
         On<BackendChangedEvent>(_ => _dirty = true);
         On<GameWindowResizedEvent>(_ => _dirty = true);
+        On<LanguageChangedEvent>(_ => Rebuild());
+        On<ToggleHdGraphicsEvent>(_ => _dirty = true);
         On<UiLeftClickEvent>(OnPress);
         On<UiLeftReleaseEvent>(OnRelease);
         On<UiRightClickEvent>(e => { e.Propagating = false; OnCancel(); });
         On<CloseWindowEvent>(e => { e.Propagating = false; OnCancel(); });
     }
 
-    protected override void Subscribed()
+    /// <summary>When a label is another one now</summary>
+    protected void Rebuild()
     {
         Widgets.Clear();
         BuildWidgets();
         _dirty = true;
+    }
+
+    protected string Text(TextId id) => Assets.LoadStringSafe(id);
+    protected string Heading(TextId id) => Text(id).ToUpper(CultureInfo.CurrentCulture);
+
+    protected override void Subscribed()
+    {
+        Rebuild();
         _cursorMoved = false;
         _pressed = -1;
         _draggingSlider = false;
@@ -188,15 +202,24 @@ public abstract class NativeMenuDialog : Dialog
         int hv = WidgetAtCursor();
         if (W != _lastW || H != _lastH || hv != _hover) { _lastW = W; _lastH = H; _hover = hv; _dirty = true; }
         if (_dirty) Rebuild((DrawLayer)order, W, H);
-        return order + 3;
+        return order + 5;
     }
+
+    // With a window of 720 rows. The same sizes as below
+    float GetHeight() => 2 * (54 + 14) + 102 + 42 * 1.18f + 30 + 4 * 10 + Widgets.Sum(w => w.Kind switch
+    {
+        Kind.Header => 25 * 1.5f,
+        Kind.Spacer => 25 * 0.5f,
+        _ => 25 * 1.95f + 7
+    });
 
     void Rebuild(DrawLayer layer, int W, int H)
     {
         _dirty = false;
         ClearLeases();
         var text = TryResolve<ITextRasterizer>();
-        float s = Scale = H / 720f;
+        const float fullHeight = 720f, maxHeight = 0.96f * fullHeight;
+        float s = Scale = H / fullHeight * MathF.Min(1, maxHeight / GetHeight()); // A long menu gets smaller, nothing falls off
 
         var panelTex = Asset("MenuPanel.png");
         var btnTex = Asset("MenuButton.png");
@@ -222,7 +245,13 @@ public abstract class NativeMenuDialog : Dialog
         // Content width: widest of the title and the (padded) widget labels.
         float maxW = text?.Measure(Title, titlePx) ?? 200;
         foreach (var w in Widgets)
-            if (w.Label != null) maxW = MathF.Max(maxW, (text?.Measure(w.Label, rowPx) ?? 0) + 240 * s);
+        {
+            if (w.Label == null)
+                continue;
+
+            float width = text?.Measure(w.Label, rowPx) ?? 0;
+            maxW = MathF.Max(maxW, w.Kind == Kind.Slider ? (width + 130 * s) / 0.6f : width + 240 * s); // The bar takes 40 % and needs room for the number behind it
+        }
 
         int contentH = emblemH + gap + titleH + gap + dividerH + gap;
         foreach (var w in Widgets)
@@ -311,7 +340,7 @@ public abstract class NativeMenuDialog : Dialog
                         DrawTex(lt, innerX + (int)(28 * s), y + (rowH - lt.Regions[0].Height) / 2, lt.Regions[0].Width, lt.Regions[0].Height, txtLayer, W, H);
                         bool on = w.GetBool?.Invoke() ?? false;
                         var pill = on ? Gold : Dim;
-                        string st = on ? "ON" : "OFF";
+                        string st = Heading(on ? Base.UAlbionString.On : Base.UAlbionString.Off);
                         var stt = text.Render(st, rowPx, pill.r, pill.g, pill.b);
                         DrawTex(stt, innerX + innerW - stt.Regions[0].Width - (int)(28 * s), y + (rowH - stt.Regions[0].Height) / 2, stt.Regions[0].Width, stt.Regions[0].Height, txtLayer, W, H);
                     }
@@ -334,9 +363,9 @@ public abstract class NativeMenuDialog : Dialog
                     DrawQuad(Solid(TrackBg), trackX, trackY, trackW, trackH, txtLayer, W, H);
                     int val = w.GetInt?.Invoke() ?? 0;
                     float frac = w.Max > w.Min ? (val - w.Min) / (float)(w.Max - w.Min) : 0;
-                    DrawQuad(Solid(TrackFill), trackX, trackY, (int)(trackW * frac), trackH, txtLayer, W, H);
+                    DrawQuad(Solid(TrackFill), trackX, trackY, (int)(trackW * frac), trackH, (DrawLayer)((int)layer + 3), W, H); // Over the track, and the knob over both. On one layer it was chance
                     int knob = (int)(14 * s);
-                    DrawQuad(Solid(Gold), trackX + (int)(trackW * frac) - knob / 2, trackY + trackH / 2 - knob / 2, knob, knob, txtLayer, W, H);
+                    DrawQuad(Solid(Gold), trackX + (int)(trackW * frac) - knob / 2, trackY + trackH / 2 - knob / 2, knob, knob, (DrawLayer)((int)layer + 4), W, H);
                     if (text != null)
                     {
                         string vs = w.Fmt != null ? w.Fmt(val) : val.ToString();

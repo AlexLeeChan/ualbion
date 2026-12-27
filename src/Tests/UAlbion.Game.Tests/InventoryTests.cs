@@ -239,31 +239,43 @@ public class InventoryTests : Component
     [Fact]
     public void ConsumeAmmo_SpendsOneRound_BackpackFirst_InSlotOrder()
     {
-        // RE 5A (fcn.0004f3e2): each ranged strike burns one round; the backpack stack
-        // depletes before the equipped one, and backpack slots drain in index order.
+        // The one in the hand is the last to go, and the slots of the backpack are emptied one after the other
+        _tom.LeftHand.Set(_arrow.Id, 1);
         _tom.Slots[0].Set(_arrow.Id, 2);
-        _tom.Slots[1].Set(_arrow.Id, 2);
-        var member = new PartyMemberId(AssetType.PartyMember, (int)Base.PartyMember.Tom);
+        _tom.Slots[1].Set(_arrow.Id, 1);
+        var e = new UseUpItemEvent(new PartyMemberId(AssetType.PartyMember, (int)Base.PartyMember.Tom), ItemSlotId.LeftHand);
 
-        Raise(new ConsumeAmmoEvent(member, AmmunitionType.Arrow));
-        Assert.Equal(1, _tom.Slots[0].Amount); // first slot, one round
-        Assert.Equal(2, _tom.Slots[1].Amount); // untouched
+        Raise(e);
+        Assert.Equal((1, 1, 1), (_tom.Slots[0].Amount, _tom.Slots[1].Amount, _tom.LeftHand.Amount));
 
-        Raise(new ConsumeAmmoEvent(member, AmmunitionType.Arrow));
-        Assert.True(_tom.Slots[0].Item.IsNone); // emptied
-        Assert.Equal(2, _tom.Slots[1].Amount);  // still untouched until slot 0 is dry
+        Raise(e);
+        Assert.True(_tom.Slots[0].Item.IsNone);
+        Assert.Equal((1, 1), (_tom.Slots[1].Amount, _tom.LeftHand.Amount));
 
-        Raise(new ConsumeAmmoEvent(member, AmmunitionType.Arrow));
-        Assert.Equal(1, _tom.Slots[1].Amount); // now the next slot starts draining
+        Raise(e);
+        Assert.True(_tom.Slots[1].Item.IsNone);
+        Assert.Equal(1, _tom.LeftHand.Amount);
+
+        Raise(e);
+        Assert.True(_tom.LeftHand.Item.IsNone);
     }
 
     [Fact]
     public void ConsumeAmmo_WrongType_DoesNothing()
     {
         _tom.Slots[0].Set(_arrow.Id, 3);
-        var member = new PartyMemberId(AssetType.PartyMember, (int)Base.PartyMember.Tom);
-        Raise(new ConsumeAmmoEvent(member, AmmunitionType.Bolt)); // no bolts in pack
+        _tom.LeftHand.Set(_sword.Id, 1);
+        Raise(new UseUpItemEvent(new PartyMemberId(AssetType.PartyMember, (int)Base.PartyMember.Tom), ItemSlotId.LeftHand));
         Assert.Equal(3, _tom.Slots[0].Amount);
+        Assert.True(_tom.LeftHand.Item.IsNone);
+    }
+
+    [Fact]
+    public void ABrokenThingIsTakenOffTest()
+    {
+        _tom.RightHand.Set(_sword.Id, 1);
+        Raise(new BreakInventorySlotEvent(new PartyMemberId(AssetType.PartyMember, (int)Base.PartyMember.Tom), ItemSlotId.RightHand));
+        Assert.True(_tom.RightHand.Item.IsNone);
     }
 
     [Fact] public void PartialPickupTest() { }

@@ -13,21 +13,12 @@ public class ContextMenuMouseMode : Component
     readonly List<Selection> _hits = [];
     readonly UiLeftClickEvent _leftClickEvent = new();
     readonly UiLeftReleaseEvent _leftReleaseEvent = new();
-    bool _wasClockRunning;
+    readonly UiRightClickEvent _rightClickEvent = new();
 
     public ContextMenuMouseMode() => On<MouseInputEvent>(OnInput);
     protected override void Subscribed()
     {
         Raise(new SetCursorEvent(Base.CoreGfx.Cursor));
-        _wasClockRunning = Resolve<IClock>()?.IsRunning ?? false;
-        if(_wasClockRunning)
-            Raise(new StopClockEvent());
-    }
-
-    protected override void Unsubscribed()
-    {
-        if (_wasClockRunning)
-            Raise(new StartClockEvent());
     }
 
     void OnInput(MouseInputEvent e)
@@ -40,7 +31,7 @@ public class ContextMenuMouseMode : Component
         if (e.CheckMouse(MouseButton.Left, false))
             Raise(_leftReleaseEvent);
 
-        if (e.CheckMouse(MouseButton.Right, true))
-            Raise(new CloseWindowEvent());
+        if (_hits.Count > 0 && e.CheckMouse(MouseButton.Right, true)) // For the menu alone, and not for whatever is open behind it
+            Distribute(_rightClickEvent, _hits, x => x.Target as IComponent);
     }
 }

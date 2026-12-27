@@ -28,6 +28,15 @@
 #define SF_DROP_SHADOW 0x1000U
 #define SF_NO_BOUNDING_BOX 0x2000U
 #define SF_GRADIENT_PIXELS 0x4000U
+#define SF_UNSHADED 0x8000U
+#define SF_SHINE 0x10000U
+#define SF_SILHOUETTE_ICE 0x20000U
+#define SF_SILHOUETTE_GREEN 0x40000U
+#define SF_SILHOUETTE_ORANGE 0x60000U
+#define SF_SILHOUETTE_PALE 0x80000U
+#define SF_SILHOUETTE_FIRE 0xA0000U
+#define SF_SILHOUETTE_BLACK 0xC0000U
+#define SF_SILHOUETTE_MASK 0xE0000U
 #define SF_OPACITY_MASK 0xFF000000U
 
 // EngineFlags
@@ -49,6 +58,8 @@
 #define SKF_NO_TRANSFORM 0x8U
 #define SKF_ZERO_OPAQUE 0x10U
 #define SKF_CLAMP_EDGES 0x20U
+#define SKF_SHADE_PALETTE 0x40U
+#define SKF_ADDITIVE 0x80U
 
 layout(set = 0, binding = 0) uniform _Shared {
     float uTime;
@@ -64,6 +75,9 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 layout(set = 2, binding = 0) uniform texture2D uSprite; //!

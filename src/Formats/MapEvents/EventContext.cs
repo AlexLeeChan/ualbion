@@ -25,13 +25,28 @@ public class EventContext
     public EventSource Source { get; }
     public EventContextStatus Status { get; set; } = EventContextStatus.Ready;
     public bool BreakOnReturn { get; set; }
+    public bool IsAborted { get; set; } // The game that the chain belongs to has ended
     public IEventNode LastNode { get; set; }
     public bool LastEventResult { get; set; }
     public ActionEvent LastAction { get; set; }
 
-    // The "used item" for `query used_item`, overridable mid-chain by `change_used_item`
-    // (sets it to a transformed item, or to None to mark the tool consumed). Null = no
-    // override, so the query falls back to the trigger Source's AssetId (the UseItem verb).
+    /// <summary>The action this chain reacts to, null if the chain was started in another way.</summary>
+    public EventAction Action { get; init; }
+
+    /// <summary>The innermost action being handled by this chain or by one of the chains that started it.</summary>
+    public EventAction CurrentAction
+    {
+        get
+        {
+            for (var context = this; context != null; context = context.Parent)
+                if (context.Action != null)
+                    return context.Action;
+            return null;
+        }
+    }
+
+    // The "used item" for `query used_item`: what was used on the map, or what `change_used_item` made
+    // of it. Null = things that were used in the inventory, there the Source is the thing itself.
     public UAlbion.Config.AssetId? UsedItemOverride { get; set; }
 
     public override string ToString() => $"{Id} Status:{Status} Src:{Source} Node:{Node}";

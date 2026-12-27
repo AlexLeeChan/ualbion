@@ -9,7 +9,8 @@ using UAlbion.Core.Visual;
 
 namespace UAlbion.Core.Veldrid;
 
-public sealed class ShaderLoader : ServiceComponent<IShaderLoader>, IShaderLoader, IDisposable
+/// <param name="isWatching">For whoever works on the shaders: a change of a file renews the graphics device. Not for players, there a virus scanner or a backup would do it in the middle of the game</param>
+public sealed class ShaderLoader(bool isWatching = false) : ServiceComponent<IShaderLoader>, IShaderLoader, IDisposable
 {
     static readonly Regex IncludeRegex = new("^#include\\s+\"([^\"]+)\"");
     readonly List<FileSystemWatcher> _watchers = [];
@@ -18,13 +19,18 @@ public sealed class ShaderLoader : ServiceComponent<IShaderLoader>, IShaderLoade
     public event EventHandler<EventArgs> ShadersUpdated;
     public void AddShaderDirectory(string directory)
     {
+        _directories.Add(directory);
+        if (!isWatching)
+            return;
+
         var watcher = new FileSystemWatcher(directory);
         watcher.Changed += (sender, _) => ShadersUpdated?.Invoke(sender, EventArgs.Empty);
 
         watcher.EnableRaisingEvents = true;
         _watchers.Add(watcher);
-        _directories.Add(directory);
     }
+
+    public bool IsWatching => _watchers.Count > 0;
 
     public ShaderInfo Load(string path, IFileSystem disk)
     {

@@ -4,9 +4,11 @@ using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
+using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -36,6 +38,7 @@ public class RawAssetManager : Component, IRawAssetManager
 
     public IEnumerable<AssetId> EnumerateAssets(AssetType type) => AssetMapping.Global.EnumerateAssetsOfType(type);
     public AssetNode GetAssetInfo(AssetId id, string language = null) => _modApplier.GetAssetInfo(id, language);
+    public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty) => _modApplier.GetAssetProperty(id, assetProperty);
     public IMapData LoadMap(MapId id) => (IMapData)_modApplier.LoadAsset(id); // No caching for map data
     public ItemData LoadItem(ItemId id) => (ItemData)_modApplier.LoadAsset(id);
 
@@ -71,6 +74,14 @@ public class RawAssetManager : Component, IRawAssetManager
         var asset = _modApplier.LoadAsset(id, language);
         return (IStringSet)asset;
     }
+    // They belong to one language, not to those that fall back to it
+    public IStringSet LoadWordCorrections()
+    {
+        var id = AssetId.From(Base.Special.WordCorrections);
+        return _modApplier.GetAssetInfo(id, ReadVar(V.User.Gameplay.Language)) == null ? null : _modApplier.LoadAsset(id) as IStringSet;
+    }
+
+    public IStringSet LoadWordForms() => _modApplier.LoadAsset(AssetId.From(Base.Special.WordForms)) as IStringSet;
     string LoadStringCore(StringId id, string language)
     {
         language ??= ReadVar(V.User.Gameplay.Language);
@@ -92,8 +103,24 @@ public class RawAssetManager : Component, IRawAssetManager
     public ISample LoadSample(SampleId id) => (AlbionSample)_modApplier.LoadAsset(id);
     public WaveLib LoadWaveLib(WaveLibraryId waveLibraryId) => (WaveLib)_modApplier.LoadAsset(waveLibraryId);
     public FlicFile LoadVideo(VideoId id) => (FlicFile)_modApplier.LoadAsset(id);
+    public SmackerFile LoadFilm(VideoId id) => _modApplier.LoadAsset(id) as SmackerFile;
+    public MapMusicTable LoadMapMusic() => (MapMusicTable)_modApplier.LoadAsset(AssetId.From(Base.Special.MapMusic));
     public PartyMemberInfo LoadPartyMember(PartyMemberId id) => (PartyMemberInfo)_modApplier.LoadAsset(id);
     public CharacterSheet LoadSheet(SheetId id) => (CharacterSheet)_modApplier.LoadAsset(id);
+    public string LoadCharacterName(ICharacterSheet sheet)
+    {
+        if (sheet == null)
+            return null;
+
+        // The sheets have the names of every edition of the original, so none of them needs what another one corrects
+        var id = AssetId.From(Base.Special.CharacterNames);
+        var language = ReadVar(V.User.Gameplay.Language);
+        bool isOfAnother = _modApplier.GetOriginalLanguage(language) == language && _modApplier.GetAssetInfo(id, language) == null;
+        return !isOfAnother && _modApplier.LoadAsset(id) is IReadOnlyDictionary<SheetId, string> names && names.TryGetValue(sheet.Id, out var name)
+            ? name
+            : sheet.GetName(language);
+    }
+
     public Inventory LoadInventory(AssetId id) => (Inventory)_modApplier.LoadAsset(id);
     public IList<Block> LoadBlockList(BlockListId id) => (IList<Block>)_modApplier.LoadAsset(id);
     public EventSet LoadEventSet(EventSetId id) => (EventSet)_modApplier.LoadAsset(id);

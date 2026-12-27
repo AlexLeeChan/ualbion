@@ -38,7 +38,7 @@ public class ResourceLayoutSource : ServiceComponent<IResourceLayoutSource>, IRe
                 throw new InvalidOperationException($"Tried to retrieve resource layout from type {type.Name}, but its \"Layout\" field is not of type ResourceLayoutDescription");
 
             var description = (ResourceLayoutDescription)field.GetValue(null)!;
-            layout = device.ResourceFactory.CreateResourceLayout(in description);
+            layout = CardObjects.Track(device.ResourceFactory, device.ResourceFactory.CreateResourceLayout(in description));
             _layouts[type] = layout;
             return layout;
         }

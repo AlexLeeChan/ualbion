@@ -54,9 +54,11 @@ public class InventoryWeightLabel : UiElement
 
             // Weight : %d Kg
             int weight = player.Apparent.TotalWeight / 1000;
+            bool isTooMuch = player.Apparent.TotalWeight > player.Apparent.MaxWeight;
             return Resolve<ITextFormatter>()
                 .NoWrap()
                 .Center()
+                .Ink(isTooMuch ? Base.Ink.YellowOrange : Base.Ink.White)
                 .Format(Base.SystemText.Inv_WeightNKg, weight)
                 .GetBlocks();
         }, _ => _version);

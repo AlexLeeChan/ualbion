@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Numerics;
 using System.Text.Json.Serialization;
 using SerdesNet;
 using UAlbion.Api;
@@ -72,10 +73,9 @@ public class CharacterSheet : ICharacterSheet
 
     public string GetName(string language)
     {
-        if (language == Base.Language.English) return string.IsNullOrWhiteSpace(EnglishName) ? GermanName : EnglishName;
         if (language == Base.Language.German) return GermanName;
         if (language == Base.Language.French) return string.IsNullOrWhiteSpace(FrenchName) ? GermanName : FrenchName;
-        throw new InvalidOperationException($"Unexpected language {language}");
+        return string.IsNullOrWhiteSpace(EnglishName) ? GermanName : EnglishName; // Also for all languages that the original doesn't have
     }
 
     public SpriteId CombatGfx => 
@@ -121,6 +121,48 @@ public class CharacterSheet : ICharacterSheet
     public ushort DescriptionTextNum { get; set; } // TODO: Use AssetId if possible
     // ReSharper restore InconsistentNaming
 
+    // One bit for each spell of a school. The first spell has bit 1, bit 0 is never used. The strengths begin with the first spell.
+    static uint KnownSpellBit(int offsetInClass) => 2U << offsetInClass;
+
+    uint[] _knownSpellBits; // As they were in the file
+
+    static uint[] GetKnownSpellBits(byte[] bytes) => Enumerable.Range(0, SpellSchoolCount).Select(x => BitConverter.ToUInt32(bytes, x * sizeof(uint))).ToArray();
+
+    /// <summary>
+    /// Versions of ours from before December 24, 2026 counted the spells of a school from 0. What somebody knew from the beginning
+    /// stayed right in the file, but a spell that he learned there has the bit in front of its own.
+    /// </summary>
+    /// <param name="initial">The same person as the game begins</param>
+    /// <param name="spellManager">Knows the numbers of the spells</param>
+    /// <returns>How many spells had to be moved</returns>
+    public int MoveLearnedSpells(CharacterSheet initial, ISpellManager spellManager)
+    {
+        ArgumentNullException.ThrowIfNull(spellManager);
+        if (_knownSpellBits == null)
+            return 0;
+
+        int count = 0;
+        for (int school = 0; school < SpellSchoolCount; school++)
+        {
+            uint learned = _knownSpellBits[school] & ~(initial?._knownSpellBits?[school] ?? 0);
+            _knownSpellBits[school] = _knownSpellBits[school] & ~learned | learned << 1;
+            count += BitOperations.PopCount(learned);
+        }
+
+        if (count > 0)
+            SetKnownSpells(this, spellManager);
+        return count;
+    }
+
+    static void SetKnownSpells(CharacterSheet sheet, ISpellManager spellManager)
+    {
+        sheet.Magic.KnownSpells.Clear();
+        for (int school = 0; school < SpellSchoolCount; school++)
+            for (byte offset = 0; offset < MaxSpellsPerSchool; offset++)
+                if ((sheet._knownSpellBits[school] & KnownSpellBit(offset)) != 0)
+                    sheet.Magic.KnownSpells.Add(spellManager.GetSpellId((SpellClass)school, offset));
+    }
+
     static byte[] GetKnownSpellBytes(CharacterSheet sheet, ISpellManager spellManager)
     {
         var knownSpells = new uint[SpellSchoolCount];
@@ -128,7 +170,7 @@ public class CharacterSheet : ICharacterSheet
         {
             var spell = spellManager.GetSpellOrDefault(spellId);
             if (spell == null) continue;
-            knownSpells[(int)spell.Class] |= 1U << spell.OffsetInClass;
+            knownSpells[(int)spell.Class] |= KnownSpellBit(spell.OffsetInClass);
         }
 
         return [..knownSpells.Select(BitConverter.GetBytes).SelectMany(x => x)];
@@ -153,20 +195,15 @@ public class CharacterSheet : ICharacterSheet
         byte[] knownSpellBytes,
         byte[] spellStrengthBytes)
     {
+        sheet._knownSpellBits = GetKnownSpellBits(knownSpellBytes);
+        SetKnownSpells(sheet, spellManager);
         for (int school = 0; school < SpellSchoolCount; school++)
         {
-            byte knownSpells = 0;
             for (byte offset = 0; offset < MaxSpellsPerSchool; offset++)
             {
-                if (offset % 8 == 0)
-                    knownSpells = knownSpellBytes[school * 4 + offset / 8];
                 int i = school * MaxSpellsPerSchool + offset;
-                bool isKnown = (knownSpells & (1 << (offset % 8))) != 0;
                 ushort spellStrength = BitConverter.ToUInt16(spellStrengthBytes, i * sizeof(ushort));
                 var spellId = spellManager.GetSpellId((SpellClass)school, offset);
-
-                if (isKnown)
-                    sheet.Magic.KnownSpells.Add(spellId);
 
                 if (spellStrength > 0)
                     sheet.Magic.SpellStrengths[spellId] = spellStrength;
@@ -339,7 +376,6 @@ public class CharacterSheet : ICharacterSheet
         // Must be a monster
         Inventory.SerdesMonster(id.Id, sheet.Inventory, mapping, s);
         sheet.Monster = MonsterData.Serdes(sheet.Monster, mapping, s);
-        // sheet.UnkMonster = s.Bytes(nameof(UnkMonster), sheet.UnkMonster, 328);
         ApiUtil.Assert(s.Offset - initialOffset == MonsterSheetSize, $"Expected monster character sheet to be {MonsterSheetSize} bytes"); // 1214=4BE
         s.End();
         return sheet;
@@ -351,6 +387,6 @@ public class CharacterSheet : ICharacterSheet
         Serdes(Id, this, AssetMapping.Global, writer, spellManager);
 
         using var reader = AlbionSerdes.CreateReader(writer.GetMemory());
-        return Serdes(Id, this, AssetMapping.Global, reader, spellManager);
+        return Serdes(Id, null, AssetMapping.Global, reader, spellManager); // Into a new sheet, this one is shared
     }
 }

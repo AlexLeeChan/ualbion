@@ -1,4 +1,5 @@
 using UAlbion.Config;
+using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.State;
 using Xunit;
@@ -22,9 +23,6 @@ public class HomeNpcIndexTests
     public void Decode_MatchesDecompiledEdjirrRecruitChain()
     {
         // The script literal 26888 is (mapId-1)*96+slot = (281-1)*96+8 (Edjirr.Id == 281).
-        // Decode must return MapId 281 so SetNpcDisabled clears the SAME FlagSet bit
-        // (281*96+8 = 26984) the join's `modify_npc_off Set 8 Map.Edjirr` set — not 280
-        // (the earlier off-by-one that cleared 26888 and soft-locked re-recruitment).
         Assert.True(HomeNpcIndex.TryDecode(26888, out var map, out var slot));
         Assert.Equal(281, map.Id);
         Assert.Equal(8, slot);
@@ -39,15 +37,14 @@ public class HomeNpcIndexTests
     {
         // The bug the audit caught: leave must clear the EXACT RemovedNpcs FlagSet bit the
         // join's modify_npc_off set, or the home NPC never reappears (recruit soft-lock).
-        const int npcsPerMap = HomeNpcIndex.NpcsPerMap;
-        const int edjirrId = 281, slot = 8;
-        // Join — `modify_npc_off Set 8 Map.Edjirr` → FlagSet key = MapId.Id*96 + slot.
-        int joinBit = edjirrId * npcsPerMap + slot;
-        // Leave — `remove_party_member ... 26888` → decode → SetNpcDisabled(map, slot) →
-        // FlagSet key = map.Id*96 + slot. Must equal joinBit.
-        Assert.True(HomeNpcIndex.TryDecode(26888, out var map, out var s));
-        int leaveBit = map.Id * npcsPerMap + s;
-        Assert.Equal(joinBit, leaveBit);
+        // The number is the one of the flag itself.
+        var flags = new FlagSet(512, HomeNpcIndex.NpcsPerMap);
+        flags.SetFlag(new MapId(281), 8, true); // Join: `modify_npc_off Set 8 Map.Edjirr`
+        Assert.Equal([26888], flags.ActiveFlagIndices);
+
+        Assert.True(HomeNpcIndex.TryDecode(26888, out var map, out var slot)); // Leave: `remove_party_member ... 26888`
+        flags.SetFlag(map, slot, false);
+        Assert.Empty(flags.ActiveFlagIndices);
     }
 
     [Fact]

@@ -249,6 +249,10 @@ public abstract class RenderableBatch<TKey, TInstance> : Component, IRenderable,
         ApiUtil.Assert((_deadHead == null) == (_deadTail == null), "Dead list head and tail had differing nullity");
         if (lease.PrevDead != null) lease.PrevDead.NextDead = lease.NextDead;
         if (lease.NextDead != null) lease.NextDead.PrevDead = lease.PrevDead;
+
+        // It comes back when it is returned the next time, and must not bring its old neighbours along
+        lease.PrevDead = null;
+        lease.NextDead = null;
     }
 
     public void ShrinkIfNeeded()
@@ -366,6 +370,19 @@ public abstract class RenderableBatch<TKey, TInstance> : Component, IRenderable,
     {
         if (lockWasTaken)
             Monitor.Exit(_syncRoot);
+    }
+
+    /// <summary>A copy of all instances in use, for diagnostics</summary>
+    public TInstance[] Snapshot()
+    {
+        lock (_syncRoot)
+        {
+            var result = new List<TInstance>();
+            foreach (var lease in LeasesInner())
+                if (!lease.Disposed)
+                    result.AddRange(ReadOnlyInstances.Slice(lease.From, lease.Length));
+            return [.. result];
+        }
     }
 
     internal IEnumerable<BatchLease<TKey, TInstance>> Leases => LeasesInner();

@@ -16,4 +16,7 @@ public class SaveGameEvent : GameEvent
 
     [EventPart("name")]
     public string Name { get; }
+
+    /// <summary>Nobody has asked for it, and it comes with every map</summary>
+    public bool IsAutomatic { get; init; }
 }

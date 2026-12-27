@@ -15,43 +15,37 @@ namespace UAlbion.Game.Veldrid;
 /// <summary>
 /// Captures a small thumbnail of the live game view and writes it next to the save file when the
 /// game is saved (SAVE.NNN.png), so the load/save menu can show a screenshot per slot (#74).
-/// Saving is done from the menu (which shows the title vista, not the game), so we can't capture at
-/// save time - instead the latest WORLD frame is captured periodically and cached, and that cached
-/// frame is what gets written on save.
+/// Saving is mostly done from the menu, which hides the game. So the last picture of the world is read when it goes
+/// away, before anything else is drawn, and never while somebody walks through it: that takes as long as several frames.
 /// </summary>
 public class SaveThumbnailManager : Component
 {
     public const int ThumbWidth = 192;
     public const int ThumbHeight = 120;
-    const float CaptureIntervalSeconds = 2.5f;
 
     readonly object _lock = new();
     Image<Bgra32> _latest; // cached, already downscaled to thumbnail size
-    float _sinceCapture;
-    bool _capturePending;
+    bool _isWorldSeen; // In the last picture
 
     public SaveThumbnailManager()
     {
-        On<EngineUpdateEvent>(e =>
+        On<PreSwapBuffersEvent>(_ => _isWorldSeen = IsWorld(TryResolve<ISceneManager>()?.ActiveSceneId));
+        On<SetSceneEvent>(e =>
         {
-            _sinceCapture += e.DeltaSeconds;
-            if (_sinceCapture >= CaptureIntervalSeconds)
-                _capturePending = true;
+            if (!IsWorld(e.SceneId))
+                Capture();
         });
-        On<PreSwapBuffersEvent>(_ => { if (_capturePending) Capture(); });
         On<SaveGameEvent>(OnSave);
     }
 
+    static bool IsWorld(SceneId? scene) => scene is SceneId.World2D or SceneId.World3D;
+
     void Capture()
     {
-        _capturePending = false;
-        _sinceCapture = 0;
-
-        // Only snapshot while a world scene is on screen, so the thumbnail shows the game and not a menu.
-        var sceneId = TryResolve<ISceneManager>()?.ActiveSceneId;
-        if (sceneId is not (SceneId.World2D or SceneId.World3D))
+        if (!_isWorldSeen)
             return;
 
+        _isWorldSeen = false;
         var engine = TryResolve<IVeldridEngine>();
         if (engine == null)
             return;
@@ -76,6 +70,10 @@ public class SaveThumbnailManager : Component
 
     void OnSave(SaveGameEvent e)
     {
+        if (TryResolve<IGameState>()?.CanSave == false)
+            return;
+
+        Capture(); // Saved while one walks: it is still there
         Image<Bgra32> snapshot;
         lock (_lock)
             snapshot = _latest?.Clone();

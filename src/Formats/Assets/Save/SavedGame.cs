@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using SerdesNet;
 using UAlbion.Api;
@@ -74,41 +75,34 @@ public class SavedGame
             _automapMarkersFound.SetFlag(markerId, value);
     }
 
-    // --- Active spells (the original's table at 0x153b3a/0x153b3e, RE batch 5B) ---
-    // ActiveSpells layout as ushorts: [0..1] = the ambient/light entry {hours, pct};
-    // then per party slot s (0..5) and type t (0..2): [2 + s*6 + t*2] = remaining
-    // duration in GAME HOURS, [3 + s*6 + t*2] = percent. Type 0 = physical attack
-    // (no writer in the original — vestigial), type 1 = physical defense, type 2 =
-    // magic resistance. MagicShield/PersonalProtection write types 1+2 with
-    // hours = max(1, M·10/100), pct = M — write-once while empty (no refresh).
+    // --- Spells that last for hours ---
+    // Pairs of hours and strength in percent. The first is the light for the whole party. Then three for each person, in the
+    // order of the numbers of the people and not of the party: attack (nothing in the game uses it), protection and magic
+    // resistance.
     const int ActiveSpellTypes = 3;
-    const int ActiveSpellSlots = 6;
+    const int ActiveSpellPeople = 12;
 
-    static int ActiveSpellIndex(int slot, int type) => 2 + slot * ActiveSpellTypes * 2 + type * 2;
+    static int ActiveSpellIndex(int person, int type) => 2 + (person - 1) * ActiveSpellTypes * 2 + type * 2;
+    static bool HasActiveSpells(int person, int type) => person is >= 1 and <= ActiveSpellPeople && type is >= 0 and < ActiveSpellTypes;
 
     /// <summary>Percent of an active-spell entry, gated on remaining hours (fcn.000606b5).</summary>
-    public int GetActiveSpellPct(int slot, int type)
+    public int GetActiveSpellPct(int person, int type)
     {
-        if (slot is < 0 or >= ActiveSpellSlots || type is < 0 or >= ActiveSpellTypes)
+        if (!HasActiveSpells(person, type))
             return 0;
-        int i = ActiveSpellIndex(slot, type);
+        int i = ActiveSpellIndex(person, type);
         return ActiveSpells[i] != 0 ? ActiveSpells[i + 1] : 0;
     }
 
     /// <summary>Remaining duration (game hours) of an active-spell entry (0 = inactive).</summary>
-    public int GetActiveSpellHours(int slot, int type)
-    {
-        if (slot is < 0 or >= ActiveSpellSlots || type is < 0 or >= ActiveSpellTypes)
-            return 0;
-        return ActiveSpells[ActiveSpellIndex(slot, type)];
-    }
+    public int GetActiveSpellHours(int person, int type) => HasActiveSpells(person, type) ? ActiveSpells[ActiveSpellIndex(person, type)] : 0;
 
     /// <summary>Add an entry — only when EMPTY (fcn.000607da: active entries are not refreshed).</summary>
-    public bool TryAddActiveSpell(int slot, int type, ushort hours, ushort pct)
+    public bool TryAddActiveSpell(int person, int type, ushort hours, ushort pct)
     {
-        if (slot is < 0 or >= ActiveSpellSlots || type is < 0 or >= ActiveSpellTypes || hours == 0)
+        if (!HasActiveSpells(person, type) || hours == 0)
             return false;
-        int i = ActiveSpellIndex(slot, type);
+        int i = ActiveSpellIndex(person, type);
         if (ActiveSpells[i] != 0)
             return false;
         ActiveSpells[i] = hours;
@@ -143,11 +137,11 @@ public class SavedGame
     /// <summary>
     /// Hourly decay (fcn.000605ed → fcn.00060670, run from the game-hour tick): every
     /// entry's hour count decrements; the percent zeroes at expiry. Covers the ambient
-    /// (light) entry at [0..1] and all 18 member entries.
+    /// (light) entry at [0..1] and those of all people.
     /// </summary>
     public void TickActiveSpells()
     {
-        for (int i = 0; i + 1 < 2 + ActiveSpellSlots * ActiveSpellTypes * 2; i += 2)
+        for (int i = 0; i + 1 < ActiveSpells.Length; i += 2)
         {
             if (ActiveSpells[i] == 0)
                 continue;
@@ -160,9 +154,8 @@ public class SavedGame
         if (mapId.IsNone)
             mapId = MapId;
 
-        // TODO: Check for possible off-by-one
         return npcNumber is < 0 or >= NpcCountPerMap
-               || mapId.Id is < 0 or >= MapCount
+               || mapId.Id is < 1 or > MapCount
                || _removedNpcs.GetFlag(mapId, npcNumber);
     }
 
@@ -174,6 +167,9 @@ public class SavedGame
         if (npcNumber is < 0 or >= NpcCountPerMap)
             return;
 
+        if (mapId.Id is < 1 or > MapCount)
+            return;
+
         _removedNpcs.SetFlag(mapId, npcNumber, isDisabled);
     }
 
@@ -182,9 +178,8 @@ public class SavedGame
         if (mapId.IsNone)
             mapId = MapId;
 
-        // TODO: Check for possible off-by-one
         return chainNumber is < 0 or >= ChainCountPerMap
-               || mapId.Id is < 0 or >= MapCount
+               || mapId.Id is < 1 or > MapCount
                || _disabledChains.GetFlag(mapId, chainNumber);
     }
 
@@ -196,10 +191,18 @@ public class SavedGame
         if (chainNumber is < 0 or >= ChainCountPerMap)
             return;
 
-        if (mapId.Id is < 0 or >= MapCount)
+        if (mapId.Id is < 1 or > MapCount)
             return;
 
         _disabledChains.SetFlag(mapId, chainNumber, isDisabled);
+    }
+
+    public IEnumerable<(int Map, int Number)> AbsentPeople => _removedNpcs.MapFlags;
+    public IEnumerable<(int Map, int Number)> DisabledChains => _disabledChains.MapFlags;
+    public void SetMapFlags(IEnumerable<(int Map, int Number)> absentPeople, IEnumerable<(int Map, int Number)> disabledChains)
+    {
+        _removedNpcs.SetMapFlags(absentPeople);
+        _disabledChains.SetMapFlags(disabledChains);
     }
 
     public bool IsChestOpen(ChestId id) => id.Id is < 0 or >= ChestCount || _unlockedChests.GetFlag(id.Id);
@@ -221,8 +224,124 @@ public class SavedGame
     public ushort Unk0 { get; set; }
     public uint MagicNumber { get; set; } = 0x25051971; // Expected by the loader's sanity assert
     public uint Unk9 { get; set; }
-    public ushort[] ActiveSpells { get; set; } = new ushort[0x50];
-    public byte[] UnkB1 { get; set; } = new byte[0xE5];
+    const int ActiveSpellCount = 2 + ActiveSpellPeople * ActiveSpellTypes * 2;
+    public ushort[] ActiveSpells { get; set; } = new ushort[ActiveSpellCount];
+    public byte[] WalkingOrder { get; set; } = new byte[MaxPartySize]; // Places in the status bar (1-6), 0 = nobody
+    public View3DState View3D { get; set; } = new();
+    public ushort MonsterMoveDelay { get; set; }
+    public ushort UnkC2 { get; set; }
+
+    /// <summary>The light of the current map. Events can make it differ from what the map itself says.</summary>
+    public MapLightingMode Light { get; set; }
+    public SongId SongId { get; set; } // The music of the current map
+    public ushort TickOfDay { get; set; } // 48 per hour
+    public ushort SubTick { get; set; } // 1600 for each of them
+
+    const long LengthOfSubTick = 75 * TimeSpan.TicksPerSecond / 1600;
+
+    /// <summary>How far the current one of the 48 steps of an hour is. The people on the map go on from there after loading</summary>
+    public void SaveExactTime()
+    {
+        long subTicks = ElapsedTime.Ticks % TimeSpan.TicksPerDay / LengthOfSubTick;
+        (TickOfDay, SubTick) = ((ushort)(subTicks / 1600), (ushort)(subTicks % 1600));
+    }
+
+    // Hours and minutes stand in the file as well. The original takes the minute in which the step has begun, we the current one.
+    // When they don't agree, they count
+    static TimeSpan FindExactTime(TimeSpan minute, ushort tickOfDay, ushort subTick)
+    {
+        static TimeSpan floor(TimeSpan x) => new(x.Ticks - x.Ticks % TimeSpan.TicksPerMinute);
+        var step = TimeSpan.FromDays(minute.Days) + new TimeSpan(tickOfDay * 1600L * LengthOfSubTick);
+        var exact = step + new TimeSpan(Math.Min(subTick, (ushort)1599) * LengthOfSubTick);
+        minute = floor(minute);
+        return minute == floor(step) || minute == floor(exact) ? exact : minute;
+    }
+
+    /// <summary>The original has never used this, but it keeps it when a game is loaded and saved again</summary>
+    public byte[] UnkCC { get; set; } = BuildReserve();
+
+    /// <summary>
+    /// The format of our saved games: how they differ from those of the original. It is written into the reserve after our name, and a program that doesn't
+    /// know the number doesn't load the game. Whoever changes the meaning of anything in the file raises it and adds a repair for the older ones.
+    /// 1: the flags of people and event chains are at the place of their map, see MapFlagRepair
+    /// 2: the spells that somebody knows are counted from 1, see SpellNumberRepair
+    /// 3: where the events of a field have changed, it is the number of the first event, see ChainChangeRepair
+    /// </summary>
+    public const int CurrentMark = 3;
+
+    static ReadOnlySpan<byte> MarkName => "AlbionHD "u8;
+    static byte[] BuildReserve()
+    {
+        var result = new byte[200];
+        WriteMark(result, CurrentMark);
+        return result;
+    }
+
+    static void WriteMark(byte[] reserve, int mark)
+    {
+        MarkName.CopyTo(reserve);
+        var digits = reserve.AsSpan(MarkName.Length, MostDigits);
+        digits.Clear();
+        System.Text.Encoding.ASCII.GetBytes(mark.ToString(System.Globalization.CultureInfo.InvariantCulture)).CopyTo(digits);
+    }
+
+    /// <summary>0 = from the original, or from a version of ours before December 24, 2026</summary>
+    public int Mark
+    {
+        get => GetMark(UnkCC);
+        set
+        {
+            if (value > 0)
+                WriteMark(UnkCC, value);
+            else
+                UnkCC.AsSpan(0, MarkName.Length + MostDigits).Clear();
+        }
+    }
+
+    const int MostDigits = 3;
+    const int ReserveOffset = 0xcc; // From the date on
+
+    static int GetMark(ReadOnlySpan<byte> reserve)
+    {
+        int mark = 0;
+        if (reserve.StartsWith(MarkName))
+            foreach (var digit in reserve.Slice(MarkName.Length, MostDigits))
+            {
+                if (digit is < (byte)'0' or > (byte)'9')
+                    break;
+                mark = mark * 10 + digit - '0';
+            }
+
+        return mark;
+    }
+
+    /// <summary>The mark of a file, without reading what may be in a format that nobody here knows. 0 if there is none</summary>
+    public static int ReadMark(Stream file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        Span<byte> bytes = stackalloc byte[MarkName.Length + MostDigits];
+        if (file.ReadAtLeast(bytes[..2], 2, false) < 2)
+            return 0;
+
+        file.Position = 4 + (bytes[0] | bytes[1] << 8) + 8 + ReserveOffset; // Length of the name, name, magic number and version
+        return file.ReadAtLeast(bytes, bytes.Length, false) == bytes.Length ? GetMark(bytes) : 0;
+    }
+
+    /// <summary>
+    /// Until December 2026 we wrote the flags of people and event chains to the place of the next map. Saved games without
+    /// a mark are either from those versions or from the original, see MapFlagRepair.
+    /// </summary>
+    public bool IsFlagPlaceKnown
+    {
+        get => Mark > 0;
+        set => Mark = value ? CurrentMark : 0;
+    }
+
+    /// <summary>
+    /// Place of the leader in the status bar (1-6). The original always has one, so when this is zero the save was
+    /// written by a version of this program that didn't know about the fields between WalkingOrder and ActiveMember.
+    /// </summary>
+    public ushort ActiveMember { get; set; }
     public int Unk1A2 { get; set; }
     public ActiveItems ActiveItems { get; set; }
     public ushort HoursSinceResting { get; set; }
@@ -230,7 +349,8 @@ public class SavedGame
     public MiscState Misc { get; private set; } = new();
     public byte[] Unknown5B8C { get; set; } = new byte[0x2C];
     public NpcState[] Npcs { get; } = new NpcState[NpcCountPerMap];
-    public byte[] Unknown8Bb8 { get; set; } = new byte[0x8C0];
+    public const int MaxSounds = 64;
+    public SavedSound[] Sounds { get; private set; } = new SavedSound[MaxSounds];
     public MapChangeCollection PermanentMapChanges { get; private set; } = [];
     public MapChangeCollection TemporaryMapChanges { get; private set; } = [];
     HashSet<VisitedEvent> _visitedSet = [];
@@ -238,15 +358,60 @@ public class SavedGame
     public IReadOnlyList<VisitedEvent> VisitedEvents => _visitedEvents;
     public IList<PartyMemberId> ActiveMembers { get; private set; } = new PartyMemberId[MaxPartySize];
 
+    /// <summary>
+    /// The original leaves the places of people who left the party empty, whereas we close up. Everything that is
+    /// stored by place has to move along.
+    /// </summary>
+    public void CloseGapsInParty()
+    {
+        int target = 0;
+        ushort leader = 0;
+        for (int i = 0; i < MaxPartySize; i++)
+        {
+            if (ActiveMembers[i].IsNone)
+                continue;
+
+            if (ActiveMember == i + 1)
+                leader = (ushort)(target + 1);
+
+            if (target != i)
+            {
+                ActiveMembers[target] = ActiveMembers[i];
+                ActiveMembers[i] = PartyMemberId.None;
+                CombatPositions[target] = CombatPositions[i];
+                CombatPositions[i] = 0;
+            }
+
+            target++;
+        }
+
+        ActiveMember = leader;
+    }
+
+    const uint ExpectedMagicNumber = 0x25051971; // Must be someone's birthday
+
+    /// <summary>What a list of saved games tells about one of them, without reading all of it. The time is null if this is no saved game</summary>
+    public static (string Name, TimeSpan? ElapsedTime) ReadHeader(ISerdes s)
+    {
+        var name = GetName(s);
+        if (s.UInt32(nameof(MagicNumber), 0) != ExpectedMagicNumber)
+            return (name, null);
+
+        s.UInt32(nameof(Version), 0);
+        s.UInt32(nameof(Unk9), 0);
+        int days = s.UInt16("Days", 0), hours = s.UInt16("Hours", 0), minutes = s.UInt16("Minutes", 0);
+        return (name, new TimeSpan(days, hours, minutes, 0));
+    }
+
     public static string GetName(ISerdes s)
     {
         ArgumentNullException.ThrowIfNull(s);
         ushort nameLength = s.UInt16("NameLength", 0);
-        if (nameLength > 1024)
-            return "Invalid";
+        if (nameLength > 1024) // Damaged
+            return null;
 
         s.UInt16(nameof(Unk0), 0);
-        return s.AlbionString(nameof(Name), null, nameLength);
+        return SavedGameName.FromBytes(s.Bytes(nameof(Name), null, nameLength));
     }
 
     // npcMapType: the gfx type to (de)serialize NPC sprites with. SAVE passes the live map's type
@@ -257,12 +422,13 @@ public class SavedGame
         ArgumentNullException.ThrowIfNull(s);
         save ??= new SavedGame();
 
-        ushort nameLength = s.UInt16("NameLength", (ushort)(save.Name?.Length ?? 0));
+        var name = SavedGameName.ToBytes(save.Name);
+        ushort nameLength = s.UInt16("NameLength", (ushort)name.Length);
         save.Unk0 = s.UInt16(nameof(Unk0), save.Unk0);
-        save.Name = s.AlbionString(nameof(Name), save.Name, nameLength);
+        save.Name = SavedGameName.FromBytes(s.Bytes(nameof(Name), name, nameLength));
 
         save.MagicNumber = s.UInt32(nameof(MagicNumber), save.MagicNumber);
-        ApiUtil.Assert(save.MagicNumber == 0x25051971, $"Magic number was expected to be 0x25051971 but it was 0x{save.MagicNumber:x}"); // Must be someone's birthday
+        ApiUtil.Assert(save.MagicNumber == ExpectedMagicNumber, $"Magic number was expected to be 0x{ExpectedMagicNumber:x} but it was 0x{save.MagicNumber:x}");
         save.Version = s.UInt32(nameof(Version), save.Version);
         ApiUtil.Assert(save.Version == 138, $"Expected save version to be 138, but it was {save.Version}");
 
@@ -283,15 +449,27 @@ public class SavedGame
         save.PartyX = s.UInt16(nameof(PartyX), save.PartyX);   // C
         save.PartyY = s.UInt16(nameof(PartyY), save.PartyY);   // E
         save.PartyDirection = s.EnumU8(nameof(PartyDirection), save.PartyDirection); // 10
+        s.Pad(1); // High byte of the direction
 
-        save.ActiveSpells = (ushort[])s.List( // [0] = Light spell % remaining?, [1] = Max Light%?
+        save.ActiveSpells = (ushort[])s.List( // [0] = Light spell hours, [1] = Light spell %
             nameof(ActiveSpells),
             save.ActiveSpells,
-            0x50,
+            ActiveSpellCount,
             (_, x, s2) => s2.UInt16(null, x),
-            n => new ushort[n]); // 11
+            n => new ushort[n]); // 12
 
-        save.UnkB1 = s.Bytes(nameof(UnkB1), save.UnkB1, 0xE5); // B1
+        save.WalkingOrder = s.Bytes(nameof(WalkingOrder), save.WalkingOrder, MaxPartySize); // A6
+        save.View3D = s.Object(nameof(View3D), save.View3D, View3DState.Serdes); // AC
+        save.MonsterMoveDelay = s.UInt16(nameof(MonsterMoveDelay), save.MonsterMoveDelay); // C0
+        save.UnkC2 = s.UInt16(nameof(UnkC2), save.UnkC2); // C2
+        save.Light = s.EnumU16(nameof(Light), save.Light); // C4
+        save.SongId = SongId.SerdesU16(nameof(SongId), save.SongId, mapping, s); // C6
+        save.TickOfDay = s.UInt16(nameof(TickOfDay), save.TickOfDay); // C8
+        save.SubTick = s.UInt16(nameof(SubTick), save.SubTick); // CA
+        if (s.IsReading())
+            save.ElapsedTime = FindExactTime(save.ElapsedTime, save.TickOfDay, save.SubTick);
+        save.UnkCC = s.Bytes(nameof(UnkCC), save.UnkCC, 200); // CC
+        save.ActiveMember = s.UInt16(nameof(ActiveMember), save.ActiveMember); // 194
 
         save.ActiveMembers = s.List( // 196
             nameof(ActiveMembers),
@@ -339,7 +517,7 @@ public class SavedGame
         var mapType = npcMapType;
         s.ListWithContext(nameof(save.Npcs), save.Npcs, (mapType, mapping), NpcCountPerMap, NpcState.Serdes); // 5bb8
 
-        save.Unknown8Bb8 = s.Bytes(nameof(Unknown8Bb8), save.Unknown8Bb8, 0x8c0); // 8bb8
+        save.Sounds = (SavedSound[])s.List(nameof(Sounds), save.Sounds, MaxSounds, SavedSound.Serdes, n => new SavedSound[n]); // 8bb8
 
         // Temp + permanent map changes plus visited event details
         SerdesPermanentMapChanges(save, mapping, s);
@@ -419,17 +597,34 @@ public class SavedGame
         XldContainer.Serdes(XldCategory.Merchant, 200, 299, context, s, SerdesMerchant, merchantIds);
     }
 
+    /// <summary>
+    /// The original writes how large its piece of memory is and how many entries of it are in use. Behind them there is rubbish. Seen in a game that was
+    /// saved in DOSBox: 575 entries, and room for 607
+    /// </summary>
+    /// <returns>How many bytes come after the entries</returns>
+    static int GetUnused(uint size, ref ushort count, int sizeOfEntry)
+    {
+        int room = (int)Math.Max(size, 2) - 2;
+        if (count * sizeOfEntry > room)
+        {
+            ApiUtil.Assert($"{count} entries of {sizeOfEntry} bytes don't fit into {room} bytes");
+            count = (ushort)(room / sizeOfEntry);
+        }
+
+        return room - count * sizeOfEntry;
+    }
+
+    static void SkipUnused(ISerdes s, int bytes)
+    {
+        if (bytes > 0)
+            s.Bytes(null, null, bytes);
+    }
+
     static void SerdesPermanentMapChanges(SavedGame save, AssetMapping mapping, ISerdes s)
     {
         uint permChangesSize = s.UInt32("PermanentMapChanges_Size", (uint)(save.PermanentMapChanges.Count * MapChange.SizeOnDisk + 2)); // 9478
         ushort permChangesCount = s.UInt16("PermanentMapChanges_Count", (ushort)save.PermanentMapChanges.Count); // 947c
-        int expectedSize = permChangesCount * MapChange.SizeOnDisk + 2;
-        if (permChangesSize != expectedSize)
-        {
-            ApiUtil.Assert($"Expected perm changes size to be count ({permChangesCount}) * {MapChange.SizeOnDisk} + 2 == {expectedSize}, but it was {permChangesSize}");
-            // When the size and count disagree the size seems to be more reliable
-            permChangesCount = (ushort)((permChangesSize - 2) / MapChange.SizeOnDisk);
-        }
+        int unused = GetUnused(permChangesSize, ref permChangesCount, MapChange.SizeOnDisk);
 
         save.PermanentMapChanges = (MapChangeCollection)s.ListWithContext( // 947e
             nameof(PermanentMapChanges),
@@ -438,6 +633,7 @@ public class SavedGame
             permChangesCount,
             MapChange.Serdes,
             _ => (MapChangeCollection)[]);
+        SkipUnused(s, unused);
     }
 
     static void SerdesTemporaryMapChanges(SavedGame save, AssetMapping mapping, ISerdes s)
@@ -445,12 +641,7 @@ public class SavedGame
         uint tempChangesSize = s.UInt32("TemporaryMapChanges_Size", (uint)(save.TemporaryMapChanges.Count * MapChange.SizeOnDisk + 2));
         ushort tempChangesCount = s.UInt16("TemporaryMapChanges_Count", (ushort)save.TemporaryMapChanges.Count);
 
-        var expectedSize = tempChangesCount * MapChange.SizeOnDisk + 2;
-        if (tempChangesSize != expectedSize)
-        {
-            ApiUtil.Assert($"Expected temp changes size to be count ({tempChangesCount}) * {MapChange.SizeOnDisk} + 2 == {expectedSize}, but it was {tempChangesSize}");
-            tempChangesCount = (ushort)((tempChangesSize - 2) / MapChange.SizeOnDisk);
-        }
+        int unused = GetUnused(tempChangesSize, ref tempChangesCount, MapChange.SizeOnDisk);
 
         save.TemporaryMapChanges = (MapChangeCollection)s.ListWithContext(
             nameof(TemporaryMapChanges),
@@ -459,6 +650,7 @@ public class SavedGame
             tempChangesCount,
             MapChange.Serdes,
             _ => (MapChangeCollection)[]);
+        SkipUnused(s, unused);
     }
 
     static void SerdesVisitEventIds(SavedGame save, AssetMapping mapping, ISerdes s)
@@ -466,12 +658,7 @@ public class SavedGame
         uint visitedEventsSize = s.UInt32("VisitedEvents_Size", (uint)(save.VisitedEvents.Count * VisitedEvent.SizeOnDisk + 2));
         ushort visitedEventsCount = s.UInt16("VisitedEvents_Count", (ushort)save.VisitedEvents.Count);
 
-        var expectedSize = visitedEventsCount * VisitedEvent.SizeOnDisk + 2;
-        if (visitedEventsSize != expectedSize)
-        {
-            ApiUtil.Assert($"Expected visited events size to be count ({visitedEventsCount}) * {VisitedEvent.SizeOnDisk} + 2 == {expectedSize}, but it was {visitedEventsSize}");
-            visitedEventsCount = (ushort)((visitedEventsSize - 2) / VisitedEvent.SizeOnDisk);
-        }
+        int unused = GetUnused(visitedEventsSize, ref visitedEventsCount, VisitedEvent.SizeOnDisk);
 
         save._visitedEvents =
             (List<VisitedEvent>)s.ListWithContext(
@@ -480,6 +667,7 @@ public class SavedGame
                 mapping,
                 visitedEventsCount,
                 VisitedEvent.Serdes);
+        SkipUnused(s, unused);
         save._visitedSet = [.. save._visitedEvents];
     }
 
@@ -541,19 +729,10 @@ public class SavedGame
             save.Inventories[key] = Inventory.SerdesMerchant(i, existing, mapping, serdes);
     }
 
-    public bool IsEventUsed(AssetId eventSetId, ActionEvent action)
+    public bool IsEventUsed(VisitedEvent visited) => _visitedSet.Contains(visited);
+    public void UseEvent(VisitedEvent visited)
     {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var visited = new VisitedEvent(eventSetId, action.ActionType, action.Argument);
-        return _visitedSet.Contains(visited);
-    }
-
-    public void UseEvent(AssetId eventSetId, ActionEvent action)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var visited = new VisitedEvent(eventSetId, action.ActionType, action.Argument);
+        ArgumentNullException.ThrowIfNull(visited);
         if (_visitedSet.Add(visited))
             _visitedEvents.Add(visited);
     }

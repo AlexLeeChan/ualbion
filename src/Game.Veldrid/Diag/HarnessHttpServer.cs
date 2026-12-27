@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Numerics;
 using System.Text;
@@ -10,9 +11,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Veldrid.Events;
+using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Game.Events;
 using UAlbion.Game.Gui;
@@ -51,6 +54,7 @@ namespace UAlbion.Game.Veldrid.Diag;
 ///   GET  /collisionscan                 → classify every 3D tile (wall/water/object/open) + IsOccupied, report blockMismatch
 ///   GET  /tile?x=&y=                     → inspect one 3D tile: floor/wall/ceiling/object records + per-direction occupancy
 ///   GET  /findtiles?kind=water|wall|open|floor0|object[&max=N] → coords of tiles matching a kind
+///   GET  /walkmap                       → for every square of the map the ways that are open to the party, as bits
 ///   GET  /switch?id=Switch.X            → current value of a story switch
 ///   GET  /ticker?id=Ticker.X           → current value of a ticker counter
 ///   GET  /quest                         → progress snapshot: all set switches, non-zero tickers, discovered words, pooled gold/rations
@@ -65,8 +69,9 @@ namespace UAlbion.Game.Veldrid.Diag;
 ///   POST /event/raw   "load_game 7"     → fire any UAlbion event by its `-c` text form
 ///   POST /event       { name, args }    → same, but JSON-structured
 ///   POST /key         { key, frames? }  → simulate a keypress (held N frames) through the input pipeline
+///   POST /key         { text }          → the same for typed letters
 ///   POST /click       { id }            → synthetic click on UI element by stable ID
-///   POST /click/at    { x, y, button? } → synthetic click at screen coordinates
+///   POST /click/at    { x, y, button?, ms? } → synthetic click at screen coordinates, held for a while with ms
 ///   POST /screenshot                    → image/png of the current frame (501 if unavailable)
 ///   POST /quit                          → graceful shutdown
 /// </code>
@@ -90,6 +95,31 @@ public sealed class HarnessHttpServer : Component, IDisposable
     double _smoothedFps;
     string _lastError;
     string _lastErrorDetail;
+    /// <summary>Time on the clock, of the processor (all threads and the one of the game), and that in which everything stands still for the garbage collection</summary>
+    readonly record struct Usage(long Time, TimeSpan Cpu, TimeSpan Pause, int Collections, long Asked)
+    {
+        public static Usage Now() => new(System.Diagnostics.Stopwatch.GetTimestamp(), Environment.CpuUsage.TotalTime, GC.GetTotalPauseDuration(), GC.CollectionCount(2), GetThreadTime());
+        public (double Ms, string Text) Since(Usage x) => (System.Diagnostics.Stopwatch.GetElapsedTime(x.Time, Time).TotalMilliseconds,
+            System.FormattableString.Invariant($"cpu {(Cpu - x.Cpu).TotalMilliseconds:0} game thread {(Asked - x.Asked) / 10000.0:0} gc {(Pause - x.Pause).TotalMilliseconds:0} ({Collections - x.Collections})"));
+        static long GetThreadTime() => OperatingSystem.IsWindows() && GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user) ? kernel + user : 0;
+        [System.Runtime.InteropServices.DllImport("kernel32"), System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] static extern IntPtr GetCurrentThread();
+        [System.Runtime.InteropServices.DllImport("kernel32"), System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] static extern bool GetThreadTimes(IntPtr thread, out long created, out long ended, out long kernel, out long user);
+    }
+
+    Usage _switchBegan, _lastPresent; // From F11 until the first picture with the other set is ready
+    bool _hasSwitched;
+    (double Ms, string Text) _switch, _longestFrame; // The latter since it was asked for last
+    int _switches;
+    double _mostWork; // Of the thread of the game for one picture, in ms, since it was asked for last. Windows counts in steps of 15.6
+
+    string DescribeTimes()
+    {
+        var result = System.FormattableString.Invariant($"\"switchMs\":{_switch.Ms:0.0},\"switchUse\":\"{_switch.Text}\",\"switches\":{_switches},\"longestFrameMs\":{_longestFrame.Ms:0.0},\"longestUse\":\"{_longestFrame.Text}\",\"mostWork\":{_mostWork:0.0},");
+        _mostWork = 0;
+        _longestFrame = default;
+        return result;
+    }
+
     int _commandsProcessed;
     bool _disposed;
 
@@ -116,7 +146,23 @@ public sealed class HarnessHttpServer : Component, IDisposable
         Task.Run(AcceptLoopAsync);
 
         On<EngineUpdateEvent>(_ => Pump());
-        On<PreSwapBuffersEvent>(_ => FulfillScreenshots());
+        On<UAlbion.Game.ToggleHdGraphicsEvent>(_ => (_switchBegan, _hasSwitched) = (Usage.Now(), false));
+        On<PicturesChangedEvent>(_ => _hasSwitched = true);
+        On<PreSwapBuffersEvent>(_ =>
+        {
+            FulfillScreenshots();
+            var now = Usage.Now();
+            if (_lastPresent.Time != 0 && now.Since(_lastPresent) is var frame)
+            {
+                if (frame.Ms > _longestFrame.Ms) _longestFrame = frame;
+                _mostWork = Math.Max(_mostWork, (now.Asked - _lastPresent.Asked) / 10000.0);
+            }
+            _lastPresent = now;
+            if (!_hasSwitched) return;
+            _hasSwitched = false;
+            _switch = now.Since(_switchBegan);
+            _switches++;
+        });
         On<DescriptionTextEvent>(e => AppendMessage("desc", e.Source));
         On<HoverTextEvent>(e => AppendMessage("hover", e.Source));
         // Capture engine warnings/errors/critical (Component.Error/Warn → LogEvent) into the log so
@@ -177,6 +223,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
         }
 
         ReleaseExpiredHeldKeys();
+        ReleaseHeldButton();
         RaisePendingInputs();
 
         // Screenshots are fulfilled on PreSwapBuffersEvent, which stops firing while the
@@ -207,6 +254,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             {
                 _lastError = $"{ex.GetType().Name}: {ex.Message}";
                 _lastErrorDetail = ex.ToString(); // Full stack for /lasterror
+                Error($"[Harness] {ex}");
                 TryWriteError(req.Context, HttpStatusCode.InternalServerError, _lastError);
             }
             finally
@@ -240,6 +288,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             case "GET /tile":            WriteJson(ctx, BuildTileInspect(ctx)); break;
             case "GET /collide":         WriteJson(ctx, BuildCollideProbe(ctx)); break;
             case "GET /findtiles":       WriteJson(ctx, BuildFindTiles(ctx)); break;
+            case "GET /walkmap":         WriteJson(ctx, BuildWalkMap()); break;
             case "GET /switch":          WriteJson(ctx, BuildSwitchQuery(ctx)); break;
             case "GET /ticker":          WriteJson(ctx, BuildTickerQuery(ctx)); break;
             case "GET /quest":           WriteJson(ctx, BuildQuestDump()); break;
@@ -257,6 +306,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             case "GET /inventory":       WriteJson(ctx, BuildInventoryDump(ctx)); break;
             case "GET /sheet":           WriteJson(ctx, BuildSheetDump(ctx)); break;
             case "GET /sprites":         WriteJson(ctx, BuildSpritesDump(ctx)); break;
+            case "GET /spritebatches":   WriteJson(ctx, BuildSpriteBatchDump()); break;
             case "GET /pick":            WriteJson(ctx, BuildPickDump(ctx)); break;
             case "POST /key":            HandleKey(ctx); break;
             case "GET /lasterror":       WriteJson(ctx, $"{{\"detail\":{JsonString(_lastErrorDetail)}}}"); break;
@@ -778,6 +828,8 @@ public sealed class HarnessHttpServer : Component, IDisposable
             sb.Append($"\"id\":{JsonString(npc.Id.ToString())},");
             sb.Append($"\"x\":{npc.X},\"y\":{npc.Y},");
             sb.Append($"\"movement\":{JsonString(npc.MovementType.ToString())}");
+            if (state.IsNpcDisabled(state.MapId, (byte)i))
+                sb.Append(",\"off\":true"); // Nobody can see him
             sb.Append('}');
         }
         sb.Append("]}");
@@ -881,7 +933,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
         }
 
         var sb = new StringBuilder();
-        sb.Append("{\"active\":true,\"combatants\":[");
+        sb.Append($"{{\"active\":true,\"round\":{(battle.IsRoundInProgress ? "true" : "false")},\"combatants\":[");
         bool first = true;
         var mobs = battle.Mobs;
         for (int i = 0; i < mobs.Count; i++)
@@ -894,7 +946,8 @@ public sealed class HarnessHttpServer : Component, IDisposable
             var eff = p.Effective;
             int hp = battle.GetLifePoints(p);
             bool isMonster = p.SheetId.Type == UAlbion.Config.AssetType.MonsterSheet;
-            int tile = liveTile.TryGetValue(p, out var lt) ? lt : p.CombatPosition;
+            int tile = liveTile.TryGetValue(p, out var lt) ? lt : -1; // Dead or fled
+            var order = battle.GetOrder(p);
             sb.Append('{');
             sb.Append($"\"sheet\":{JsonString(p.SheetId.ToString())},");
             sb.Append($"\"name\":{JsonString(eff?.GetName(language))},");
@@ -904,6 +957,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
             sb.Append($"\"hpMax\":{eff?.Combat?.LifePoints?.Max ?? 0},");
             sb.Append($"\"sp\":{battle.GetSpellPoints(p)},"); // live SP shadow, not the frozen sheet
             sb.Append($"\"conditions\":{JsonString(battle.GetConditions(p).ToString())},"); // shadow-aware: monster debuffs never reach the sheet
+            sb.Append($"\"order\":{JsonString(order.Action.ToString())},\"target\":{order.Target},");
             sb.Append($"\"alive\":{(hp > 0 ? "true" : "false")}");
             sb.Append('}');
         }
@@ -964,6 +1018,37 @@ public sealed class HarnessHttpServer : Component, IDisposable
         }
         sb.Append("]}");
         return sb.ToString();
+    }
+
+    // Everything the sprite renderer is about to draw, incl. the UI, the cursor and the battle view, as it goes to
+    // the graphics card. The same scene must give the same numbers with the original pictures and with larger ones.
+    string BuildSpriteBatchDump()
+    {
+        var renderables = new List<IRenderable>();
+        TryResolve<IBatchManager<SpriteKey, SpriteInfo>>()?.Collect(renderables);
+
+        var sb = new StringBuilder("{\"batches\":[");
+        bool firstBatch = true;
+        foreach (var batch in renderables.OfType<RenderableBatch<SpriteKey, SpriteInfo>>())
+        {
+            if (!firstBatch) sb.Append(',');
+            firstBatch = false;
+
+            var texture = batch.Key.Texture;
+            sb.Append($"{{\"texture\":{JsonString(texture.Name)},\"pixels\":[{texture.Width},{texture.Height}],");
+            sb.Append($"\"scale\":{F(TextureScale.Get(texture))},\"order\":{(int)batch.RenderOrder},\"flags\":{JsonString(batch.Key.Flags.ToString())},\"sprites\":[");
+            bool first = true;
+            foreach (var x in batch.Snapshot())
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append($"{{\"x\":{F(x.Position.X)},\"y\":{F(x.Position.Y)},\"z\":{F(x.Position.Z)},\"w\":{F(x.Size.X)},\"h\":{F(x.Size.Y)},");
+                sb.Append($"\"u\":{F(x.TexPosition.X)},\"v\":{F(x.TexPosition.Y)},\"uw\":{F(x.TexSize.X)},\"vh\":{F(x.TexSize.Y)}}}");
+            }
+            sb.Append("]}");
+        }
+
+        return sb.Append("]}").ToString();
     }
 
     // 3D collision verifier: classify every tile of the current dungeon (wall / water-hazard floor
@@ -1330,6 +1415,10 @@ public sealed class HarnessHttpServer : Component, IDisposable
         var state = TryResolve<UAlbion.Game.State.IGameState>();
         return "{" +
             $"\"clockRunning\":{((clock?.IsRunning ?? false).ToString().ToLowerInvariant())}," +
+            $"\"isHd\":{(TryResolve<UAlbion.Formats.IModApplier>()?.IsHd == true ? "true" : "false")},\"isReading\":{(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.IsWaiting == true ? "true" : "false")},\"isReady\":{(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.IsReady == true ? "true" : "false")},\"hdStore\":{JsonString(Exchange.AllSubscribers.OfType<UAlbion.Game.HdGraphics>().FirstOrDefault()?.Describe())}," +
+            DescribeTimes() +
+            $"\"inputMode\":{JsonString(TryResolve<UAlbion.Game.Input.IInputManager>()?.InputMode.ToString())}," +
+            $"\"mouseMode\":{JsonString(TryResolve<UAlbion.Game.Input.IInputManager>()?.MouseMode.ToString())}," +
             $"\"activeScene\":{JsonString(scene?.ActiveSceneId.ToString())}," +
             $"\"activeChains\":{(events?.Contexts?.Count ?? -1)}," +
             $"\"loaded\":{((state?.Loaded ?? false).ToString().ToLowerInvariant())}," +
@@ -1424,6 +1513,72 @@ public sealed class HarnessHttpServer : Component, IDisposable
         sb.Append($"\"frame\":{_frameCount}");
         sb.Append('}');
         return sb.ToString();
+    }
+
+    // GET /walkmap — one row of text per row of squares, two hexadecimal digits per square: bit 0 = the way to the north is
+    // open, then clockwise (north-east, east, ...). It asks the same collision rules as the walking party, so people who
+    // stand in the way count as well. A driver can choose its keys with it.
+    string BuildWalkMap()
+    {
+        var map = TryResolve<UAlbion.Game.IMapManager>()?.Current?.MapData;
+        var collider = TryResolve<UAlbion.Game.ICollisionManager>();
+        if (map == null || collider == null)
+            return "{\"rows\":[]}";
+
+        if (map.MapType == UAlbion.Formats.Assets.Maps.MapType.ThreeD)
+            return BuildWalkMap3D(map.Width, map.Height, collider);
+
+        (int X, int Y)[] ways = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
+        var sb = new StringBuilder("{\"width\":").Append(map.Width).Append(",\"height\":").Append(map.Height).Append(",\"rows\":[");
+        for (int y = 0; y < map.Height; y++)
+        {
+            sb.Append(y > 0 ? ",\"" : "\"");
+            for (int x = 0; x < map.Width; x++)
+            {
+                int open = 0;
+                for (int i = 0; i < ways.Length; i++)
+                {
+                    int toX = x + ways[i].X, toY = y + ways[i].Y;
+                    if (toX >= 0 && toY >= 0 && toX < map.Width && toY < map.Height && !collider.IsOccupied(x, y, toX, toY))
+                        open |= 1 << i;
+                }
+
+                sb.Append(open.ToString("x2", CultureInfo.InvariantCulture));
+            }
+
+            sb.Append('"');
+        }
+
+        return sb.Append("]}").ToString();
+    }
+
+    // In 3D things can stand in the middle of a square with room beside them, so there every square has 8 x 8 points: 1 = the party can
+    // stand there. It keeps a quarter of a square away from walls.
+    static string BuildWalkMap3D(int width, int height, UAlbion.Game.ICollisionManager collider)
+    {
+        const int points = 8;
+        var solid = new bool[width + 2, height + 2];
+        for (int y = -1; y <= height; y++)
+            for (int x = -1; x <= width; x++)
+                solid[x + 1, y + 1] = x < 0 || y < 0 || x >= width || y >= height || collider.IsTileBlocked(x, y, 0);
+
+        var sb = new StringBuilder("{\"width\":").Append(width).Append(",\"height\":").Append(height).Append(",\"points\":").Append(points).Append(",\"rows\":[");
+        for (int y = 0; y < height * points; y++)
+        {
+            sb.Append(y > 0 ? ",\"" : "\"");
+            for (int x = 0; x < width * points; x++)
+            {
+                int dx = (x % points) switch { < points / 4 => -1, >= points * 3 / 4 => 1, _ => 0 }, dy = (y % points) switch { < points / 4 => -1, >= points * 3 / 4 => 1, _ => 0 };
+                int tx = x / points + 1, ty = y / points + 1;
+                bool isFree = !solid[tx, ty] && !solid[tx + dx, ty] && !solid[tx, ty + dy] && !solid[tx + dx, ty + dy]
+                    && !collider.HitsObjectAt((x + 0.5f) / points, (y + 0.5f) / points, 0);
+                sb.Append(isFree ? '1' : '0');
+            }
+
+            sb.Append('"');
+        }
+
+        return sb.Append("]}").ToString();
     }
 
     // GET /switch?id=Switch.X — current value of a story switch (for chain/quest assertions).
@@ -1634,14 +1789,22 @@ public sealed class HarnessHttpServer : Component, IDisposable
     void HandleKey(HttpListenerContext ctx)
     {
         string body = ReadBody(ctx);
-        string keyName; int frames = 1;
+        string keyName; int frames = 1; int milliseconds = 0;
         try
         {
             using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("text", out var typed)) // The letters that belong to the keys, e.g. for the name of a saved game
+            {
+                Raise(new KeyboardInputEvent { DeltaSeconds = 0, KeyEvents = [], InputEvents = typed.GetString()!.EnumerateRunes().ToArray() });
+                WriteJson(ctx, "{\"ok\":true}");
+                return;
+            }
+
             keyName = doc.RootElement.GetProperty("key").GetString();
             if (doc.RootElement.TryGetProperty("frames", out var f)) frames = f.GetInt32();
+            if (doc.RootElement.TryGetProperty("ms", out var ms)) milliseconds = ms.GetInt32();
         }
-        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {\"key\":\"W\"[,\"frames\":N]}: " + ex.Message); return; }
+        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {\"key\":\"W\"[,\"frames\":N|,\"ms\":N]}: " + ex.Message); return; }
 
         if (!Enum.TryParse<global::Veldrid.Sdl2.Key>(keyName, true, out var key))
         {
@@ -1652,15 +1815,17 @@ public sealed class HarnessHttpServer : Component, IDisposable
 
         RaiseKey(key, true);                                  // key-down → InputBinder._pressedKeys
         _heldKeyReleaseFrame[key] = _frameCount + frames;     // auto key-up scheduled in Pump
+        _heldKeyReleaseTime[key] = DateTime.UtcNow.AddMilliseconds(milliseconds);
         WriteJson(ctx, $"{{\"ok\":true,\"key\":{JsonString(key.ToString())},\"frames\":{frames}}}");
     }
 
+    readonly Dictionary<global::Veldrid.Sdl2.Key, DateTime> _heldKeyReleaseTime = [];
     void ReleaseExpiredHeldKeys()
     {
         if (_heldKeyReleaseFrame.Count == 0) return;
         List<global::Veldrid.Sdl2.Key> toRelease = null;
         foreach (var kvp in _heldKeyReleaseFrame)
-            if (_frameCount >= kvp.Value)
+            if (_frameCount >= kvp.Value && DateTime.UtcNow >= _heldKeyReleaseTime.GetValueOrDefault(kvp.Key))
                 (toRelease ??= new List<global::Veldrid.Sdl2.Key>()).Add(kvp.Key);
         if (toRelease == null) return;
         foreach (var k in toRelease)
@@ -1949,10 +2114,23 @@ public sealed class HarnessHttpServer : Component, IDisposable
         WriteJson(ctx, $"{{\"ok\":true,\"id\":{JsonString(id)},\"kind\":{JsonString(found.GetType().Name)},\"button\":{JsonString(button)}}}");
     }
 
+    // While a button is held, the mouse stays where it was pressed
+    (MouseInputEvent Release, DateTime Time)? _heldButton;
+    void ReleaseHeldButton()
+    {
+        if (_heldButton is not { } held)
+            return;
+
+        bool isOver = DateTime.UtcNow >= held.Time;
+        if (isOver)
+            _heldButton = null;
+        Raise(isOver ? held.Release : new MouseInputEvent { MousePosition = held.Release.MousePosition, MouseEvents = [] });
+    }
+
     void HandleClickAt(HttpListenerContext ctx)
     {
         string body = ReadBody(ctx);
-        int x, y; string buttonName = "left";
+        int x, y, milliseconds = 0; string buttonName = "left";
         try
         {
             using var doc = JsonDocument.Parse(body);
@@ -1960,8 +2138,10 @@ public sealed class HarnessHttpServer : Component, IDisposable
             y = doc.RootElement.GetProperty("y").GetInt32();
             if (doc.RootElement.TryGetProperty("button", out var b))
                 buttonName = b.GetString() ?? "left";
+            if (doc.RootElement.TryGetProperty("ms", out var ms))
+                milliseconds = ms.GetInt32();
         }
-        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {x,y[,button]}: " + ex.Message); return; }
+        catch (Exception ex) { TryWriteError(ctx, HttpStatusCode.BadRequest, "expected {x,y[,button][,ms]}: " + ex.Message); return; }
 
         var button = buttonName.ToLowerInvariant() switch
         {
@@ -1971,11 +2151,21 @@ public sealed class HarnessHttpServer : Component, IDisposable
             _ => MouseButton.Left
         };
         var pos = new Vector2(x, y);
+        if (buttonName.Equals("none", StringComparison.OrdinalIgnoreCase)) // Only points there, and stays. The real mouse has no say meanwhile
+        {
+            Raise(new HoldPointerEvent(pos));
+            WriteJson(ctx, $"{{\"ok\":true,\"x\":{x},\"y\":{y},\"button\":\"none\"}}");
+            return;
+        }
+
         // MouseButtonEvent(uint timestamp, uint windowID, MouseButton button, bool down, byte clicks)
         var down = new MouseInputEvent { MousePosition = pos, MouseEvents = new List<MouseButtonEvent> { new(0, 0, button, true, 1) } };
         var up   = new MouseInputEvent { MousePosition = pos, MouseEvents = new List<MouseButtonEvent> { new(0, 0, button, false, 1) } };
         Raise(down);
-        Raise(up);
+        if (milliseconds > 0)
+            _heldButton = (up, DateTime.UtcNow.AddMilliseconds(milliseconds));
+        else
+            Raise(up);
         WriteJson(ctx, $"{{\"ok\":true,\"x\":{x},\"y\":{y},\"button\":{JsonString(buttonName)}}}");
     }
 

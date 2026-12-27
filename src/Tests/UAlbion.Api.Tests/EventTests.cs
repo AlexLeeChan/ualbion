@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using UAlbion.Api.Eventing;
 using Xunit;
@@ -269,6 +270,24 @@ public class EventTests
         Assert.Equal("misc 1 True 3.1415 Second", e.ToString());
     }
 
+
+    [Theory]
+    [InlineData("")] // Invariant
+    [InlineData("cs-CZ")] // Decimal comma
+    [InlineData("en-US")]
+    public void EventTextDoesNotDependOnCultureTest(string culture)
+    {
+        var old = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+            var e = Assert.IsType<MiscEvent>(Event.Parse("misc 1.5 True 3.25", out _));
+            Assert.Equal(1.5f, e.Float);
+            Assert.Equal(3.25f, e.NullableFloat);
+            Assert.Equal("misc 1.5 True 3.25", e.ToString());
+        }
+        finally { CultureInfo.CurrentCulture = old; }
+    }
 
     [Event("odd\\event")]
     public class OddEvent : Event { }

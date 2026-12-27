@@ -1,74 +1,90 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets.Labyrinth;
 
 namespace UAlbion.Game.Entities.Map3D;
 
+/// <summary>For those who move: who is in the way?</summary>
+public interface INpcBodies
+{
+    /// <summary>The one who is moving at the moment, he isn't in his own way</summary>
+    Npc3D Mover { get; set; }
+    IEnumerable<Npc3D> All { get; }
+    bool Hits(ObjectGroup group, Vector2 position, Vector2 from, Vector2 goal, int collisionClass);
+}
+
 /// <summary>
-/// NPC body collision (RE docs/re/RE_COLLISION3D.md, fcn.0001e832 step 5): every mover is
-/// overlap-tested against the bodies of all live NPCs — each body is the NPC's own
-/// object group's solid sub-object AABBs (half-extent MapWidth/2), centred on the NPC's
-/// position. The original pre-culls at one tile's distance; we do the same. This is what
-/// stops the party walking straight through people/monsters in dungeons.
-/// Contributes only the point query — tiles never become solid because an NPC stands
-/// there (pathing routes around via the fine movement, like the original).
+/// People and monsters are in the way as well: the solid objects of their group, wherever they are at the moment
+/// (last part of Try_3D_move). A field never becomes impassable because somebody stands there, walks are planned regardless.
 /// </summary>
 public class NpcBodyCollider3D(
     Dictionary<int, Npc3D> npcs,
-    LabyrinthData labyrinth) : Component, IMovementCollider
+    LabyrinthData labyrinth) : ServiceComponent<INpcBodies>, INpcBodies, IMovementCollider
 {
     readonly Dictionary<int, Npc3D> _npcs = npcs ?? throw new ArgumentNullException(nameof(npcs));
     readonly LabyrinthData _labyrinth = labyrinth ?? throw new ArgumentNullException(nameof(labyrinth));
 
-    protected override void Subscribed() => Resolve<ICollisionManager>()?.Register(this);
-    protected override void Unsubscribed() => Resolve<ICollisionManager>()?.Unregister(this);
+    public Npc3D Mover { get; set; }
+    public IEnumerable<Npc3D> All => _npcs.Values;
+
+    protected override void Subscribed()
+    {
+        base.Subscribed();
+        Resolve<ICollisionManager>()?.Register(this);
+    }
+
+    protected override void Unsubscribed()
+    {
+        Resolve<ICollisionManager>()?.Unregister(this);
+        base.Unsubscribed();
+    }
+
+    public bool Hits(ObjectGroup group, Vector2 position, Vector2 from, Vector2 goal, int collisionClass) =>
+        group != null && Hits(group, _labyrinth, position, from, goal, collisionClass, ReadVar(V.User.Debug.OriginalFaults));
 
     public bool IsOccupied(int fromX, int fromY, int toX, int toY) => false;
     public bool IsTileBlocked(int tileX, int tileY, int collisionClass) => false;
 
-    public bool HitsObjectAt(float posX, float posZ, int collisionClass)
+    public bool HitsObjectAt(float posX, float posZ, int collisionClass) => IsInTheWay(float.NaN, float.NaN, posX, posZ, collisionClass);
+    public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass)
     {
-        float ts = _labyrinth.EffectiveWallWidth;
-        if (ts <= 0) ts = 512f;
-        uint bit = 0x08u << Math.Clamp(collisionClass, 0, 3);
-
+        bool original = ReadVar(V.User.Debug.OriginalFaults);
         foreach (var npc in _npcs.Values)
-        {
-            var state = npc?.State;
-            if (state == null || state.Id.IsNone)
-                continue;
-
-            var pos = npc.Position; // continuous glide position, tile units
-            if (MathF.Abs(pos.X - posX) >= 1f || MathF.Abs(pos.Y - posZ) >= 1f)
-                continue; // one-tile pre-cull like the original
-
-            var groupId = state.SpriteOrGroup;
-            if (groupId.Type != UAlbion.Config.AssetType.ObjectGroup
-                || groupId.Id <= 0 || groupId.Id > _labyrinth.ObjectGroups.Count)
-                continue;
-
-            var group = _labyrinth.ObjectGroups[groupId.Id - 1];
-            foreach (var sub in group.SubObjects)
-            {
-                if (sub == null) continue;
-                if (sub.ObjectInfoNumber >= _labyrinth.Objects.Count) continue;
-                var info = _labyrinth.Objects[sub.ObjectInfoNumber];
-                if (info == null || (info.Collision & bit) == 0) continue;
-
-                float half = info.MapWidth / 2f;
-                if (half <= 0) continue;
-
-                // Same frame as static tile objects (Collider3D.HitsObjectAt): sub-object
-                // positions are world units from the TILE ORIGIN, and the NPC's continuous
-                // position is its tile coordinate — so the box centre just glides with it.
-                float cx = pos.X * ts + sub.X;
-                float cz = pos.Y * ts + sub.Z;
-                if (MathF.Abs(posX * ts - cx) < half && MathF.Abs(posZ * ts - cz) < half)
-                    return true;
-            }
-        }
+            if (npc != Mover && npc.IsPresent && npc.Group is { } group && Hits(group, _labyrinth, npc.Position, new Vector2(fromX, fromZ), new Vector2(toX, toZ), collisionClass, original))
+                return true;
 
         return false;
+    }
+
+    /// <param name="group">What the person consists of</param>
+    /// <param name="labyrinth">Holds the sizes</param>
+    /// <param name="position">Middle of the person, in fields to the east and south</param>
+    /// <param name="from">Where the mover is now, NaN = nowhere yet</param>
+    /// <param name="goal">The point in question</param>
+    /// <param name="collisionClass">Of whoever wants to go there</param>
+    /// <param name="original">
+    /// The original adds the way to the person instead of subtracting it. In the field of somebody who stands in the middle his
+    /// body has half its size, and a second one hangs on the border of the field in front of him.
+    /// </param>
+    public static bool Hits(ObjectGroup group, LabyrinthData labyrinth, Vector2 position, Vector2 from, Vector2 goal, int collisionClass, bool original)
+    {
+        var way = goal - position;
+        if (MathF.Abs(way.X) >= 1 || MathF.Abs(way.Y) >= 1)
+            return false;
+
+        // In the group of the person, to the east and north
+        Vector2 local(Vector2 p)
+        {
+            var (dx, dy) = (p.X - position.X, position.Y - p.Y);
+            return labyrinth.EffectiveWallWidth * (original
+                ? new Vector2(p.X - MathF.Floor(p.X) + dx, MathF.Floor(p.Y) + 1 - p.Y + dy)
+                : new Vector2(dx + 0.5f, dy + 0.5f));
+        }
+
+        // All parts of somebody are one body, otherwise the way out of one would lead into the next
+        bool contains(Vector2 p) => Collider3D.Hits(group, labyrinth, new Vector2(float.NaN), local(p), collisionClass);
+        return contains(goal) && !(contains(from) && Collider3D.Distance(goal, position) >= Collider3D.Distance(from, position));
     }
 }

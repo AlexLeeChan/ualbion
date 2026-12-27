@@ -35,10 +35,7 @@ public class MonsterSprite : Component
         if (_sprite.Texture != null)
         {
             foreach (var region in _sprite.Texture.Regions)
-            {
-                if (region.Width > _maxSize.X) _maxSize.X = region.Width;
-                if (region.Height > _maxSize.Y) _maxSize.Y = region.Height;
-            }
+                _maxSize = Vector2.Max(_maxSize, _sprite.Texture.LogicalSize(region));
         }
 
         Update();

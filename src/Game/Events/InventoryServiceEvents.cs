@@ -59,6 +59,16 @@ public class RechargeInventorySlotEvent : GameEvent
 }
 
 /// <summary>
+/// Whoever leaves the party puts his equipment into the backpack, so that it can be given back.
+/// </summary>
+[Event("take_off_everything")]
+public class TakeOffEverythingEvent : GameEvent
+{
+    public TakeOffEverythingEvent(PartyMemberId memberId) => MemberId = memberId;
+    [EventPart("member")] public PartyMemberId MemberId { get; }
+}
+
+/// <summary>
 /// Destroys every cursed EQUIPPED item on a party member (the RemoveCurse NPC
 /// service — type 0x3, RE batch 4: flat price; the items are destroyed, not uncursed).
 /// </summary>

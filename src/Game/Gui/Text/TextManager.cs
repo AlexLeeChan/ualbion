@@ -18,7 +18,7 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
     // must NOT crash the whole game during text layout, which it used to via AssetNotFoundException).
     MetaFont ResolveFont(TextBlock block)
     {
-        var family = block.Style == TextStyle.Big ? Base.Font.Bold : Base.Font.Regular;
+        const Base.Font family = Base.Font.Regular;
         var font = Assets.LoadFont(family, block.InkId);
         if (font == null)
         {
@@ -28,6 +28,14 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
         return font;
     }
 
+    // Nothing but the end of a line shows these. Usually they are gone before, but not every text is broken into lines
+    static string WithoutSoftHyphens(string text) => text?.Replace($"{Tokeniser.SoftHyphen}", "", StringComparison.Ordinal);
+
+    const string EndOfSentence = ".,;:!?";
+
+    // Big letters are the same ones twice as large
+    static int ScaleOf(TextBlock block) => block.Style == TextStyle.Big ? 2 : 1;
+
     public Vector2 Measure(TextBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
@@ -36,17 +44,19 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
         if (font == null || block.Text == null)
             return Vector2.Zero;
 
-        for (var index = 0; index < block.Text.Length; index++)
+        int scale = ScaleOf(block);
+        var text = WithoutSoftHyphens(block.Text);
+        for (var index = 0; index < text.Length; index++)
         {
-            var c = block.Text[index];
+            var c = text[index];
             int nextIndex = index + 1;
-            var nextChar = nextIndex < block.Text.Length ? block.Text[nextIndex] : ' ';
-            offset += font.GetAdvance(c, nextChar);
+            var nextChar = nextIndex < text.Length ? text[nextIndex] : ' ';
+            offset += font.GetAdvance(c, nextChar) * scale;
             if (block.Style is TextStyle.Fat or TextStyle.FatAndHigh)
                 offset++;
         }
 
-        return new Vector2(offset + 1, font.Definition.LineHeight + 1); // +1 for the drop shadow
+        return new Vector2(offset + scale, (font.Definition.LineHeight + 1) * scale); // Room for the drop shadow
     }
 
     public PositionedSpriteBatch BuildRenderable(TextBlock block, DrawLayer layer, Rectangle? scissorRegion, object caller)
@@ -57,10 +67,10 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
 
         var font = ResolveFont(block)
                    ?? throw new AssetNotFoundException("Could not load the base White font — broken game data");
-        var text = block.Text ?? "";
+        var text = WithoutSoftHyphens(block.Text) ?? "";
         var isFat = block.Style is TextStyle.Fat or TextStyle.FatAndHigh;
 
-        int offset = 0;
+        int offset = 0, scale = ScaleOf(block);
         var flags = SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.ClampEdges;
         scissorRegion = scissorRegion == null ? null : Resolve<IGameWindow>().UiToPixel(scissorRegion.Value);
         var key = new SpriteKey(font.Texture, SpriteSampler.Point, layer, flags, scissorRegion);
@@ -82,11 +92,11 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
             {
                 var c = text[index];
                 int nextIndex = index + 1;
-                var nextChar = nextIndex < block.Text.Length ? block.Text[nextIndex] : ' ';
+                var nextChar = nextIndex < text.Length ? text[nextIndex] : ' ';
 
                 if (!font.SupportsCharacter(c))
                 {
-                    offset += font.Definition.SpaceSize;
+                    offset += font.Definition.SpaceSize * scale;
                     continue;
                 }
 
@@ -95,9 +105,9 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
                 // Adjust texture coordinates slightly to avoid bleeding
                 // var texOffset = subImage.TexOffset.Y + 0.1f / font.Height;
 
-                var normPosition = window.UiToNormRelative(offset, 0);
+                var normPosition = window.UiToNormRelative(offset, -font.Definition.GetTop(c) * scale);
                 var baseInstance = new SpriteInfo(SpriteFlags.TopLeft, new Vector3(normPosition, 0),
-                    window.UiToNormRelative(subImage.Size), subImage);
+                    window.UiToNormRelative(subImage.Size * scale), subImage);
 
                 instances[n] = baseInstance;
                 instances[n + 1] = baseInstance;
@@ -118,28 +128,55 @@ public class TextManager : GameServiceComponent<ITextManager>, ITextManager
                 else
                 {
                     instances[n].Flags |= SpriteFlags.DropShadow;
-                    instances[n].OffsetBy(new Vector3(window.UiToNormRelative(1, 1), 0));
+                    instances[n].OffsetBy(new Vector3(window.UiToNormRelative(scale, scale), 0));
                 }
 
-                offset += font.GetAdvance(c, nextChar);
+                offset += font.GetAdvance(c, nextChar) * scale;
                 n += isFat ? 4 : 2;
             }
         }
         finally { lease.Unlock(lockWasTaken); }
 
-        var size = new Vector2(offset + 1, font.Definition.LineHeight + 1); // +1 for the drop shadow
+        var size = new Vector2(offset + scale, (font.Definition.LineHeight + 1) * scale); // Room for the drop shadow
         return new PositionedSpriteBatch(lease, size);
     }
 
     public IEnumerable<TextBlock> SplitBlocksToSingleWords(IEnumerable<TextBlock> blocks)
     {
         ArgumentNullException.ThrowIfNull(blocks);
+        TextBlock previous = null; // The last words on the same line
+        bool space = false; // After them
         foreach (var block in blocks)
         {
             if ((block.ArrangementFlags & TextArrangementFlags.NoWrap) != 0)
             {
+                previous = null;
                 yield return block;
                 continue;
+            }
+
+            if ((block.ArrangementFlags & TextArrangementFlags.ForceNewLine) != 0)
+                previous = null;
+
+            // The colour or the style changes between two words: the space between them stays, whichever side it is on.
+            // Some texts have one inside the codes before a full stop as well, that one isn't meant to be seen
+            bool isBlank = string.IsNullOrWhiteSpace(block.Text);
+            space |= block.Text.StartsWith(' ');
+            if (previous != null && !isBlank && space && !EndOfSentence.Contains(block.Text.TrimStart()[0]))
+            {
+                yield return new TextBlock(previous.BlockId, " ")
+                {
+                    Alignment = previous.Alignment,
+                    InkId = previous.InkId,
+                    Style = previous.Style,
+                    ArrangementFlags = previous.ArrangementFlags & ~TextArrangementFlags.ForceNewLine
+                };
+            }
+
+            if (!isBlank)
+            {
+                previous = block;
+                space = block.Text.EndsWith(' ');
             }
 
             var parts = block.Text.Trim().Split(' ');

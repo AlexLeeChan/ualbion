@@ -17,7 +17,7 @@ public class CombatFormulasTests
         // Even at 0 LP and a wiped side, a 0x80 (frost/death-immune) creature holds.
         Assert.False(CombatFormulas.MoraleBroken(
             classBits: 0x80, strategy: 1, livingMonsters: 1, totalMonsters: 5,
-            livingParty: 4, lp: 1, maxLp: 100, row: 0, morale: 0));
+            livingParty: 4, lp: 1, maxLp: 100, sp: 0, row: 0, morale: 0));
     }
 
     [Theory]
@@ -33,24 +33,33 @@ public class CombatFormulasTests
     public void BaseMoraleFormula(int living, int total, int lp, int maxLp, int morale, bool expectFlee)
         => Assert.Equal(expectFlee, CombatFormulas.MoraleBroken(
             classBits: 0, strategy: 1, livingMonsters: living, totalMonsters: total,
-            livingParty: 4, lp: lp, maxLp: maxLp, row: 0, morale: morale));
+            livingParty: 4, lp: lp, maxLp: maxLp, sp: 0, row: 0, morale: morale));
 
     [Fact]
     public void Strategy2_FleesOnceAnyMonsterDies()
     {
-        Assert.False(CombatFormulas.MoraleBroken(0, 2, 5, 5, 4, 100, 100, 0, 99)); // none dead → fight
-        Assert.True(CombatFormulas.MoraleBroken(0, 2, 4, 5, 4, 100, 100, 0, 99));  // one dead → flee
+        Assert.False(CombatFormulas.MoraleBroken(0, 2, 5, 5, 4, 100, 100, 0, 0, 99)); // none dead → fight
+        Assert.True(CombatFormulas.MoraleBroken(0, 2, 4, 5, 4, 100, 100, 0, 0, 99));  // one dead → flee
     }
 
     [Fact]
     public void Strategy7_OutnumberedOrLowLp_AndDeeperRowsGiveUpSooner()
     {
         // monsters >= party AND LP% >= (row+1)*25 → fight.
-        Assert.False(CombatFormulas.MoraleBroken(0, 7, 4, 5, 4, 100, 100, row: 0, morale: 99)); // 100% >= 25 → fight
-        Assert.True(CombatFormulas.MoraleBroken(0, 7, 4, 5, 4, 20, 100, row: 0, morale: 99));   // 20% < 25 → flee
-        Assert.True(CombatFormulas.MoraleBroken(0, 7, 2, 5, 4, 100, 100, row: 0, morale: 99));  // outnumbered → flee
+        Assert.False(CombatFormulas.MoraleBroken(0, 7, 4, 5, 4, 100, 100, 0, row: 0, morale: 99)); // 100% >= 25 → fight
+        Assert.True(CombatFormulas.MoraleBroken(0, 7, 4, 5, 4, 20, 100, 0, row: 0, morale: 99));   // 20% < 25 → flee
+        Assert.True(CombatFormulas.MoraleBroken(0, 7, 2, 5, 4, 100, 100, 0, row: 0, morale: 99));  // outnumbered → flee
         // row 3 needs LP% >= 100 to keep fighting.
-        Assert.True(CombatFormulas.MoraleBroken(0, 7, 4, 5, 4, 90, 100, row: 3, morale: 99));   // 90% < 100 → flee
+        Assert.True(CombatFormulas.MoraleBroken(0, 7, 4, 5, 4, 90, 100, 0, row: 3, morale: 99));   // 90% < 100 → flee
+    }
+
+    [Fact]
+    public void Strategy8_AMageStaysAtTheBackWhileHeHasSpellPoints()
+    {
+        Assert.False(CombatFormulas.MoraleBroken(0, 8, 1, 5, 4, 1, 100, sp: 1, row: 1, morale: 0));
+        Assert.True(CombatFormulas.MoraleBroken(0, 8, 5, 5, 4, 100, 100, sp: 1, row: 2, morale: 99));
+        Assert.False(CombatFormulas.MoraleBroken(0, 8, 5, 5, 4, 100, 100, sp: 0, row: 2, morale: 99)); // Like everybody else
+        Assert.True(CombatFormulas.MoraleBroken(0, 8, 1, 5, 4, 1, 100, sp: 0, row: 1, morale: 50));
     }
 
     // --- Lockpicking ---
@@ -97,26 +106,6 @@ public class CombatFormulasTests
     [Fact]
     public void ActionPoints_ZeroDivisor_DefaultsToOne()
         => Assert.Equal(1, CombatFormulas.ActionPointsForLevel(40, 0));
-
-    // --- Spell mastery growth (RE post-cast: mastery += MagicTalent, cap 10000) ---
-
-    [Theory]
-    [InlineData(0, 30, 30)]
-    [InlineData(100, 30, 130)]
-    [InlineData(9990, 30, 10000)]   // capped at 10000
-    [InlineData(10000, 30, 10000)]  // already maxed
-    [InlineData(500, 0, 500)]       // no talent → no growth
-    [InlineData(500, -5, 500)]      // negative talent ignored
-    public void GrowMastery_AddsTalentCappedAt10000(int current, int talent, int expected)
-        => Assert.Equal(expected, CombatFormulas.GrowMastery(current, talent));
-
-    [Fact]
-    public void GrowMastery_RepeatedCastsClimbTowardCap()
-    {
-        int m = 0;
-        for (int i = 0; i < 5; i++) m = CombatFormulas.GrowMastery(m, 99);
-        Assert.Equal(495, m); // 5 casts × 99
-    }
 
     // --- Surrender win-condition (RE fcn.0x51a2e: threshold = max(1, partySize-2)) ---
 

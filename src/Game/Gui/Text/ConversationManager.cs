@@ -1,5 +1,7 @@
-﻿using UAlbion.Api;
+﻿using System.Linq;
+using UAlbion.Api;
 using UAlbion.Api.Eventing;
+using UAlbion.Config;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
@@ -22,7 +24,40 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         OnAsync<TextEvent>(OnBaseTextEvent);
         OnAsync<NpcTextEvent>(OnNpcTextEvent);
         OnAsync<PartyMemberTextEvent>(OnPartyMemberTextEvent);
+        OnAsync<ActiveMemberTextEvent>(OnActiveMemberTextEvent);
         On<DumpEventSetEvent>(OnDumpEventSet);
+        On<SessionEndingEvent>(_ => CheckSession());
+        On<UnloadMapEvent>(_ => EndConversation());
+    }
+
+    /// <summary>
+    /// Whoever leaves the map leaves the talk as well (Do_map_exit). The chain that led away may go on for long, but what is said then,
+    /// e.g. by Bradir and Janiis in the town hall, is no longer part of it.
+    /// </summary>
+    void EndConversation()
+    {
+        var conversation = Conversation;
+        Conversation = null;
+        conversation?.Remove();
+    }
+
+    public bool HasText => Children.OfType<TextDialog>().Any();
+    int _session; // See DialogManager
+    void CheckSession()
+    {
+        int session = TryResolve<IGameState>()?.Session ?? 0;
+        if (_session == session)
+            return;
+
+        _session = session;
+        Conversation = null;
+        RemoveAllChildren();
+    }
+
+    protected override void Subscribed()
+    {
+        base.Subscribed();
+        CheckSession();
     }
 
     [Event("dump_eventset", "Diagnostic: log every action chain in an NPC's event set")]
@@ -53,7 +88,7 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
 
             for (int i = 0; i < set.Events.Count; i++)
                 if (set.Events[i].Event is PlaceActionEvent pa)
-                    Info($"  event@{i}: PlaceAction {pa.Type} unk2={pa.Unk2} unk3={pa.Unk3} unk4={pa.Unk4} unk5={pa.Unk5} unk6={pa.Unk6} unk8={pa.Unk8}");
+                    Info($"  event@{i}: PlaceAction {pa}");
         }
     }
 
@@ -74,14 +109,34 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         return OnBaseTextEvent(textEvent);
     }
 
+    AlbionTask OnActiveMemberTextEvent(ActiveMemberTextEvent e)
+        => OnBaseTextEvent(new TextEvent((ushort)e.TextId, TextLocation.PortraitLeft3, SheetId.None));
+
+    // Party members only speak while they are in the party and awake.
+    IPlayer GetSpeaker(TextEvent e)
+    {
+        var party = Resolve<IParty>();
+        var speaker = e.Location == TextLocation.PortraitLeft3
+            ? party.Leader
+            : party[new PartyMemberId(AssetType.PartyMember, e.Speaker.Id)];
+
+        return speaker != null && PlayerConditionMasks.CanAct(Resolve<IGameState>().GetSheet(speaker.Id.ToSheet())) ? speaker : null;
+    }
+
+    /// <summary>
+    /// Above whatever is open. When somebody of the party puts in a word during a talk, the text of the talk stays where it is, and the remark comes over it
+    /// (Text_event, Display_text_in_dialogue). On the lowest layer it was behind the windows of the talk, and those got all the clicks
+    /// </summary>
+    TextDialog Open(IText text, SpriteId portraitId = default) =>
+        TryResolve<IDialogManager>() is { HasDialogs: true } dialogs
+            ? dialogs.AddDialog(depth => new TextDialog(text, portraitId, depth))
+            : AttachChild(new TextDialog(text, portraitId));
+
     async AlbionTask OnBaseTextEvent(TextEvent mapTextEvent)
     {
-        AlbionTask? conversationResult = Conversation?.OnText(mapTextEvent); // Check for custom handling in the current conversation context, if any
-        if (conversationResult.HasValue)
-        {
-            await conversationResult.Value;
+        // Check for custom handling in the current conversation context, if any
+        if (Conversation != null && await Conversation.OnText(mapTextEvent))
             return;
-        }
 
         // Default handling
 
@@ -89,8 +144,9 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         switch (mapTextEvent.Location)
         {
             case TextLocation.NoPortrait:
+            case TextLocation.Visible:
                 {
-                    await AttachChild(new TextDialog(tf.Format(mapTextEvent.ToId(ContextTextSource)))).Task;
+                    await Open(tf.Format(mapTextEvent.ToId(ContextTextSource))).Task;
                     return;
                 }
 
@@ -98,9 +154,18 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
             case TextLocation.PortraitLeft2:
             case TextLocation.PortraitLeft3:
                 {
-                    var portraitId = GetPortrait(mapTextEvent.Speaker);
+                    var speakerId = mapTextEvent.Speaker;
+                    if (mapTextEvent.Location == TextLocation.PortraitLeft3 || speakerId.Type == AssetType.PartySheet)
+                    {
+                        var speaker = GetSpeaker(mapTextEvent);
+                        if (speaker == null)
+                            return;
+                        speakerId = speaker.Id.ToSheet();
+                    }
+
+                    var portraitId = GetPortrait(speakerId);
                     var text = tf.Ink(Base.Ink.Yellow).Format(mapTextEvent.ToId(ContextTextSource));
-                    await AttachChild(new TextDialog(text, portraitId)).Task;
+                    await Open(text, portraitId).Task;
                     return;
                 }
 
@@ -161,17 +226,21 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         return WithFrozenClock((this, left, right), async static tuple =>
         {
             var (x, left, right) = tuple;
-            x.Conversation = x.AttachChild(new Conversation(left, right));
-            await x.Conversation.Run();
-            x.Conversation.Remove();
-            x.Conversation = null;
+            var conversation = x.AttachChild(new Conversation(left, right));
+            x.Conversation = conversation;
+            await conversation.Run();
+            if (x.Conversation == conversation)
+                x.EndConversation();
         });
     }
+
+    // Events can give people something new to talk about, so don't use the sheet they had at the start of the game.
+    CharacterSheet GetCurrentSheet(SheetId id) => TryResolve<IGameState>()?.GetSheet(id) as CharacterSheet ?? Assets.LoadSheet(id);
 
     async AlbionTask StartDialogue(StartDialogueEvent e)
     {
         var party = Resolve<IParty>();
-        var npc = Assets.LoadSheet(e.NpcId);
+        var npc = GetCurrentSheet(e.NpcId);
         if (npc == null)
         {
             ApiUtil.Assert($"Could not load NPC {e.NpcId}");
@@ -189,11 +258,20 @@ public class ConversationManager : GameServiceComponent<IConversationManager>, I
         if (sceneId is not (UAlbion.Game.Scenes.SceneId.World2D or UAlbion.Game.Scenes.SceneId.World3D))
             return;
 
-        var sheet = Assets.LoadSheet(e.MemberId.ToSheet());
+        var sheet = GetCurrentSheet(e.MemberId.ToSheet());
         if (sheet == null)
         {
             Error($"Could not load party member info for \"{e.MemberId}\"");
             return;
+        }
+
+        // Tom does the talking in his party. If he can't, there is no conversation
+        var party = Resolve<IParty>();
+        if (party.Leader.Id != Base.PartyMember.Tom)
+        {
+            Raise(new SetPartyLeaderEvent(Base.PartyMember.Tom, 3, 0));
+            if (party.Leader.Id != Base.PartyMember.Tom)
+                return;
         }
 
         await StartDialogueCommon(Base.PartyMember.Tom, sheet);

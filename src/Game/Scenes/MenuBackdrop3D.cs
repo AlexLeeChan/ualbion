@@ -25,6 +25,8 @@ public class MenuBackdrop3D : GameComponent
     readonly ICamera _camera;
     readonly MapId _mapId;
     LogicalMap3D _logicalMap;
+    MapRenderable3D _renderable;
+    Formats.Assets.Labyrinth.LabyrinthData _labyrinth;
     ISkybox _skybox;
     float _yaw;
     Vector3 _origin;
@@ -35,6 +37,15 @@ public class MenuBackdrop3D : GameComponent
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _mapId = mapId;
         On<EngineUpdateEvent>(e => Animate(e.DeltaSeconds));
+        On<PicturesChangedEvent>(_ =>
+        {
+            _renderable?.ExchangePictures();
+            if (_labyrinth is not { BackgroundId.IsNone: false })
+                return;
+
+            _skybox?.Dispose();
+            _skybox = Resolve<ICoreFactory>().CreateSkybox(Assets.LoadTexture(_labyrinth.BackgroundId), _camera);
+        });
     }
 
     protected override void Subscribed()
@@ -73,7 +84,8 @@ public class MenuBackdrop3D : GameComponent
             SmoothTextures = ReadVar(V.Game.Graphics.SmoothDungeonTextures)
         };
 
-        AttachChild(new MapRenderable3D(_logicalMap, labyrinth, properties));
+        _labyrinth = labyrinth;
+        _renderable = AttachChild(new MapRenderable3D(_logicalMap, labyrinth, properties));
 
         if (!labyrinth.BackgroundId.IsNone)
         {

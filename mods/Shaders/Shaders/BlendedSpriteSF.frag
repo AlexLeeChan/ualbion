@@ -23,7 +23,8 @@ void main()
 {
     vec4 dayColor = GetSample(iTexPosition1, iLayer1, iUvClamp1);
     vec4 nightColor = GetSample(iTexPosition2, iLayer2, iUvClamp2);
-    vec4 color = mix(dayColor, nightColor, uPaletteBlend);
+    vec4 color = mix(dayColor, nightColor, min(uPaletteBlend, 1.0f));
+    color = vec4(color.rgb * (1.0f - max(uPaletteBlend - 1.0f, 0.0f)), color.a); // See Daylight.Blend
 
 #ifdef DEBUG
     // Outline

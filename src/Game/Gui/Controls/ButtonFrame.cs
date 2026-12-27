@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
@@ -27,17 +28,14 @@ public class ButtonFrame : UiElement
     int _padding = 2;
     bool _doubleFrame;
 
-    // #27: the original draws some buttons (e.g. the inventory page 1/2/3 tabs) with a two-pixel
-    // thick border. When set, every border edge/corner is drawn at thickness 2 and the content is
-    // inset by an extra pixel to keep the same internal spacing.
+    // Buttons of the original are a raised frame in a sunken one, each of them one pixel wide
     public bool DoubleFrame
     {
         get => _doubleFrame;
         set { if (value != _doubleFrame) { _doubleFrame = value; _lastExtents = new Rectangle(); } }
     }
 
-    int BorderThickness => _doubleFrame ? 2 : 1;
-    int ExtraInset => _doubleFrame ? 1 : 0; // extra content inset for the thicker border
+    int ExtraInset => _doubleFrame ? 1 : 0;
 
     public ThemeFunction Theme
     {
@@ -92,7 +90,8 @@ public class ButtonFrame : UiElement
             (theme.TopLeft.HasValue     ? 2 : 0)
           + (theme.BottomRight.HasValue ? 2 : 0)
           + (theme.Corners.HasValue     ? 2 : 0)
-          + (theme.Background.HasValue  ? 1 : 0);
+          + (theme.Background.HasValue  ? 1 : 0)
+          + (_doubleFrame ? 6 : 0);
 
         if (_sprite?.Key.RenderOrder != order || instanceCount != _sprite?.Length)
         {
@@ -120,42 +119,43 @@ public class ButtonFrame : UiElement
         {
             var (x, y, w, h) = (extents.X, extents.Y, extents.Width, extents.Height);
             int curInstance = 0;
-            int t = BorderThickness; // 1 normally, 2 for a double-thick frame (#27). t==1 reduces to the original layout.
             var flags = SpriteFlags.TopLeft | SpriteFlags.None.SetOpacity(theme.Alpha);
 
-            if (theme.TopLeft.HasValue)
+            void Frame(Span<SpriteInfo> to, CommonColor? topLeft, CommonColor? bottomRight, CommonColor? corners)
             {
-                // Top
-                instances[curInstance++] = Build(flags, x, y, w - t, t, theme.TopLeft.Value);
+                if (topLeft is { } light)
+                {
+                    to[curInstance++] = Build(flags, x, y, w - 1, 1, light); // Top
+                    to[curInstance++] = Build(flags, x, y + 1, 1, h - 2, light); // Left
+                }
 
-                // Left
-                instances[curInstance++] = Build(flags, x, y + t, t, h - 2 * t, theme.TopLeft.Value);
+                if (bottomRight is { } dark)
+                {
+                    to[curInstance++] = Build(flags, x + 1, y + h - 1, w - 1, 1, dark); // Bottom
+                    to[curInstance++] = Build(flags, x + w - 1, y + 1, 1, h - 2, dark); // Right
+                }
+
+                if (corners is { } corner)
+                {
+                    to[curInstance++] = Build(flags, x, y + h - 1, 1, 1, corner); // Bottom left
+                    to[curInstance++] = Build(flags, x + w - 1, y, 1, 1, corner); // Top right
+                }
             }
 
-            if (theme.BottomRight.HasValue)
+            if (_doubleFrame)
             {
-                // Bottom
-                instances[curInstance++] = Build(flags, x + t, y + h - t, w - t, t, theme.BottomRight.Value);
-
-                // Right
-                instances[curInstance++] = Build(flags, x + w - t, y + t, t, h - 2 * t, theme.BottomRight.Value);
+                Frame(instances, CommonColor.Black2, CommonColor.White, CommonColor.Grey8);
+                (x, y, w, h) = (x + 1, y + 1, w - 2, h - 2);
             }
 
-            if (theme.Corners.HasValue)
-            {
-                // Bottom Left Corner
-                instances[curInstance++] = Build(flags, x, y + h - t, t, t, theme.Corners.Value);
-
-                // Top Right Corner
-                instances[curInstance++] = Build(flags, x + w - t, y, t, t, theme.Corners.Value);
-            }
+            Frame(instances, theme.TopLeft, theme.BottomRight, theme.Corners);
 
             if (theme.Background.HasValue)
             {
                 // Background
                 instances[curInstance] = Build(
                     flags.SetOpacity(theme.Alpha < 1.0f ? theme.Alpha / 2 : theme.Alpha),
-                    x + t, y + t, w - 2 * t, h - 2 * t,
+                    x + 1, y + 1, w - 2, h - 2,
                     theme.Background.Value);
             }
         }

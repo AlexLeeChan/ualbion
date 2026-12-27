@@ -7,6 +7,7 @@ namespace UAlbion.Game.Gui.Controls;
 
 public class SliderTrack : UiElement
 {
+    const int ThumbWidth = 29;
     readonly SliderThumb _thumb;
     readonly Func<int> _getter;
     readonly Action<int> _setter;
@@ -65,8 +66,7 @@ public class SliderTrack : UiElement
     Rectangle ThumbExtents(Rectangle extents)
     {
         var size = _thumb.GetSize();
-        size.X = (int)Math.Max(size.X, 8 * 3); // Reserve at least enough space for 3 digits.
-        size.X = (int)Math.Max(size.X, (float)extents.Width / (_max + 1 - _min));
+        size.X = (int)Math.Max(size.X, ThumbWidth);
         int spareWidth = extents.Width - (int)size.X;
         int currentValue = _getter();
 

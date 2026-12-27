@@ -27,7 +27,8 @@ public class CameraMotion3D : Component
             // Z world coord scales by TileSize.Z (tile width), NOT TileSize.Y (which is wall
             // HEIGHT) — otherwise the jump lands on a fractional tile vs GetPosition()=Pos/TileSize
             // and the continuous-move scale (both use .Z), desyncing collision/tile-cross.
-            _camera.Position = new Vector3(e.X * map.TileSize.X, map.BaseCameraHeight, e.Y * map.TileSize.Z);
+            // The party stands in the middle of its field, like in the original (Map_to_3D).
+            _camera.Position = new Vector3((e.X + 0.5f) * map.TileSize.X, map.BaseCameraHeight, (e.Y + 0.5f) * map.TileSize.Z);
         });
 
         On<CameraMoveEvent>(e =>

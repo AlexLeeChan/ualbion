@@ -12,6 +12,9 @@ namespace UAlbion.Formats.Assets.Inv;
 
 public class Inventory : IInventory
 {
+    /// <summary>So many different things can lie around after a fight. The largest group of the game leaves 46</summary>
+    public const int LootSlotCount = 120;
+
     readonly IReadOnlyList<IReadOnlyItemSlot> _readOnlyList;
 
     public Inventory(InventoryId id)
@@ -21,7 +24,7 @@ public class Inventory : IInventory
         {
             InventoryType.Player => ItemSlotId.FullSlotCount,
             InventoryType.Monster => ItemSlotId.FullSlotCount,
-            InventoryType.CombatLoot => ItemSlotId.FullSlotCount,
+            InventoryType.CombatLoot => ItemSlotId.FullSlotCount + (LootSlotCount - (int)ItemSlotId.NormalSlotCount),
             InventoryType.Chest => ItemSlotId.ChestSlotCount,
             _ => ItemSlotId.NormalSlotCount // just the backpack/normal slots, e.g. merchants
         })];
@@ -36,6 +39,9 @@ public class Inventory : IInventory
         for (int i = 0; i < (int)ItemSlotId.NormalSlotCount; i++)
             BackpackSlots[i] = Slots[i];
     }
+
+    /// <summary>The places for things that lie around after a fight, those of money, food and of somebody's body are left out</summary>
+    public static ItemSlotId LootSlot(int index) => (ItemSlotId)(index < (int)ItemSlotId.NormalSlotCount ? index : index - (int)ItemSlotId.NormalSlotCount + (int)ItemSlotId.FullSlotCount);
 
     ItemSlot TrySlot(ItemSlotId id) => Slots.Length > (int)id ? Slots[(int)id] : null;
 
@@ -81,7 +87,7 @@ public class Inventory : IInventory
         if (s.IsCommenting())
             s.Begin(invId.ToString());
 
-        if (type == InventoryType.Player)
+        if (type is InventoryType.Player or InventoryType.Monster) // First what they wear, then the backpack
         {
             S(nameof(inv.Neck), inv.Neck, ItemSlotId.Neck);
             S(nameof(inv.Head), inv.Head, ItemSlotId.Head);

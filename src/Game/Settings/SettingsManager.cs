@@ -19,8 +19,11 @@ public class SettingsManager : GameComponent, ISettings
     const int ConfigVersion = 1;
     const string VarSetName = "Settings";
     const string UserPath = "$(CONFIG)/settings.json";
+    const string FormerOriginalFaults = "User.Gameplay.OriginalFaults"; // There was such a choice until December 2026. Whoever had made it gets the repaired game too
     VarSet _set = new(VarSetName);
+    object _originalFaults; // As long as this program runs, it is never read from the file or written there
     bool _dirty;
+    string _languageOfThisRun; // Instead of the one in the settings, see CheckLanguage
 
     public SettingsManager()
     {
@@ -31,10 +34,10 @@ public class SettingsManager : GameComponent, ISettings
         });
         On<SetLanguageEvent>(e =>
         {
-            if (ReadVar(V.User.Gameplay.Language) == e.Language)
-                return;
-
-            SetVar(V.User.Gameplay.Language, e.Language);
+            if (!CanBeChosen(e.Language))
+                Warn($"[Language] The texts of {e.Language} are not there");
+            else if (_languageOfThisRun != null || ReadVar(V.User.Gameplay.Language) != e.Language)
+                SetVar(V.User.Gameplay.Language, e.Language);
         });
 
         After<SaveSettingsEvent>(_ => Save()); // Any components that need to update their settings variables should do so in the 'On' handlers
@@ -76,7 +79,7 @@ public class SettingsManager : GameComponent, ISettings
                 if (!v.Key.Contains(name, StringComparison.InvariantCultureIgnoreCase))
                     continue;
 
-                if (!_set.TryGetValue(v.Key, out var value))
+                if (!TryGetValue(v.Key, out var value))
                     value = v.DefaultValueUntyped;
 
                 Info($"{v.Key} {value} [default: {v.DefaultValueUntyped}]");
@@ -105,6 +108,34 @@ public class SettingsManager : GameComponent, ISettings
 
             ClearValue(target.Key);
         });
+    }
+
+    /// <summary>
+    /// German and French are known without their files. This program has texts of its own in them, and the names of things are in a file
+    /// for all languages, so the rest would be in English and these not. A translation can be as incomplete as it wants to.
+    /// </summary>
+    bool CanBeChosen(string language)
+    {
+        if (TryResolve<IModApplier>() is not { Languages.Count: > 0 } mods)
+            return true;
+
+        return mods.Languages.TryGetValue(language, out var config)
+            && (!config.IsOriginal || mods.AvailableLanguages.Any(x => x.Id == language));
+    }
+
+    /// <summary>
+    /// The texts of the chosen language may have been taken away, or its mod isn't loaded this time. Then the game is in English, but the
+    /// choice stays in the settings: when the texts are back, so is the language.
+    /// </summary>
+    void CheckLanguage()
+    {
+        _languageOfThisRun = null;
+        var language = ReadVar(V.User.Gameplay.Language);
+        if (TryResolve<IModApplier>() is not { Languages.Count: > 0 } mods || mods.AvailableLanguages.Any(x => x.Id == language))
+            return;
+
+        Warn($"[Language] The texts of {language} are not there, the game is in English this time");
+        _languageOfThisRun = Base.Language.English;
     }
 
     IVar GetSingleVar(string name)
@@ -146,6 +177,18 @@ public class SettingsManager : GameComponent, ISettings
     }
 
     // When the first load happens there will only be settings, no underlying config as the asset system hasn't been set up yet.
+    /// <summary>If they can't be read, a copy that is still beside them (<see cref="IFileSystem.WriteSafely"/>), otherwise none. That is no reason not to start</summary>
+    VarSet Read(string path, IFileSystem disk, IJsonUtil jsonUtil)
+    {
+        foreach (var x in SafeFile.CopiesOf(path).Prepend(path).Prepend(SafeFile.WholeOf(path)).Where(disk.FileExists))
+        {
+            try { return VarSetLoader.Load(VarSetName, x, disk, jsonUtil); }
+            catch (Exception e) when (e is JsonException or System.IO.IOException or UnauthorizedAccessException) { Error($"The settings in {x} can't be read: {e.Message}"); }
+        }
+
+        return null;
+    }
+
     // After the mods are loaded, Reload() is called manually to ensure that the values from config.json etc come through.
     public void Reload()
     {
@@ -154,9 +197,9 @@ public class SettingsManager : GameComponent, ISettings
         var jsonUtil = Resolve<IJsonUtil>();
         var path = pathResolver.ResolvePath(UserPath);
 
-        if (disk.FileExists(path))
+        if (Read(path, disk, jsonUtil) is { } saved)
         {
-            _set = VarSetLoader.Load(VarSetName, path, disk, jsonUtil);
+            _set = saved;
 
             // Note: If version doesn't match discard old config and go back to defaults.
             // This is just to clear out any bad entries from before the format was stabilised,
@@ -169,6 +212,9 @@ public class SettingsManager : GameComponent, ISettings
             }
             else
                 _set.ClearValue(V.Game.Version.Key);
+
+            _set.ClearValue(FormerOriginalFaults);
+            _set.ClearValue(V.User.Debug.OriginalFaults.Key);
         }
 
         // The global mapping may be empty for unit tests that construct the asset system statically 
@@ -182,6 +228,7 @@ public class SettingsManager : GameComponent, ISettings
             return;
 
         _set.Apply(baseConfig);
+        CheckLanguage();
 
         var registry = TryResolve<IVarRegistry>();
         if (registry != null)
@@ -214,15 +261,39 @@ public class SettingsManager : GameComponent, ISettings
         _dirty = false;
     }
 
-    public bool TryGetValue(string key, out object value) => _set.TryGetValue(key, out value);
+    public bool TryGetValue(string key, out object value)
+    {
+        if (key == V.User.Debug.OriginalFaults.Key)
+        {
+            value = _originalFaults;
+            return value != null;
+        }
+
+        if (_languageOfThisRun == null || key != V.User.Gameplay.Language.Key)
+            return _set.TryGetValue(key, out value);
+
+        value = _languageOfThisRun;
+        return true;
+    }
+
     public void SetValue(string key, object value)
     {
+        if (key == V.User.Debug.OriginalFaults.Key)
+        {
+            _originalFaults = value;
+            return;
+        }
+
+        if (key == V.User.Gameplay.Language.Key) // Somebody has chosen anew
+            _languageOfThisRun = null;
         _set.SetValue(key, value);
         _dirty = true;
     }
 
     public void ClearValue(string key)
     {
+        if (key == V.User.Debug.OriginalFaults.Key)
+            _originalFaults = null;
         _set.ClearValue(key);
         _dirty = true;
     }

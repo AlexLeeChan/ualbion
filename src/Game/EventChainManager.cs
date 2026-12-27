@@ -31,9 +31,8 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         // survive the load, keep showing in /chains, and can fire their remaining events
         // into the NEW game state if their awaited task ever completes (same bug class as
         // the stale-battle-survives-load fix in CombatManager).
-        On<LoadGameEvent>(_ => AbortAllForLoad());
-        On<NewGameEvent>(_ => AbortAllForLoad());
-        On<SyntheticScenarioEvent>(_ => AbortAllForLoad());
+        On<SessionEndingEvent>(_ => AbortAllForLoad());
+        On<GameOverEvent>(_ => AbortAllForLoad());
         Context = new EventContext(new EventSource(AssetId.None, 0), null);
     }
 
@@ -47,9 +46,11 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
             // Null the node so a suspended Resume loop exits immediately (running no further
             // events) if its awaited task is ever completed by a stale component.
             context.Node = null;
+            context.IsAborted = true;
             context.Status = EventContextStatus.Complete;
         }
         _contexts.Clear();
+        Context = new EventContext(new EventSource(AssetId.None, 0), null); // Nothing that follows belongs to them
     }
 
     public void AddBreakpoint(Breakpoint bp) => _breakpoints.Add(bp);
@@ -72,9 +73,15 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
 
     AlbionTask Trigger(TriggerChainEvent e)
     {
+        if (e.IsMissing)
+        {
+            Error($"[ECM] {e}");
+            return AlbionTask.CompletedTask;
+        }
+
         // If the event chain is from a map, check if it's already been disabled in the game state
         var game = Resolve<IGameState>();
-        if (e.EventSet.Id.Type == AssetType.Map && game.IsChainDisabled(e.EventSet.Id, e.EventSet.GetChainForEvent(e.EntryPoint)))
+        if (!e.IgnoreDisabled && e.EventSet.Id.Type == AssetType.Map && game.IsChainDisabled(e.EventSet.Id, e.EventSet.GetChainForEvent(e.EntryPoint)))
         {
             return AlbionTask.CompletedTask;
         }
@@ -87,7 +94,9 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
             EventSet = e.EventSet,
             Node = firstNode,
             ClockWasRunning = wasClockRunning,
-            LastAction = firstNode.Event as ActionEvent
+            LastAction = firstNode.Event as ActionEvent,
+            Action = e.Action,
+            UsedItemOverride = e.UsedItem
         };
 
         if (wasClockRunning)
@@ -137,11 +146,9 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         if (context.Status != EventContextStatus.Ready)
             return;
 
-        var oldContext = Context;
-        Context = context; // Set thread-local context for all components
-
         while (context.Node != null)
         {
+            Context = context; // For all components. Whatever happened during the last event may have left its own here
             var node = context.Node;
             context.Status = EventContextStatus.Running;
             try
@@ -169,6 +176,13 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
 
         context.Status = EventContextStatus.Completing;
 
+        if (context.IsAborted)
+        {
+            // Whoever started the chain belongs to the game that has ended. He must not go on either, e.g. with the
+            // next chain of the old map, so this never completes. Whatever aborted the chain takes care of the clock.
+            await new AlbionTaskCore("Aborted event chain").UntypedTask;
+        }
+
         if (context.ClockWasRunning)
             Raise(StartClockEvent.Instance);
 
@@ -189,7 +203,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
 
         var task = RaiseA(asyncEvent);
 #if DEBUG
-        _ = task.Named($"ECM.HandleAsyncEvent for C{context.Id} {context.EventSet.Id}:{context.Node.Id}: {context.Node.Event}");
+        _ = task.Named($"ECM.HandleAsyncEvent for C{context.Id} {context.EventSet.Id}:{context.Node?.Id}: {asyncEvent}");
 #endif
         await task;
 
@@ -202,7 +216,7 @@ public sealed class EventChainManager : ServiceComponent<IEventManager>, IEventM
         context.Status = EventContextStatus.Waiting;
         var task = RaiseQueryA(boolEvent);
 #if DEBUG
-        _ = task.Named($"ECM.HandleBoolEvent for C{context.Id} {context.EventSet.Id}:{context.Node.Id}: {context.Node.Event}");
+        _ = task.Named($"ECM.HandleBoolEvent for C{context.Id} {context.EventSet.Id}:{context.Node?.Id}: {boolEvent}");
 #endif
 
         var result = await task;

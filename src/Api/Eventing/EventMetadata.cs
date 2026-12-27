@@ -135,7 +135,11 @@ public class EventMetadata
                 builder.Add(ScriptPartType.Identifier, enumValue.ToString().Replace(", ", "|", StringComparison.InvariantCulture));
                 break;
 
-            default: // ints, bytes etc
+            case IFormattable formattable: // ints, bytes, floats etc
+                builder.Append(formattable.ToString(null, CultureInfo.InvariantCulture));
+                break;
+
+            default:
                 builder.Append(value); 
                 break;
         }

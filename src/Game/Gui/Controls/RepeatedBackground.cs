@@ -11,9 +11,18 @@ namespace UAlbion.Game.Gui.Controls;
 public class RepeatedBackground : UiElement
 {
     PositionedSpriteBatch _sprite;
-    Vector2 _lastPixelSize; // For dirty state detection
+    (int Width, int Height, Vector2 Window) _last; // What the picture was built for, see DialogFrame
 
-    public RepeatedBackground(IUiElement child) => AttachChild(child);
+    public RepeatedBackground(IUiElement child)
+    {
+        On<Core.Events.PicturesChangedEvent>(_ =>
+        {
+            _sprite?.Dispose();
+            _sprite = null;
+        });
+        AttachChild(child);
+    }
+
     protected override void Unsubscribed()
     {
         _sprite?.Dispose();
@@ -26,14 +35,9 @@ public class RepeatedBackground : UiElement
         var window = Resolve<IGameWindow>();
         var sm = Resolve<IBatchManager<SpriteKey, SpriteInfo>>();
 
-        { // Check if we need to rebuild
-            var normSize = window.UiToNormRelative(width, height);
-            var pixelSize = window.NormToPixelRelative(normSize);
-
-            if ((pixelSize - _lastPixelSize).LengthSquared() < float.Epsilon && _sprite?.RenderOrder == order)
-                return;
-            _lastPixelSize = pixelSize;
-        }
+        if (_last == (width, height, window.Size) && _sprite?.RenderOrder == order)
+            return;
+        _last = (width, height, window.Size);
 
         var multi = new CompositedTexture(AssetId.None, $"Background {width}x{height}", Assets.LoadPalette(Base.Palette.Inventory));
 
@@ -42,7 +46,8 @@ public class RepeatedBackground : UiElement
         multi.AddTexture(1, background, 0, 0, 0, true, width, height);
 
         var subImage = multi.Regions[multi.GetSubImageAtTime(1, 0, false)];
-        var normalisedSize = window.UiToNormRelative(subImage.Size);
+        var size = multi.LogicalSize(subImage);
+        var normalisedSize = window.UiToNormRelative(size);
 
         var key = new SpriteKey(multi, SpriteSampler.Point, order, SpriteKeyFlags.NoTransform);
         _sprite?.Dispose();
@@ -51,7 +56,7 @@ public class RepeatedBackground : UiElement
         var flags = SpriteFlags.None.SetOpacity(0.5f);
 
         var shadowPosition = new Vector3(window.UiToNormRelative(10, 10), 0);
-        var shadowSize = window.UiToNormRelative(subImage.Size - new Vector2(10, 10));
+        var shadowSize = window.UiToNormRelative(size - new Vector2(10, 10));
 
         bool lockWasTaken = false;
         var instances = lease.Lock(ref lockWasTaken);

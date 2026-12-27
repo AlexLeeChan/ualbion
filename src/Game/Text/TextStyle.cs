@@ -3,7 +3,7 @@
 public enum TextStyle
 {
     Normal,
-    Big, // Use other font(?)
+    Big, // Double size
     Fat, // Double thickness
     High, // Double height
     FatAndHigh

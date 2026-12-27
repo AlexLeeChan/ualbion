@@ -5,6 +5,7 @@ namespace UAlbion.Formats.Assets.Labyrinth;
 
 public class SubObject
 {
+    public const int FieldSize = 512; // The unit of the coordinates is 1/512 of a field
     public SubObject() { } // For JSON etc
     public SubObject(ushort obj, short x, short y, short z) { ObjectInfoNumber = obj; X = x; Y = y; Z = z; }
     [JsonPropertyName("x")] public short X { get; set; }

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
 using UAlbion.Core.Events;
@@ -7,9 +8,15 @@ namespace UAlbion.Core;
 
 public class StdioConsoleReader : Component
 {
+    readonly TextReader _input;
     bool _done;
 
-    public StdioConsoleReader() => On<QuitEvent>(_ => IsActive = false);
+    /// <param name="input">The console if there is none given</param>
+    public StdioConsoleReader(TextReader input = null)
+    {
+        _input = input;
+        On<QuitEvent>(_ => IsActive = false);
+    }
 
     protected override void Subscribed()
     {
@@ -27,7 +34,10 @@ public class StdioConsoleReader : Component
         var logExchange = Resolve<ILogExchange>();
         do
         {
-            var command = Console.ReadLine();
+            var command = (_input ?? Console.In).ReadLine();
+            if (command == null) // There is no console, or it has come to its end. It would say so again at once, for ever
+                return;
+
             if (string.IsNullOrWhiteSpace(command))
                 continue;
 

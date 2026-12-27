@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Save;
 
@@ -15,6 +16,7 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
 
     public void LoadMods(AssetMapping mapping, IPathResolver pathResolver, IReadOnlyList<string> mods) { }
     public AssetNode GetAssetInfo(AssetId id, string language) => _infos[id];
+    public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty) => _infos[id].GetProperty(assetProperty);
     public object LoadAsset(AssetId id, string language) => _assets[id];
     public object LoadAssetCached(AssetId id, string language) => _assets[id];
     public string LoadAssetAnnotated(AssetId id, string language) => throw new NotImplementedException();
@@ -31,7 +33,23 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
             new Dictionary<string, LanguageConfig>());
 
     public IEnumerable<string> ShaderPaths => Array.Empty<string>();
+    public IEnumerable<LanguageConfig> AvailableLanguages => [];
+    public string GetOriginalLanguage(string language) => language;
+    public string GetBaseLanguage(string language) => language;
     public void SaveAssets(AssetConversionOptions options) => throw new NotImplementedException();
+
+    public bool HasHd => false;
+    public bool IsHd => false;
+    public bool IsInHd(AssetId id) => false;
+    public System.Threading.Tasks.Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, System.Threading.CancellationToken token) => throw new NotImplementedException();
+    public void SwitchHd(bool isHd) { }
+    public AssetLoadResult GetPicture(AssetId id, bool isHd) => null;
+    public void AddPicture(AssetLoadResult picture, bool isHd) { }
+    public void ForgetPicture(AssetId id, bool isHd) { }
+    public void ForgetOthers() { }
+    public bool HasDamaged => false;
+    public IReadOnlyCollection<AssetId> TryDamagedAgain() => [];
+    public object LoadOriginal(AssetId id) => _assets[id];
 
     public MockModApplier Add(AssetId id, object asset)
     {

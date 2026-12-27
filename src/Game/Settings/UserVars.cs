@@ -20,13 +20,19 @@ public class UserVars
         // Playthrough Test Cockpit combat toggles (in-memory only — not persisted to disk).
         public BoolVar GodMode { get; } = new(Library, "User.Debug.GodMode", false);
         public BoolVar OneShotKill { get; } = new(Library, "User.Debug.OneShotKill", false);
+
+        /// <summary>
+        /// Known faults of the original are repaired. This brings them back to compare the rules with the original program. It is in no menu, and
+        /// never in the file with the settings (see <see cref="SettingsManager"/>). It goes away with its branches after the last comparison.
+        /// </summary>
+        public BoolVar OriginalFaults { get; } = new(Library, "User.Debug.OriginalFaults", false);
     }
 
     public AudioVars Audio { get; } = new();
     public class AudioVars
     {
-        public IntVar FxVolume { get; } = new(Library, "User.Audio.FxVolume", 48);
-        public IntVar MusicVolume { get; } = new(Library, "User.Audio.MusicVolume", 32);
+        public IntVar FxVolume { get; } = new(Library, "User.Audio.FxVolume", 127); // Both as loud as possible, as in the original
+        public IntVar MusicVolume { get; } = new(Library, "User.Audio.MusicVolume", 127);
 
     }
 
@@ -34,7 +40,23 @@ public class UserVars
     public class GameplayVars
     {
         public StringVar Language { get; } = new(Library, "User.Gameplay.Language", Base.Language.English);
-        public IntVar CombatDelay { get; } = new(Library, "User.Gameplay.Combat.MessageDelay", 3);
+        public IntVar CombatDelay { get; } = new(Library, "User.Gameplay.Combat.MessageDelay", 3); // In 1/20 s. As quick as the original on a fast PC
+
+        /// <summary>
+        /// 1 to 5. More light and sparks in the blinding spells and in the thunderstorm, nothing else: the original only made them easier for slow PCs
+        /// </summary>
+        public IntVar MapSize { get; } = new(Library, "User.Gameplay.MapSize", (int)Entities.MapSize.Medium); // Of 2D maps
+        public IntVar PeopleSize { get; } = new(Library, "User.Gameplay.PeopleSize", (int)Entities.PeopleSize.Larger); // Of the figures there
+        public IntVar TurnSpeed { get; } = new(Library, "User.Gameplay.TurnSpeed", (int)Entities.Map3D.TurnSpeed.Normal); // Of the party in 3D
+        public IntVar CombatDetail { get; } = new(Library, "User.Gameplay.Combat.Detail", 3);
+
+        /// <summary>Only counts if there are HD pictures. Read by HdGraphics, which exchanges them</summary>
+        public BoolVar HdGraphics { get; } = new(Library, "User.Gameplay.HdGraphics", true);
+        /// <summary>
+        /// How much memory the program may have, in MB, so that F11 works at once: the HD pictures and those of the original stay, of this map and of as many former ones as
+        /// there is room for. The same on the graphics card, but never more than half of it. 0: nothing is kept and nothing is read in advance. In no menu
+        /// </summary>
+        public IntVar HdMemory { get; } = new(Library, "User.Gameplay.HdMemory", 3072);
         public BoolVar UseMouseLook { get; } = new(Library, "User.Gameplay.UseMouseLook", false);
 
         public CustomVar<List<string>, string> ActiveMods { get; } = new(

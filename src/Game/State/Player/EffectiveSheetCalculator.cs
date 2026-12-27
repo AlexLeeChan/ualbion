@@ -76,13 +76,24 @@ public static class EffectiveSheetCalculator
         sheet.MaxWeight = sheet.Attributes.Strength.Current * V.Game.Inventory.CarryWeightPerStrength.Read(config);
     }
 
+    /// <summary>What a thing on the body does to a maximum, an attribute or a skill: a curse turns it round</summary>
+    public static int GetBonus(IReadOnlyItemSlot slot, int bonus)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        return (slot.Flags & ItemSlotFlags.Cursed) != 0 ? -bonus : bonus;
+    }
+
+    static ushort Add(ushort value, int bonus, int min = 0) => (ushort)Math.Clamp(value + bonus, min, short.MaxValue);
+
     static void ApplyWieldedItems(EffectiveCharacterSheet sheet, Func<ItemId, ItemData> getItem)
     {
-        // INV-01: a weapon's Damage must add to the ATTACK side (TotalAttack reads BaseAttack +
-        // BonusAttack); only Protection is defense. Snapshot the attack/defense bonus fields so
-        // the Display labels report the true deltas.
-        int initialDamage = sheet.Combat.BonusAttack;
-        int initialProtection = sheet.Combat.BaseDefense;
+        // In the files there is another number behind the damage and the protection, e.g. 12 and 25 for Tom.
+        // The original never looks at them: only the person and the things it wears count.
+        int damage = sheet.Combat.BaseAttack;
+        int protection = sheet.Combat.BaseDefense;
+        var attributes = new int[Enum.GetValues<PhysicalAttribute>().Length];
+        var skills = new int[Enum.GetValues<Skill>().Length];
+        int life = 0, spellPoints = 0;
 
         foreach (var itemSlot in sheet.Inventory.EnumerateBodyParts())
         {
@@ -90,78 +101,50 @@ public static class EffectiveSheetCalculator
                 continue;
 
             var item = getItem(itemSlot.Item);
-            sheet.Combat.BonusAttack       += (short)item.Damage; // weapon damage → attack (INV-01)
-            sheet.Combat.BaseDefense      += item.Protection;
-            sheet.Combat.LifePoints.Max += item.LpMaxBonus;
-            sheet.Magic.SpellPoints.Max += item.SpMaxBonus;
+            damage += item.Damage;
+            protection += item.Protection;
+            life += GetBonus(itemSlot, item.LpMaxBonus);
+            spellPoints += GetBonus(itemSlot, item.SpMaxBonus);
 
-            ApplyAttribute(sheet, item);
-            ApplySkillBonus(sheet, item);
-            ApplySkillTax1(sheet, item);
-            ApplySkillTax2(sheet, item);
+            Count(attributes, (int)item.AttributeType, GetBonus(itemSlot, item.AttributeBonus));
+            Count(skills, (int)item.SkillType, GetBonus(itemSlot, item.SkillBonus));
+            Count(skills, (int)item.SkillTax1Type, -item.SkillTax1);
+            Count(skills, (int)item.SkillTax2Type, -item.SkillTax2);
         }
 
-        sheet.DisplayDamage = sheet.Combat.BonusAttack - initialDamage;
-        sheet.DisplayProtection = sheet.Combat.BaseDefense - initialProtection;
+        // As in the original at least 1 is left
+        if (life != 0) sheet.Combat.LifePoints.Max = Add(sheet.Combat.LifePoints.Max, life, 1);
+        if (spellPoints != 0) sheet.Magic.SpellPoints.Max = Add(sheet.Magic.SpellPoints.Max, spellPoints, 1);
+
+        Add(sheet.Attributes.Strength, attributes[(int)PhysicalAttribute.Strength]);
+        Add(sheet.Attributes.Intelligence, attributes[(int)PhysicalAttribute.Intelligence]);
+        Add(sheet.Attributes.Dexterity, attributes[(int)PhysicalAttribute.Dexterity]);
+        Add(sheet.Attributes.Speed, attributes[(int)PhysicalAttribute.Speed]);
+        Add(sheet.Attributes.Stamina, attributes[(int)PhysicalAttribute.Stamina]);
+        Add(sheet.Attributes.Luck, attributes[(int)PhysicalAttribute.Luck]);
+        Add(sheet.Attributes.MagicResistance, attributes[(int)PhysicalAttribute.MagicResistance]);
+        Add(sheet.Attributes.MagicTalent, attributes[(int)PhysicalAttribute.MagicTalent]);
+        Add(sheet.Skills.CloseCombat, skills[(int)Skill.Melee]);
+        Add(sheet.Skills.RangedCombat, skills[(int)Skill.Ranged]);
+        Add(sheet.Skills.CriticalChance, skills[(int)Skill.CriticalChance]);
+        Add(sheet.Skills.LockPicking, skills[(int)Skill.LockPicking]);
+
+        sheet.Combat.BonusAttack = (short)(damage - sheet.Combat.BaseAttack);
+        sheet.Combat.BonusDefense = 0;
+        sheet.Combat.BaseDefense = (ushort)protection;
+        sheet.DisplayDamage = damage;
+        sheet.DisplayProtection = protection;
     }
 
-    static void ApplySkillTax1(CharacterSheet sheet, ItemData item)
+    static void Count(int[] bonuses, int index, int bonus)
     {
-        if (item.SkillTax1 == 0)
-            return;
-
-        switch (item.SkillTax1Type)
-        {
-            case Skill.Melee: sheet.Skills.CloseCombat.Current -= item.SkillTax1; break;
-            case Skill.Ranged: sheet.Skills.RangedCombat.Current -= item.SkillTax1; break;
-            case Skill.CriticalChance: sheet.Skills.CriticalChance.Current -= item.SkillTax1; break;
-            case Skill.LockPicking: sheet.Skills.LockPicking.Current -= item.SkillTax1; break;
-        }
+        if (index < bonuses.Length)
+            bonuses[index] += bonus;
     }
 
-    static void ApplySkillTax2(CharacterSheet sheet, ItemData item)
+    static void Add(CharacterAttribute attribute, int bonus)
     {
-        if (item.SkillTax2 == 0)
-            return;
-
-        switch (item.SkillTax2Type)
-        {
-            case Skill.Melee: sheet.Skills.CloseCombat.Current -= item.SkillTax2; break;
-            case Skill.Ranged: sheet.Skills.RangedCombat.Current -= item.SkillTax2; break;
-            case Skill.CriticalChance: sheet.Skills.CriticalChance.Current -= item.SkillTax2; break;
-            case Skill.LockPicking: sheet.Skills.LockPicking.Current -= item.SkillTax2; break;
-        }
-    }
-
-    static void ApplySkillBonus(CharacterSheet sheet, ItemData item)
-    {
-        if (item.SkillBonus == 0)
-            return;
-
-        switch (item.SkillType)
-        {
-            case Skill.Melee: sheet.Skills.CloseCombat.Current += item.SkillBonus; break;
-            case Skill.Ranged: sheet.Skills.RangedCombat.Current += item.SkillBonus; break;
-            case Skill.CriticalChance: sheet.Skills.CriticalChance.Current += item.SkillBonus; break;
-            case Skill.LockPicking: sheet.Skills.LockPicking.Current += item.SkillBonus; break;
-        }
-    }
-
-    static void ApplyAttribute(CharacterSheet sheet, ItemData item)
-    {
-        if (item.AttributeBonus == 0)
-            return;
-
-        switch (item.AttributeType)
-        {
-            case PhysicalAttribute.Strength: sheet.Attributes.Strength.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.Intelligence: sheet.Attributes.Intelligence.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.Dexterity: sheet.Attributes.Dexterity.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.Speed: sheet.Attributes.Speed.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.Stamina: sheet.Attributes.Stamina.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.Luck: sheet.Attributes.Luck.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.MagicResistance: sheet.Attributes.MagicResistance.Current += item.AttributeBonus; break;
-            case PhysicalAttribute.MagicTalent: sheet.Attributes.MagicTalent.Current += item.AttributeBonus; break;
-        }
+        if (attribute != null)
+            attribute.Current = Add(attribute.Current, bonus);
     }
 }

@@ -37,6 +37,29 @@ public static class MatrixUtil
         return persp;
     }
 
+    /// <param name="isClipSpaceYInverted">Whether +1 is at the bottom</param>
+    /// <param name="useReverseDepth">Whether the nearest things have the greatest depth</param>
+    /// <param name="depthZeroToOne">Range of the depth</param>
+    /// <param name="scale">Distance from the centre of something that is as far to the side (or up) as it is away</param>
+    /// <param name="horizon">Height of the horizon, 0 = middle, 1 = upper edge</param>
+    /// <param name="near">Nearest visible distance</param>
+    /// <param name="far">Farthest visible distance</param>
+    public static Matrix4x4 CreatePerspective(
+        bool isClipSpaceYInverted,
+        bool useReverseDepth,
+        bool depthZeroToOne,
+        Vector2 scale,
+        float horizon,
+        float near, float far)
+    {
+        var persp = CreatePerspective(false, useReverseDepth, depthZeroToOne, MathF.PI / 2, 1, near, far);
+        float up = isClipSpaceYInverted ? -1 : 1;
+        persp.M11 = scale.X;
+        persp.M22 = scale.Y * up;
+        persp.M32 = -horizon * up; // Gets divided by the distance, which is -Z
+        return persp;
+    }
+
     public static Matrix4x4 CreateLegacyPerspective(
         bool isClipSpaceYInverted,
         bool useReverseDepth,

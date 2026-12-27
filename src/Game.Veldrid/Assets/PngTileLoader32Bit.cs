@@ -51,15 +51,20 @@ public class PngTileLoader32Bit : Component, IAssetLoader<ITileGraphics>
 
         var (tileWidth, tileHeight) = GetPngSize(dayInfo.First().Paths[0], context.Disk);
 
-        var limits = engine.GetPixelFormatProperties(TextureFormat);
-        if (limits == null)
-            throw new InvalidOperationException($"Graphics backend does not support pixel format \"{TextureFormat}\"");
+        // A map can be loaded before the graphics device exists (e.g. "-c new_game ..."
+        // at startup); fall back to limits every D3D11/Vulkan/GL4 device supports instead of crashing.
+        int maxWidth = 8192, maxHeight = 8192, maxLayers = 2048;
+        if (engine.Device != null)
+        {
+            var limits = engine.GetPixelFormatProperties(TextureFormat);
+            if (limits == null)
+                throw new InvalidOperationException($"Graphics backend does not support pixel format \"{TextureFormat}\"");
+            maxWidth = (int)limits.Value.MaxWidth;
+            maxHeight = (int)limits.Value.MaxHeight;
+            maxLayers = (int)limits.Value.MaxArrayLayers;
+        }
 
-        var layout = SpriteSheetUtil.ArrangeUniform(tileWidth, tileHeight,
-            (int)limits.Value.MaxWidth,
-            (int)limits.Value.MaxHeight,
-            (int)limits.Value.MaxArrayLayers,
-            totalPngs);
+        var layout = SpriteSheetUtil.ArrangeUniform(tileWidth, tileHeight, maxWidth, maxHeight, maxLayers, totalPngs);
 
         ReadOnlyImageBuffer<uint> AccessRegion(LazyTexture<uint> texture, Region region, object regionContext)
         {

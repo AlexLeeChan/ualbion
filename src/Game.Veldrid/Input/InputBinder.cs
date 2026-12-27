@@ -18,6 +18,8 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
 
     readonly BindingSet _bindings = new();
     readonly HashSet<Key> _pressedKeys = [];
+    readonly Dictionary<Key, string> _begun = []; // What a key did when it was pressed
+    readonly FilmKeys _filmKeys = new();
     MapId _mapId = Base.Map.TestMapIskai;
 
     public bool IsAltPressed => _pressedKeys.Contains(Key.LeftAlt) || _pressedKeys.Contains(Key.RightAlt);
@@ -29,6 +31,11 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
         On<KeyboardInputEvent>(OnKeyboard);
         On<RebindInputEvent>(_ => Rebind());
         On<LoadMapEvent>(e => _mapId = e.MapId);
+        On<PushInputModeEvent>(e =>
+        {
+            if (e.Mode == InputMode.Film)
+                _filmKeys.Begin();
+        });
         On<AssetUpdatedEvent>(e =>
         {
             if (e.Id == AssetId.From(Base.Special.InputConfig))
@@ -120,6 +127,30 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             _ => false
         };
 
+    /// <summary>
+    /// Whoever types a text wants letters, and with AltGr (Ctrl + Alt) there are many: on a Czech keyboard AltGr+1 is a tilde. Only Alt+Enter and Alt+F4 are
+    /// for the window and not for the text
+    /// </summary>
+    internal static bool IsForWindow(Key key, ModifierKeys modifiers) =>
+        key is Key.Return or Key.KeypadEnter or Key.F4 && (modifiers & Alt) != 0 && (modifiers & Ctrl) == 0; // The two conditions count for all three keys
+
+    static readonly string[] Steps = ["scroll_window ", "e:mag ", "delete_digit", "party_look_3d ", "update ", "debug_step"];
+    static bool IsStep(string action) => Array.Exists(Steps, x => action.StartsWith(x, StringComparison.Ordinal));
+
+    const ModifierKeys Alt = ModifierKeys.LeftAlt | ModifierKeys.RightAlt;
+    const ModifierKeys Ctrl = ModifierKeys.LeftControl | ModifierKeys.RightControl;
+
+    string FindAction(InputMode mode, Key key, ModifierKeys modifiers)
+    {
+        var binding = new KeyBinding(key, modifiers);
+        if (_bindings[mode].TryGetValue(binding, out var action) || _bindings[InputMode.Global].TryGetValue(binding, out action))
+            return action.Trim();
+
+        // On many keyboards, e.g. Czech and German ones, the right Alt is AltGr, and Windows reports it as Ctrl + Alt
+        const ModifierKeys altGr = ModifierKeys.RightAlt | ModifierKeys.LeftControl;
+        return (modifiers & altGr) == altGr ? FindAction(mode, key, modifiers & ~ModifierKeys.LeftControl) : null;
+    }
+
     void OnKeyboard(KeyboardInputEvent e)
     {
         var inputManager = Resolve<IInputManager>();
@@ -132,6 +163,8 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             if (!keyEvent.Down)
             {
                 _pressedKeys.Remove(keyEvent.Physical);
+                if (_filmKeys.Release(keyEvent.Physical) && inputManager.InputMode == InputMode.Film)
+                    Raise(new SkipFilmEvent());
                 continue;
             }
 
@@ -140,17 +173,27 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             if (IsModifier(keyEvent.Physical))
                 continue;
 
-            var binding = new KeyBinding(keyEvent.Physical, keyEvent.Modifiers);
-            var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
-            if (mode == InputMode.TextEntry)
+            if (inputManager.InputMode == InputMode.Film && _filmKeys.Press(keyEvent))
+            {
+                _begun[keyEvent.Physical] = null; // If the film ends by itself meanwhile, the repeats mean nothing
+                continue;
+            }
+
+            if (inputManager.InputMode == InputMode.TextEntry && !IsForWindow(keyEvent.Physical, keyEvent.Modifiers))
                 continue;
 
-            if (!_bindings[mode].TryGetValue(binding, out var action))
-                if (!_bindings[InputMode.Global].TryGetValue(binding, out action))
-                    continue;
+            var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
+            if (FindAction(mode, keyEvent.Physical, keyEvent.Modifiers) is not { } action)
+                continue;
 
-            action = action.Trim();
             if (action.StartsWith('+')) // Continuous actions are handled later
+                continue;
+
+            // Whoever holds a key a little longer wants one thing: the full screen, and not back and forth many times per second. The text closed, and not the main menu
+            // as well. Only what goes step by step is repeated, as long as the key still means the same
+            if (!keyEvent.Repeat)
+                _begun[keyEvent.Physical] = action;
+            else if (!IsStep(action) || _begun.GetValueOrDefault(keyEvent.Physical) != action || new KeyBinding(keyEvent.Physical, keyEvent.Modifiers).Modifiers != ModifierKeys.None)
                 continue;
 
             if (action == "!loadprevmap")
@@ -171,17 +214,17 @@ public class InputBinder : GameServiceComponent<IInputBinder>, IInputBinder
             Raise(actionEvent ?? new LogEvent(LogLevel.Error, $"The action \"{action}\" could not be parsed: {error}"));
         }
 
+        if (inputManager.InputMode == InputMode.TextEntry)
+            return;
+
         // Handle continuous bindings
         foreach (var key in _pressedKeys)
         {
-            var binding = new KeyBinding(key, Modifiers);
-            var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
-            if (!_bindings[mode].TryGetValue(binding, out var action))
-                if (!_bindings[InputMode.Global].TryGetValue(binding, out action))
-                    continue;
+            if (_filmKeys.IsHeld(key))
+                continue;
 
-            action = action.Trim();
-            if (!action.StartsWith('+'))
+            var mode = _bindings.ContainsKey(inputManager.InputMode) ? inputManager.InputMode : InputMode.Global;
+            if (FindAction(mode, key, Modifiers) is not { } action || !action.StartsWith('+'))
                 continue;
 
             var actionEvent = Event.Parse(action[1..], out _);

@@ -33,7 +33,6 @@ public class GameVars
     public class NpcMovementVars
     {
         public IntVar TicksPerFrame { get; } = new(Library, "Game.NpcMovement.TicksPerFrame", 12); // Number of game ticks it takes to advance to the next animation frame
-        public IntVar TicksPerTile  { get; } = new(Library, "Game.NpcMovement.TicksPerTile", 24); // Number of game ticks it takes to move across a map tile
     }
 
     public PartyMovementVars PartyMovement { get; } = new();
@@ -51,10 +50,13 @@ public class GameVars
     public class TimeVars
     {
         public IntVar FastTicksPerAssetCacheCycle { get; } = new(Library, "Game.Time.FastTicksPerAssetCacheCycle", 3600);
-        public IntVar FastTicksPerMapTileFrame    { get; } = new(Library, "Game.Time.FastTicksPerMapTileFrame", 10);
+
         public FloatVar FastTicksPerSecond        { get; } = new(Library, "Game.Time.FastTicksPerSecond", 60.0f);
-        public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used for palette cycling & 'every-step' events
-        public FloatVar GameSecondsPerSecond      { get; } = new(Library, "Game.Time.GameSecondsPerSecond", 180.0f);
+        public IntVar FastTicksPerSlowTick        { get; } = new(Library, "Game.Time.FastTicksPerSlowTick", 8); // Used by the clock of fights
+        public IntVar FastTicksPerUpdate          { get; } = new(Library, "Game.Time.FastTicksPerUpdate", 3); // One round of the "update" in scripts, a picture of the original
+        public FloatVar SpeedIndoors              { get; } = new(Library, "Game.Time.SpeedIndoors", 187.5f); // Seconds of the game per second on 2D maps with large figures. See GameTime
+        public FloatVar SpeedOutdoors             { get; } = new(Library, "Game.Time.SpeedOutdoors", 93.75f); // On 2D maps with small figures
+        public FloatVar SpeedIn3D                 { get; } = new(Library, "Game.Time.SpeedIn3D", 37.5f);
         public FloatVar IdleTicksPerSecond        { get; } = new(Library, "Game.Time.IdleTicksPerSecond", 8.0f);
     }
 
@@ -66,7 +68,7 @@ public class GameVars
         public BoolVar SmoothDungeonTextures { get; } = new(Library, "Game.Graphics.SmoothDungeonTextures", false); // #34: trilinear vs point
         public BoolVar HighlightInteractableTiles { get; } = new(Library, "Game.Graphics.HighlightInteractableTiles", false); // #65: brighten 3D tiles with action zones
         public BoolVar Minimap { get; } = new(Library, "Game.Graphics.Minimap", false); // #43: small always-on automap in the corner of 3D levels
-        public BoolVar DungeonFog { get; } = new(Library, "Game.Graphics.DungeonFog", false); // #39: opt-in distance fog/lighting in 3D levels
+        public BoolVar DungeonFog { get; } = new(Library, "Game.Graphics.DungeonFog", false); // #39: denser mist in 3D levels in the open
         public BoolVar BumpMapping { get; } = new(Library, "Game.Graphics.BumpMapping", false); // #33: opt-in synthetic relief on 3D textures
     }
 
@@ -81,6 +83,9 @@ public class GameVars
         public BoolVar ContextMenuReachLimit            { get; } = new(Library, "Game.UI.ContextMenuReachLimit", true);
         // Classic 1996 main menu (default) vs the modern native-res menu; set false to opt in to modern.
         public BoolVar ClassicMainMenu                  { get; } = new(Library, "Game.UI.ClassicMainMenu", true);
+
+        // The original always shows the intro when the program starts, Escape skips it
+        public BoolVar IntroAtStart                     { get; } = new(Library, "Game.UI.IntroAtStart", true);
 
         public TransitionsVars Transitions { get; } = new();
         public class TransitionsVars
@@ -101,9 +106,8 @@ public class GameVars
         public Camera2DVars Camera2D { get; } = new();
         public class Camera2DVars
         {
-            public FloatVar LerpRate    { get; } = new(Library, "Game.Visual.Camera2D.LerpRate", 3.0f);
-            public FloatVar TileOffsetX { get; } = new(Library, "Game.Visual.Camera2D.TileOffsetX", 0.0f);
-            public FloatVar TileOffsetY { get; } = new(Library, "Game.Visual.Camera2D.TileOffsetY", 0.0f);
+            public FloatVar TileOffsetX { get; } = new(Library, "Game.Visual.Camera2D.TileOffsetX", 1.0f);
+            public FloatVar TileOffsetY { get; } = new(Library, "Game.Visual.Camera2D.TileOffsetY", 0.4375f);
         }
     }
 }

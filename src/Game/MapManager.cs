@@ -1,4 +1,5 @@
 ﻿using UAlbion.Api.Eventing;
+using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
@@ -17,11 +18,6 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
 
     public MapManager()
     {
-        On<ShowMapEvent>(e =>
-        {
-            foreach (var child in Children)
-                child.IsActive = e.Show ?? true;
-        });
 
         On<DumpMapZonesEvent>(_ => OnDumpMapZones());
         OnAsync<TeleportEvent>(Teleport);
@@ -33,7 +29,7 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
                 return;
             }
 
-            await LoadMap(e.MapId);
+            await LoadMap(e.MapId, e.IsSavedGame);
             Raise(new CameraJumpEvent(0, 0));
         });
     }
@@ -58,7 +54,7 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         }
     }
 
-    async AlbionTask LoadMap(MapId mapId)
+    async AlbionTask LoadMap(MapId mapId, bool isSavedGame)
     {
         await RaiseA(new UnloadMapEvent());
         if (mapId == MapId.None) // 0 = Build a blank scene for testing / debugging
@@ -68,9 +64,12 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         }
 
         // Remove old map
+        bool hadMap = Current != null;
         RemoveAllChildren();
+        Current = null;
+        if (hadMap)
+            Raise(new GarbageCollectionEvent()); // Its pictures take hundreds of MB with HD. Nobody notices the moment here, and otherwise they would only be given back long after the next maps have come
 
-        await RaiseA(new MuteEvent());
         var map = BuildMap(mapId);
         Current = map;
 
@@ -81,17 +80,14 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         await RaiseA(new SetSceneEvent(map is Entities.Map3D.DungeonMap ? SceneId.World3D : SceneId.World2D));
         AttachChild(map);
 
+        // The same music as before simply goes on. Events of the map may change it, and a saved game knows better.
+        Raise(new Audio.SetMapMusicEvent(map.MapData.SongId.Id));
+
         Info($"Loaded map {mapId.Id}: {mapId}");
-        await RaiseA(new MapInitEvent());
+        await RaiseA(new MapInitEvent { IsSavedGame = isSavedGame });
 
-        if (!map.MapData.SongId.IsNone)
-            Enqueue(new SongEvent(map.MapData.SongId));
-
-        // Per-map ambient bed (3D maps pair a Song with an Ambient loop). AmbientSongId was
-        // deserialized then dropped — the AudioManager has an On<AmbientEvent> handler that
-        // nothing raised. Fire it on load so the area ambience plays.
-        if (!map.MapData.AmbientSongId.IsNone)
-            Enqueue(new UAlbion.Formats.ScriptEvents.AmbientEvent(map.MapData.AmbientSongId));
+        if (!isSavedGame)
+            Raise(new Audio.PlayMapMusicEvent());
     }
 
     IMap BuildMap(MapId mapId)
@@ -112,16 +108,50 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
 
     async AlbionTask Teleport(TeleportEvent e)
     {
+        if (e.ExitType == MapExitType.EndSequence) // The last event of the game
+        {
+            await RaiseA(new PlayFilmEvent(Base.Video.Credits)); // The original leaves this to the menu
+            Raise(new StoryEndedEvent());
+            Raise(new PushSceneEvent(SceneId.MainMenu));
+            return;
+        }
+
+        var (mapId, x, y, direction) = GetGoal(e, Current);
+        bool isMoving = mapId != Current?.MapId || (x, y) != Current.PartyPosition;
+
         // Raise event rather than calling directly so that GameState.Map will get updated.
         // Need to explicitly pass null sender as this class handles the event.
-        if (e.MapId != Current?.MapId)
-            await Exchange.RaiseA(new LoadMapEvent(e.MapId), null); 
+        if (mapId != Current?.MapId)
+        {
+            await Exchange.RaiseA(new LoadMapEvent(mapId), null);
+            if (mapId != Current?.MapId) // The first event of the map has already led somewhere else
+                return;
+        }
 
-        Raise(new PartyJumpEvent(e.X, e.Y));
+        Raise(new PartyJumpEvent(x, y));
 
-        if (e.Direction != Direction.Unchanged)
-            Raise(new PartyTurnEvent(e.Direction));
+        if (direction != Direction.Unchanged)
+            Raise(new PartyTurnEvent(direction));
 
-        Raise(new CameraJumpEvent(e.X, e.Y));
+        Raise(new CameraJumpEvent(x, y));
+
+        // Something may be waiting there. Much of the story begins this way.
+        if (isMoving) // Otherwise a chain that leads to its own square would never end
+            await RaiseA(new PlayerEnteredTileEvent(x, y));
+    }
+
+    /// <summary>
+    /// Where a teleport leads. What it leaves open comes from the party: the square it has entered (not the one where the
+    /// event is, a door is opened from outside) and the direction in which it looks.
+    /// </summary>
+    public static (MapId MapId, int X, int Y, Direction Direction) GetGoal(TeleportEvent e, IMap current)
+    {
+        var (x, y) = current?.PartyPosition ?? (0, 0);
+        var mapId = e.MapId.IsNone ? current?.MapId ?? MapId.None : e.MapId;
+        return (
+            mapId,
+            e.ExitType is MapExitType.RelativeX or MapExitType.RelativeXY ? x + (sbyte)e.X : e.X == 0 ? x : e.X,
+            e.ExitType is MapExitType.RelativeY or MapExitType.RelativeXY ? y + (sbyte)e.Y : e.Y == 0 ? y : e.Y,
+            e.Direction == Direction.Unchanged && current != null ? current.PartyDirection : e.Direction);
     }
 }

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Numerics;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Core.Events;
@@ -13,11 +14,12 @@ public sealed class SkyboxRenderable : Component, ISkybox
     readonly SkyboxManager _manager;
     readonly SingleBuffer<SkyboxUniformInfo> _uniformBuffer;
 
-    internal SkyboxRenderable(ITextureHolder texture, ISamplerHolder sampler, SkyboxManager manager, ICamera camera)
+    internal SkyboxRenderable(ITextureHolder texture, SkyboxColourMode colourMode, ISamplerHolder sampler, SkyboxManager manager, ICamera camera, float height)
     {
         ArgumentNullException.ThrowIfNull(texture);
         ArgumentNullException.ThrowIfNull(sampler);
         _manager = manager;
+        ColourMode = colourMode;
 
         _uniformBuffer = new SingleBuffer<SkyboxUniformInfo>(new SkyboxUniformInfo(), BufferUsage.UniformBuffer, "SpriteUniformBuffer");
         ResourceSet = new SkyboxResourceSet
@@ -33,30 +35,30 @@ public sealed class SkyboxRenderable : Component, ISkybox
 
         On<EngineUpdateEvent>(_ =>
         {
-            // #54: pan the skybox at the same angular rate as the world geometry instead of an
-            // arbitrary hardcoded constant. The vertex shader maps one screen width to 1.0 texture
-            // units horizontally, so to keep the panorama locked to the walls the texture must scroll
-            // by 1 / horizontalFov texture-units per radian of yaw. The horizontal FOV is derived from
-            // the camera's vertical FOV and the live aspect ratio (so it stays correct at any window
-            // size, which a fixed constant never could).
-            float vFov = camera.FieldOfView;
-            float aspect = camera.AspectRatio;
-            float hFov = 2f * MathF.Atan(MathF.Tan(vFov * 0.5f) * (aspect > 0 ? aspect : 1f));
-            float yawScale = hFov > 0 ? 1f / hFov : 0.6f;
+            // The picture is part of the horizon, so it has to follow the angles of the view and not the pixels
+            var projection = camera.ProjectionMatrix;
+            float up = projection.M22 < 0 ? -1 : 1;
+            var place = Placement ?? new SkyPlacement(12, height * 0.94f, 429, 0, 0);
 
             _uniformBuffer.Data = new SkyboxUniformInfo
             {
-                uYaw = camera.Yaw,
-                uPitch = camera.Pitch,
-                uVisibleProportion = ReadVar(V.Core.Gfx.Skybox.VisibleProportion),
-                uYawScale = yawScale
+                uYaw = place.Offset - camera.Yaw,
+                uPicturesPerRadian = place.PicturesPerTurn / MathF.Tau,
+                uHorizonRow = place.HorizonRow / height,
+                uPicturesPerSlope = place.FocalHeight / height,
+                uFrame = new Vector4(projection.M11, projection.M22 * up, -projection.M32 * up, 0),
+                uOutside = new Vector4(place.Colour / 255.0f, 0, 0, 0),
+                uColourMode = ColourMode
             };
         });
 
     }
 
+    public SkyPlacement Placement { get; set; }
+    public bool IsVisible { get; set; } = true;
     public string Name => ResourceSet.Texture.Name;
     public DrawLayer RenderOrder => DrawLayer.Background;
+    public SkyboxColourMode ColourMode { get; }
     internal SkyboxResourceSet ResourceSet { get; }
 
     public void Dispose()

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Eventing;
@@ -7,8 +6,10 @@ using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
+using UAlbion.Game.Events;
 using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Events.Transitions;
 using UAlbion.Game.State.Player;
@@ -23,16 +24,22 @@ public class PartyInventory : Component
     {
         _getInventory = getInventory;
         On<InventoryTakeAllEvent>(TakeAll);
-        On<ModifyGoldEvent>(e => ChangePartyItemAmount(AssetId.Gold, e.Operation, e.Amount));
-        On<ModifyRationsEvent>(e => ChangePartyItemAmount(AssetId.Rations, e.Operation, e.Amount));
+        On<SharePartyGoldEvent>(e => Share(x => x.Gold, e.Amount));
+        On<SharePartyFoodEvent>(e => Share(x => x.Rations, e.Amount, true));
+        On<ModifyGoldEvent>(e => ChangeShared(x => x.Gold, e.Operation, e.Amount));
+        On<ModifyRationsEvent>(e => ChangeShared(x => x.Rations, e.Operation, e.Amount, true));
         // SCRIPT-01: honour the NumericOperation (Subtract must REMOVE, SetToMinimum clears) like
         // the sibling ChangeItemEvent — the old GiveToParty ignored it and always added.
-        On<ModifyItemCountEvent>(e => ChangePartyItemAmount(e.ItemId, e.Operation, e.Amount));
+        OnAsync<ModifyItemCountEvent>(e =>
+        {
+            ChangePartyItemAmount(e.ItemId, e.Operation, e.Amount, true);
+            return TryResolve<IGiftManager>()?.Tell() ?? AlbionTask.CompletedTask;
+        });
         // INV-01: ChangeItemEvent is handled by GameState -> SheetApplier.ApplyItem (target-aware,
         // the faithful path that honours the event's TargetId incl. Everyone). A second handler
         // here applied it party-wide as well, doubling every change_item. Removed to apply once.
 
-        On<SimpleChestEvent>(e =>
+        OnAsync<SimpleChestEvent>(e =>
         {
             ItemId itemId = e.ChestType switch
             {
@@ -42,9 +49,20 @@ public class PartyInventory : Component
                 _ => throw new System.ComponentModel.InvalidEnumArgumentException(nameof(e.ChestType), (int)e.ChestType, typeof(SimpleChestItemType))
             };
 
-            var recipient = ChangePartyItemAmount(itemId, NumericOperation.AddAmount, e.Amount);
+            // Money and food are shared by everybody
+            if (e.ChestType != SimpleChestItemType.Item)
+            {
+                ChangeShared(e.ChestType == SimpleChestItemType.Gold ? x => x.Gold : x => x.Rations, NumericOperation.AddAmount, e.Amount, e.ChestType == SimpleChestItemType.Rations);
+                MapItemTransition(itemId, Resolve<IParty>().Leader.Id);
+                return AlbionTask.CompletedTask;
+            }
+
+            // What nobody has room for stays on the map, if the chain asks whether somebody took it. Nine chains don't, there it would be gone
+            bool isLost = Context is EventContext { Node: { } node } && node.Next?.Event is not QueryPreviousActionResultEvent;
+            var recipient = ChangePartyItemAmount(itemId, NumericOperation.AddAmount, e.Amount, isLost);
             if (recipient.HasValue)
                 MapItemTransition(itemId, recipient.Value);
+            return TryResolve<IGiftManager>()?.Tell() ?? AlbionTask.CompletedTask;
         });
     }
 
@@ -52,11 +70,10 @@ public class PartyInventory : Component
     {
         var party = Resolve<IParty>();
         var inventoryManager = Resolve<IInventoryManager>();
-        var chest = _getInventory(new InventoryId(e.ChestId));
+        var chest = _getInventory(e.Source);
         if (chest == null)
             return;
 
-        var changedMembers = new HashSet<PartyMemberId>();
         foreach (var slot in chest.EnumerateAll())
         {
             if (slot.Item.IsNone) 
@@ -64,18 +81,46 @@ public class PartyInventory : Component
 
             foreach (var member in party.WalkOrder)
             {
-                ushort itemsGiven = inventoryManager.TryGiveItems(new InventoryId(member.Id), slot, null);
-                if (itemsGiven > 0)
-                    changedMembers.Add(member.Id);
+                var id = new InventoryId(member.Id);
+                if (inventoryManager.TryGiveItems(id, slot, null, false) > 0)
+                    Raise(new InventoryChangedEvent(id)); // At once: how much he carries now decides about the next thing
 
                 if (slot.Item.IsNone)
                     break;
             }
         }
 
-        foreach(var memberId in changedMembers)
-            Raise(new InventoryChangedEvent(new InventoryId(memberId)));
-        Raise(new InventoryChangedEvent(new InventoryId(e.ChestId)));
+        Raise(new InventoryChangedEvent(e.Source));
+    }
+
+    /// <summary>Everybody gives or gets the same. Whoever can't pay keeps what he has, and the chain is told so (Set_party_gold)</summary>
+    void ChangeShared(Func<Inventory, ItemSlot> getSlot, NumericOperation operation, ushort amount, bool isFood = false)
+    {
+        var members = Resolve<IParty>().StatusBarOrder;
+        int most = members.Count * ServiceRules.MaxCarried;
+        int total = members.Sum(x => (int)getSlot(_getInventory(new InventoryId(x.Id))).Amount);
+        bool isPossible = operation.IsValidUnbounded(total, amount, most);
+        if (isPossible)
+            Share(getSlot, operation.ApplyUnbounded(total, amount, most) - total, isFood);
+        SetLastResult(isPossible);
+    }
+
+    void Share(Func<Inventory, ItemSlot> getSlot, int amount, bool isFood = false)
+    {
+        var members = Resolve<IParty>().StatusBarOrder.Select(x => x.Id).ToArray();
+        var slots = members.Select(x => getSlot(_getInventory(new InventoryId(x)))).ToArray();
+        int conscious = Resolve<IParty>().StatusBarOrder.Count(x => (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0);
+        var result = ServiceRules.Share(
+            slots.Select(x => (int)x.Amount).ToArray(),
+            amount,
+            ReadVar(V.User.Debug.OriginalFaults),
+            isFood ? members.Length + conscious : 0);
+
+        for (int i = 0; i < slots.Length; i++)
+        {
+            slots[i].Amount = (ushort)result[i];
+            Raise(new InventoryChangedEvent(new InventoryId(members[i])));
+        }
     }
 
     static void SetLastResult(bool result) => ((EventContext)Context).LastEventResult = result;
@@ -87,20 +132,28 @@ public class PartyInventory : Component
         return party.WalkOrder.Sum(x => im.GetItemCount(new InventoryId(x.Id), itemId));
     }
 
-    PartyMemberId? ChangePartyItemAmount(ItemId itemId, NumericOperation operation, ushort amount)
+    PartyMemberId? ChangePartyItemAmount(ItemId itemId, NumericOperation operation, ushort amount, bool canMakeRoom = false)
     {
         int currentTotal = GetTotalItemCount(itemId);
+        if (!operation.IsValidUnbounded(currentTotal, amount, int.MaxValue)) // All or nothing
+        {
+            SetLastResult(false);
+            return null;
+        }
+
         int newTotal = operation.Apply(currentTotal, amount);
         var delta = newTotal - currentTotal;
 
         if (delta > 0)
-            return GiveToParty(itemId, (ushort)delta);
+            return GiveToParty(itemId, (ushort)delta, canMakeRoom);
         if (delta < 0)
             return TakeFromParty(itemId, (ushort)-delta);
+
+        SetLastResult(true);
         return null;
     }
 
-    PartyMemberId? GiveToParty(ItemId itemId, ushort amount)
+    PartyMemberId? GiveToParty(ItemId itemId, ushort amount, bool canMakeRoom)
     {
         PartyMemberId? recipient = null;
         var party = Resolve<IParty>();
@@ -128,6 +181,15 @@ public class PartyInventory : Component
             if (slot.Amount == 0)
                 break;
         }
+
+        // What lies on a map stays there if nobody has room for it. What the story gives would be lost
+        if (canMakeRoom && slot.Amount > 0 && TryResolve<IGiftManager>() is { } gifts)
+        {
+            recipient = party.WalkOrder[0].Id;
+            gifts.Give(new InventoryId(recipient.Value), slot);
+            Raise(new InventoryChangedEvent((InventoryId)recipient.Value));
+        }
+
         SetLastResult(slot.Amount == 0);
         return recipient;
     }

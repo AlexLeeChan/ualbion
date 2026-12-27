@@ -25,7 +25,7 @@ namespace UAlbion.Game;
 /// the GUI, with per-frame animated opacity (top byte of <see cref="SpriteFlags"/>). The
 /// overlay is removed once a fade-out completes and on map unload.
 /// </summary>
-public class ScreenFadeManager : Component
+public class ScreenFadeManager : ServiceComponent<IScreenFade>, IScreenFade
 {
     const float FadeDurationSeconds = 0.5f; // original fades are quick
 
@@ -36,20 +36,26 @@ public class ScreenFadeManager : Component
     bool _animating;
     AlbionTaskCore _pending;
 
+    public bool IsDark => _opacity > 0.5f;
+
     public ScreenFadeManager()
     {
         OnAsync<FadeToBlackEvent>(_ => StartFade(CommonColor.Black1, 1.0f));
         OnAsync<FadeFromBlackEvent>(_ => StartFade(CommonColor.Black1, 0.0f));
         OnAsync<FadeToWhiteEvent>(_ => StartFade(CommonColor.White, 1.0f));
         OnAsync<FadeFromWhiteEvent>(_ => StartFade(CommonColor.White, 0.0f));
-        On<FillScreenEvent>(e => Fill(MapColor(e.Color)));
-        On<FillScreen0Event>(_ => Fill(CommonColor.Black1));
+
         // wipe (map opcode 0x17, RE docs/re/RE_MISC7.md §C): value 0 = instant redraw (no-op here),
         // 1 = blank the viewport (hold black), 2-5 = a ~10-step palette fade. We approximate
         // 2-5 with a fade-to-then-from-black, and 1 with a held black fill.
         OnAsync<WipeEvent>(OnWipe);
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
         On<UnloadMapEvent>(_ => Clear());
+        On<SessionEndingEvent>(_ =>
+        {
+            _pending = null; // Whoever waits for it is gone
+            Clear();
+        });
     }
 
     async AlbionTask OnWipe(WipeEvent e)
@@ -65,11 +71,6 @@ public class ScreenFadeManager : Component
         }
     }
 
-    static CommonColor MapColor(int paletteIndex)
-        // CommonColor's underlying type is byte, so Enum.IsDefined needs a byte-typed value.
-        => paletteIndex is >= 0 and <= 255 && Enum.IsDefined(typeof(CommonColor), (byte)paletteIndex)
-            ? (CommonColor)paletteIndex
-            : CommonColor.Black1;
 
     AlbionTask StartFade(CommonColor color, float target)
     {

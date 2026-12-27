@@ -57,6 +57,9 @@ public abstract class Component : IComponent
     /// </summary>
     [JsonIgnore] public IComponent Parent { get; private set; }
 
+    bool _isDetaching;
+    bool _isRemovedByDetach;
+
     /// <summary>
     /// The list of this component's child components.
     /// The primary purpose of children is ensuring that the children are also attached and
@@ -274,8 +277,8 @@ public abstract class Component : IComponent
 
             _isActive = value;
 
-            if (value) Attach(Exchange);
-            else Detach();
+            if (!value) Detach();
+            else if (Exchange != null) Attach(Exchange); // Otherwise it isn't part of anything yet, whoever adds it will attach it
         }
     }
 
@@ -287,7 +290,7 @@ public abstract class Component : IComponent
     public void Attach(EventExchange exchange)
     {
         ArgumentNullException.ThrowIfNull(exchange);
-        if (IsSubscribed)
+        if (IsSubscribed || _isDetaching)
             return;
 
         Exchange = exchange;
@@ -317,26 +320,50 @@ public abstract class Component : IComponent
 
     /// <summary>
     /// Detach the current component and its event handlers from any currently active event exchange.
+    ///
+    /// Whatever goes wrong in <see cref="Unsubscribed"/> only gets logged: a component that is detached halfway would go
+    /// on receiving events with nobody left who could remove it.
     /// </summary>
     protected void Detach()
     {
-        if (Exchange == null)
+        var exchange = Exchange;
+        if (exchange == null || _isDetaching) // The second case: something that Unsubscribed caused led back here
             return;
 
+        _isDetaching = true;
         _nesting++;
         if (TraceAttachment)
             Console.WriteLine("-".PadLeft(_nesting) + ToString());
 
-        Unsubscribed();
+        if (IsSubscribed) // Otherwise a parent is inactive
+        {
+            try { Unsubscribed(); }
+            catch (Exception ex) { LogDetachError(exchange, ex); }
+        }
 
-        foreach (var child in Children)
-            if (child is Component c)
-                c.Detach();
+        // A child that was added while a parent was inactive can be attached even if this component isn't.
+        // Use a copy, as Unsubscribed can lead to the removal of others.
+        if (_children is { Count: > 0 })
+        {
+            foreach (var child in _children.ToArray())
+                if (child is Component c)
+                    c.Detach();
+        }
 
         _nesting--;
-        Exchange.Unsubscribe(this);
+        exchange.Unsubscribe(this);
         IsSubscribed = false;
+        _isDetaching = false;
+
+        if (_isRemovedByDetach)
+        {
+            _isRemovedByDetach = false;
+            Exchange = null;
+        }
     }
+
+    void LogDetachError(EventExchange exchange, Exception ex) =>
+        exchange.Raise(new LogEvent(LogLevel.Error, $"{GetType().Name} failed while it was being detached: {ex}"), this);
 
     /// <summary>
     /// Remove this component from the event system
@@ -344,7 +371,10 @@ public abstract class Component : IComponent
     public void Remove()
     {
         Detach();
-        Exchange = null;
+        if (_isDetaching)
+            _isRemovedByDetach = true; // The rest of Detach still needs it
+        else
+            Exchange = null;
 
         if (Parent is Component parent)
         {
@@ -389,8 +419,16 @@ public abstract class Component : IComponent
     /// </summary>
     protected void RemoveAllChildren()
     {
-        for (int i = Children.Count - 1; i >= 0; i--)
-            Children[i].Remove(); // O(n²)… refactor if it ever becomes a problem.
+        // Removing one can lead to the removal of others, or back to here
+        while (_children is { Count: > 0 })
+        {
+            var child = _children[^1];
+            _children.RemoveAt(_children.Count - 1);
+            if (child is Component c)
+                c.Parent = null;
+            child.Remove();
+        }
+
         _children = null;
     }
 
@@ -409,14 +447,13 @@ public abstract class Component : IComponent
         if (index == -1)
             return;
 
-        if (child is Component c)
-            c.Parent = null;
-
-        child.Remove();
         _children.RemoveAt(index);
-
         if (_children.Count == 0)
             _children = null;
+
+        if (child is Component c)
+            c.Parent = null;
+        child.Remove();
     }
 
     /// <summary>

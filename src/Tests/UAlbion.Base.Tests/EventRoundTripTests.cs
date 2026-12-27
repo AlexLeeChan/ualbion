@@ -171,8 +171,8 @@ public class EventRoundTripTests
             ("action StartDialogue 1 Unknown.0",  new ActionEvent(ActionType.StartDialogue,  1, unknown0, 1)),
             ("action StartDialogue 1 Unknown.1",  new ActionEvent(ActionType.StartDialogue,  1, unknown1, 1)),
             ("action UnequipItem 1 Item.Pistol",  new ActionEvent(ActionType.UnequipItem,    1, (ItemId)Item.Pistol, 1)),
-            ("action UnkE 1 Unknown.0",           new ActionEvent(ActionType.UnkE,           1, unknown0, 1)),
-            ("action Unk17 1 Unknown.1",          new ActionEvent(ActionType.Unk17,          1, unknown1, 1)),
+            ("action CombatantDies 1 Unknown.0",  new ActionEvent(ActionType.CombatantDies,  1, unknown0, 1)),
+            ("action CombatSpell 1 Unknown.1",    new ActionEvent(ActionType.CombatSpell,    1, unknown1, 1)),
             ("action UseItem 1 Item.Pistol",      new ActionEvent(ActionType.UseItem,        1, (ItemId)Item.Pistol, 1)),
             ("action Word 1",                     new ActionEvent(ActionType.Word,           1, AssetId.None, 1)),
             ("action Word 1 Word.Argim",          new ActionEvent(ActionType.Word,           1, (WordId)Word.Argim, 1)));
@@ -580,7 +580,7 @@ simple_chest 1 Rations.0");
     {
         Test(@"sound None 0 0 0 0
 sound None 1 1 1 11000
-sound Sample.AmbientThrum 0 0 0 0 Silent
+sound Sample.AmbientThrum 0 0 0 0 MapMusic
 sound Sample.IllTemperedLlama 0 1 0 0
 sound Sample.IllTemperedLlama 0 1 1 0
 sound Sample.IllTemperedLlama 0 1 1 11000
@@ -613,7 +613,7 @@ teleport None 1 1 North 1 1");
     public void Text()
     {
         Test(@"text 1
-text 1 1
+text 1 Visible
 text 1 Conversation
 text 1 ConversationOptions
 text 1 ConversationQuery
@@ -630,11 +630,11 @@ text 1 QuickInfo");
     [Fact]
     public void Trap()
     {
-        Test(@"trap 1 1 0 0 0
-trap 1 1 0 0 1
-trap 1 1 1 0 1
-trap 1 1 1 1 0
-trap 1 1 1 1 1");
+        Test(@"trap 1 1 Leader 0 0
+trap 1 1 Leader 0 1
+trap 1 1 Party 0 1
+trap 1 1 Party 1 0
+trap 1 1 Member 1 1");
     }
 
     [Fact]

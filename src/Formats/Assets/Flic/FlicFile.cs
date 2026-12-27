@@ -20,7 +20,7 @@ public class FlicFile
         Height      =  s.UInt16(null, 0); // FLIC height in pixels
         Depth       =  s.UInt16(null, 0); // Bits per pixel (usually 8)
         Flags       =  s.UInt16(null, 0); // Set to zero or to three
-        Speed       =  s.UInt32(null, 0); // Delay between frames in jiffies (1/70 s)
+        Speed       =  s.UInt32(null, 0); // Delay between frames in milliseconds
         Reserved1   =  s.UInt16(null, 0); // Set to zero
         Created     =  s.UInt32(null, 0); // Date of FLIC creation (FLC only)
         Creator     =  s.UInt32(null, 0); // Serial number or compiler id (FLC only)
@@ -51,7 +51,7 @@ public class FlicFile
     public ushort Height { get; } // FLIC height in pixels
     public ushort Depth { get; } // Bits per pixel (usually 8)
     public ushort Flags { get; } // Set to zero or to three
-    public uint Speed { get; } // Delay between frames in jiffies (1/70th of a second)
+    public uint Speed { get; } // Delay between frames in milliseconds. (In the older FLI format, which the game doesn't use, 1/70 s)
     public ushort Reserved1 { get; } // Set to zero
     public uint Created { get; } // Date of FLIC creation (FLC only)
     public uint Creator { get; } // Serial number or compiler id (FLC only)
@@ -71,6 +71,5 @@ public class FlicFile
     public byte[] Reserved3 { get; } // Set to zero (40 bytes)
     public IList<FlicChunk> Chunks { get; } = [];
 
-    public delegate Span<byte> GetPixelDataFunc();
-    public FlicPlayer Play(GetPixelDataFunc getPixelData) => new(this, getPixelData);
+    public FlicPlayer Play() => new(this);
 }

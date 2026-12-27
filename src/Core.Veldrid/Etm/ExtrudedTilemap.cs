@@ -104,6 +104,19 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         set => _properties.Data = value;
     }
 
+    /// <summary>Palette entries from here on are marked, so that the shader can leave them as bright as they are</summary>
+    public int FirstLuminousIndex
+    {
+        set
+        {
+            _dayFloors.FirstLuminousIndex = value;
+            _dayWalls.FirstLuminousIndex = value;
+            if (_nightFloors != null) _nightFloors.FirstLuminousIndex = value;
+            if (_nightWalls != null) _nightWalls.FirstLuminousIndex = value;
+        }
+    }
+
+    public bool HasBackSides { get; set; }
     public ISet<int> AnimatedTiles { get; } = new HashSet<int>();
     public DungeonTilemapPipeline RendererId { get; set; } = DungeonTilemapPipeline.Normal;
     public DeviceBuffer TileBuffer => _tiles.DeviceBuffer;
@@ -114,10 +127,10 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         _nightFloors?.AddTexture(id, texture, 0, 0, null, false);
     }
 
-    public void DefineWall(int id, ITexture texture, int x, int y, byte transparentColour, bool isAlphaTested)
+    public void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null, bool isThing = false)
     {
-        _dayWalls.AddTexture(id, texture, x, y, transparentColour, isAlphaTested);
-        _nightWalls?.AddTexture(id, texture, x, y, transparentColour, isAlphaTested);
+        _dayWalls.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint, isMarked: isThing);
+        _nightWalls?.AddTexture(id, texture, x, y, transparentColour, isAlphaTested, tint: tint, isMarked: isThing);
     }
 
     public void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags)
@@ -141,8 +154,9 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
         DungeonTileFlags dungeonFlags = 0;
         if ((flags & EtmTileFlags.Translucent) != 0)
             dungeonFlags |= DungeonTileFlags.Transparent;
-        if ((flags & EtmTileFlags.Highlight) != 0) // #65
-            dungeonFlags |= DungeonTileFlags.Highlight;
+        if ((flags & EtmTileFlags.FloorUnshaded) != 0) dungeonFlags |= DungeonTileFlags.FloorUnshaded;
+        if ((flags & EtmTileFlags.CeilingUnshaded) != 0) dungeonFlags |= DungeonTileFlags.CeilingUnshaded;
+        if ((flags & EtmTileFlags.WallUnshaded) != 0) dungeonFlags |= DungeonTileFlags.WallUnshaded;
 
         tiles[index] =
             new DungeonTile
@@ -150,6 +164,12 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
                 Floor = (byte)_dayFloors.GetSubImageAtTime(floorSubImage, frame, (flags & EtmTileFlags.FloorBackAndForth) != 0),
                 Ceiling = (byte)_dayFloors.GetSubImageAtTime(ceilingSubImage, frame, (flags & EtmTileFlags.CeilingBackAndForth) != 0),
                 Wall = wall,
+                Highlight = (flags & (EtmTileFlags.Highlight | EtmTileFlags.HighlightThing)) switch
+                {
+                    0 => DungeonTileHighlight.None,
+                    EtmTileFlags.Highlight => DungeonTileHighlight.Everything,
+                    _ => DungeonTileHighlight.Thing
+                },
                 Flags = dungeonFlags,
                 WallSize = subImage.TexSize
             };
@@ -212,11 +232,6 @@ public sealed class ExtrudedTilemap : Component, IExtrudedTilemap
     {
         get => _properties.Data.FogColor;
         set { _properties.Modify(static (uint v, ref DungeonTileMapProperties x) => x.FogColor = v, value); }
-    }
-    public Vector4 Fog // #39
-    {
-        get => _properties.Data.Fog;
-        set { _properties.Modify(static (Vector4 v, ref DungeonTileMapProperties x) => x.Fog = v, value); }
     }
     public Vector4 Shade // #33
     {

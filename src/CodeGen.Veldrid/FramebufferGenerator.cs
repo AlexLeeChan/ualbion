@@ -41,18 +41,18 @@ static class FramebufferGenerator
 
         if (depth != null)
         {
-            sb.AppendLine($@"            {depth.Symbol.Name}.DeviceTexture = device.ResourceFactory.CreateTexture(new TextureDescription(
+            sb.AppendLine($@"            {depth.Symbol.Name}.DeviceTexture = global::UAlbion.Core.Veldrid.CardObjects.Track(device.ResourceFactory, device.ResourceFactory.CreateTexture(new TextureDescription(
                     Width, Height, 1, 1, 1,
-                    global::{depth.DepthAttachment.Format}, TextureUsage.DepthStencil, TextureType.Texture2D));
+                    global::{depth.DepthAttachment.Format}, TextureUsage.DepthStencil, TextureType.Texture2D)));
             {depth.Symbol.Name}.DeviceTexture.Name = {depth.Symbol.Name}.Name;
 ");
         }
 
         foreach (var color in type.Members.Where(member => member.ColorAttachment != null))
         {
-            sb.AppendLine($@"            {color.Symbol.Name}.DeviceTexture = device.ResourceFactory.CreateTexture(new TextureDescription(
+            sb.AppendLine($@"            {color.Symbol.Name}.DeviceTexture = global::UAlbion.Core.Veldrid.CardObjects.Track(device.ResourceFactory, device.ResourceFactory.CreateTexture(new TextureDescription(
                     Width, Height, 1, 1, 1,
-                    global::{color.ColorAttachment.Format}, TextureUsage.RenderTarget | TextureUsage.Sampled, TextureType.Texture2D));
+                    global::{color.ColorAttachment.Format}, TextureUsage.RenderTarget | TextureUsage.Sampled, TextureType.Texture2D)));
             {color.Symbol.Name}.DeviceTexture.Name = {color.Symbol.Name}.Name;
 ");
         }
@@ -68,7 +68,7 @@ static class FramebufferGenerator
         }
 
         sb.AppendLine(@");
-            var framebuffer = device.ResourceFactory.CreateFramebuffer(in description);
+            var framebuffer = global::UAlbion.Core.Veldrid.CardObjects.Track(device.ResourceFactory, device.ResourceFactory.CreateFramebuffer(in description));
             framebuffer.Name = Name;
             return framebuffer;
         }

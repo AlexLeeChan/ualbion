@@ -6,6 +6,10 @@ using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Input;
 
+/// <summary>
+/// What the keys and the mouse stand for, each on a pile of its own. Some modes of the keys (World2D, ContextMenu) bring one of the mouse and take it with them when they go.
+/// So whoever needs both puts on that of the keys first and that of the mouse on top of it, and takes them off the other way round: otherwise he takes one of somebody else
+/// </summary>
 public class InputManager : ServiceComponent<IInputManager>, IInputManager
 {
     readonly Dictionary<InputMode, IComponent> _inputModes = [];
@@ -32,13 +36,17 @@ public class InputManager : ServiceComponent<IInputManager>, IInputManager
         });
         On<PushMouseModeEvent>(e =>
         {
-            _mouseModeStack.Push(MouseMode);
+            if (MouseMode != MouseMode.RightButtonHeld) // That one never comes back, nobody knows whether the button is still held then
+                _mouseModeStack.Push(MouseMode);
             var setEvent = new MouseModeEvent(e.Mode);
             SetMouseMode(setEvent.Mode);
             Raise(setEvent);
         });
-        On<PopMouseModeEvent>(_ =>
+        On<PopMouseModeEvent>(e =>
         {
+            if (MouseMode == MouseMode.RightButtonHeld && !e.IsOfButton && _mouseModeStack.Count > 1) // The screen goes away, and the button that is held with it
+                _mouseModeStack.Pop();
+
             if (_mouseModeStack.Count == 0) 
                 return;
 

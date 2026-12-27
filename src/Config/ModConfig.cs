@@ -19,6 +19,8 @@ public class ModConfig
     public string TypeConfig { get; set; }
     public string InheritAssetConfigFrom { get; set; }
     public string InheritTypeConfigFrom { get; set; }
+    /// <summary>It only has pictures of the original in a higher resolution, and the player can switch them off. Without this the name tells: HD_...</summary>
+    public bool? IsHd { get; set; }
     [JsonInclude] public List<string> Dependencies { get; private set; } = [];
     [JsonInclude] public Dictionary<string, string> SymLinks { get; private set; } = [];
 

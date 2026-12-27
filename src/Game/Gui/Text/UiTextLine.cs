@@ -9,7 +9,7 @@ namespace UAlbion.Game.Gui.Text;
 public class UiTextLine : UiElement // Multiple TextChunks arranged on a line
 {
     public int Width { get; private set; }
-    public int Height { get; private set; } = 8;
+    public int Height { get; private set; } = 9; // Without words as well: 17 lines are a page of a conversation, and no line may be cut
 
     readonly Rectangle? _scissorRegion;
     TextAlignment _alignment;

@@ -23,4 +23,6 @@ public enum Video : byte
     Endgame2 = 17,
     Endgame3 = 18,
     Endgame4 = 19,
+    Intro = 101, // These two are files of their own on the CD, in a format with sound
+    Credits = 102,
 }

@@ -45,6 +45,16 @@ namespace UAlbion.Api.Eventing
         }
 #endif
 
+        /// <summary>A snapshot of all components that receive any events</summary>
+        public IReadOnlyList<IComponent> AllSubscribers
+        {
+            get
+            {
+                lock (_syncRoot)
+                    return [.. _subscribers.Keys];
+            }
+        }
+
         public EventExchange(ILogExchange logExchange = null)
         {
             _logExchange = logExchange;

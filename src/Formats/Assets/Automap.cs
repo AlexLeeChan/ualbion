@@ -34,6 +34,45 @@ public class Automap
         }
     }
 
+    /// <summary>
+    /// Saved games don't contain the first row and column, which only exist so that coordinates can start at 1.
+    /// </summary>
+    public byte[] Export()
+    {
+        int width = Width - 1;
+        var bytes = new byte[(width * (Height - 1) + 7) / 8];
+        for (int y = 1; y < Height; y++)
+        {
+            for (int x = 1; x < Width; x++)
+            {
+                int index = (y - 1) * width + x - 1;
+                if (this[x, y])
+                    bytes[index >> 3] |= (byte)(1 << (index & 7));
+            }
+        }
+
+        return bytes;
+    }
+
+    public void Import(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+
+        // Earlier versions of this program did save the additional row and column
+        bool isOldLayout = bytes.Length == (Width * Height + 7) / 8 && bytes.Length != ((Width - 1) * (Height - 1) + 7) / 8;
+        int offset = isOldLayout ? 0 : 1;
+        int width = Width - offset;
+
+        for (int y = offset; y < Height; y++)
+        {
+            for (int x = offset; x < Width; x++)
+            {
+                int index = (y - offset) * width + x - offset;
+                Set(x, y, (index >> 3) < bytes.Length && (bytes[index >> 3] & (1 << (index & 7))) != 0);
+            }
+        }
+    }
+
     public int Length => _discovered?.Length ?? 0;
     public bool this[int index] => _discovered[index];
     public bool this[int x, int y]

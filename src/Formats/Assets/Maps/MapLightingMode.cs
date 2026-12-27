@@ -1,6 +1,6 @@
 ﻿namespace UAlbion.Formats.Assets.Maps;
 
-public enum MapLightingMode
+public enum MapLightingMode : ushort
 {
     AlwaysLight = 0,   // Shops etc
     AlwaysDark = 1,    // Dungeons

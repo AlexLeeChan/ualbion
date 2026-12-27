@@ -22,29 +22,15 @@ public class AmbientSoundSetsTests
         Assert.Equal(160, AmbientSoundSets.Get(12, AmbientSoundSets.SlotAmbient).SampleId);
     }
 
-    [Fact]
-    public void Set4_Ambient_HasExplicitRadius20000()
+    [Theory]
+    [InlineData(4, AmbientSoundSets.SlotAmbient, 100, 50, 100, 20000)] // An insect that never stops
+    [InlineData(3, AmbientSoundSets.SlotMovement, 75, 75, 25, 0)] // Animals and bards only make a sound now and then
+    [InlineData(12, AmbientSoundSets.SlotAmbient, 100, 100, 50, 0)]
+    [InlineData(1, AmbientSoundSets.SlotChaseAlert, 100, 100, 0, 0)] // Once, when they discover the party
+    public void ValuesTest(int set, int slot, int priority, int volume, int probability, int frequency)
     {
-        var e = AmbientSoundSets.Get(4, AmbientSoundSets.SlotAmbient);
-        Assert.Equal(20000, e.EffectiveRadius);
-        Assert.Equal(50, e.EffectiveVolume);
-        Assert.True(e.Looped);
-    }
-
-    [Fact]
-    public void ChaseAlert_IsOneShot_NotLooped()
-    {
-        var alert = AmbientSoundSets.Get(1, AmbientSoundSets.SlotChaseAlert);
-        Assert.Equal(56, alert.SampleId);
-        Assert.False(alert.Looped); // loop flag 0 → fire-and-forget
-    }
-
-    [Fact]
-    public void Defaults_AppliedForUnsetVolumeAndRadius()
-    {
-        var e = AmbientSoundSets.Get(5, AmbientSoundSets.SlotAmbient);
-        Assert.Equal(100, e.EffectiveVolume);
-        Assert.Equal(11000, e.EffectiveRadius); // radius 0 → engine default
+        var e = AmbientSoundSets.Get(set, slot);
+        Assert.Equal((priority, volume, probability, frequency), (e.Priority, e.Volume, e.Probability, e.Frequency));
     }
 
     [Fact]

@@ -72,6 +72,25 @@ public class AssetNode
     }
 
     /// <summary>
+    /// Retrieve a property's value only if this node or one of its parents really sets it
+    /// </summary>
+    public bool TryGetProperty<T>(IAssetProperty<T> assetProperty, out T value)
+    {
+        ArgumentNullException.ThrowIfNull(assetProperty);
+        for (var node = this; node != null; node = node._parent)
+        {
+            if (node.Properties == null || !node.Properties.TryGetValue(assetProperty.Name, out var token) || token == null)
+                continue;
+
+            value = (T)token;
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    /// <summary>
     /// Sets a property by name
     /// </summary>
     /// <param name="assetProperty">The property</param>

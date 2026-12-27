@@ -188,7 +188,7 @@ static class Program
         var jsonUtil = exchange.Resolve<IJsonUtil>();
         var pathResolver = exchange.Resolve<IPathResolver>();
         var shaderCache = new ShaderCache(pathResolver.ResolvePath("$(CACHE)/ShaderCache"));
-        var shaderLoader = new ShaderLoader();
+        var shaderLoader = new ShaderLoader(V.Core.Gfx.WatchShaders.Read(exchange.Resolve<UAlbion.Api.Settings.ISettings>()));
 
         foreach (var shaderPath in exchange.Resolve<IModApplier>().ShaderPaths)
             shaderLoader.AddShaderDirectory(shaderPath);

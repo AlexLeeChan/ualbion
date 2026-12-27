@@ -10,12 +10,20 @@
 #define TF_TEXTURE_TYPE_WALL 0x2U
 #define TF_TEXTURE_TYPE_MASK 0x3U
 #define TF_USE_PALETTE 0x4U
-#define TF_HIGHLIGHT 0x8U
 #define TF_RED_TINT 0x10U
 #define TF_GREEN_TINT 0x20U
 #define TF_BLUE_TINT 0x40U
 #define TF_TRANSPARENT 0x80U
 #define TF_NO_TEXTURE 0x100U
+#define TF_FLOOR_UNSHADED 0x200U
+#define TF_CEILING_UNSHADED 0x400U
+#define TF_WALL_UNSHADED 0x800U
+#define TF_BACK_NORTH 0x1000U
+#define TF_BACK_SOUTH 0x2000U
+#define TF_BACK_WEST 0x4000U
+#define TF_BACK_EAST 0x8000U
+#define TF_BACK_MASK 0xF000U
+#define TF_INDEX_MASK 0xFFFF0000U
 
 // EngineFlags
 #define EF_SHOW_BOUNDING_BOXES 0x1U
@@ -46,6 +54,9 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
 layout(set = 2, binding = 0) uniform Properties {
@@ -58,8 +69,7 @@ layout(set = 2, binding = 0) uniform Properties {
     uint uAmbient;
     uint uFogColor;
     float uYScale;
-    vec4 uFog;
-    vec4 uShade;
+    vec4 uRelief;
 };
 layout(set = 2, binding = 1) uniform texture2DArray DayFloors; //!
 layout(set = 2, binding = 2) uniform texture2DArray DayWalls; //!
@@ -72,6 +82,9 @@ layout(location = 0) in vec2 iTexCoords;
 layout(location = 1) in flat uint iTextures;
 layout(location = 2) in flat uint iFlags;
 layout(location = 3) in float iViewDepth;
+layout(location = 4) in float iPlaneDepth;
+layout(location = 5) in flat float iShadeOffset;
+layout(location = 6) in flat float iFaceDepth;
 
 // UAlbion.Core.Veldrid.SimpleFramebuffer
 layout(location = 0) out vec4 oColor;

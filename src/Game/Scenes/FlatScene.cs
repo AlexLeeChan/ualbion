@@ -18,6 +18,7 @@ public class FlatScene : Container, IFlatScene
         AttachChild(new CameraMotion2D(Camera));
     }
 
-    protected override void Subscribed() => Raise(new PushInputModeEvent(InputMode.World2D));
+    // Before the children: when a conversation goes on after a visit to a shop, its keys have to be on top
+    protected override void Subscribing() => Raise(new PushInputModeEvent(InputMode.World2D));
     protected override void Unsubscribed() => Raise(new PopInputModeEvent());
 }

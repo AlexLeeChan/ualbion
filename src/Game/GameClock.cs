@@ -2,6 +2,7 @@
 using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Core.Events;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
@@ -10,6 +11,7 @@ namespace UAlbion.Game;
 
 public class GameClock : ServiceComponent<IClock>, IClock
 {
+    const long TicksPerStep = GameTime.SecondsPerStep * System.TimeSpan.TicksPerSecond;
     readonly List<(AlbionTaskCore Task, float ExpiryTimeSeconds)> _activeTimers = [];
     readonly SetTimeEvent _setTimeEvent = new();
     readonly CycleCacheEvent _cycleCacheEvent = new();
@@ -22,13 +24,27 @@ public class GameClock : ServiceComponent<IClock>, IClock
     int _totalFastTicks;
     float _stoppedMs;
     bool _isRunning;
+    bool _isOver;
 
     public GameClock()
     {
-        On<StartClockEvent>(_ => IsRunning = true);
+        On<StartClockEvent>(_ => IsRunning = !_isOver);
         On<StopClockEvent>(_ => IsRunning = false);
         On<ToggleClockEvent>(_ => IsRunning = !IsRunning);
         On<EngineUpdateEvent>(OnEngineUpdate);
+        On<GameOverEvent>(_ => // Whoever has stopped the clock before may still want it to go on, e.g. the menu at the bed
+        {
+            _isOver = true;
+            IsRunning = false;
+        });
+        On<SessionEndingEvent>(_ =>
+        {
+            _isOver = false;
+            // Otherwise the clock of the next game would stop when the update is over
+            _currentUpdate = null;
+            _ticksRemaining = 0;
+            IsRunning = false;
+        });
         OnAsync<WallClockTimerEvent>(StartTimer);
 
         OnAsync<GameUpdateEvent>(e =>
@@ -36,9 +52,13 @@ public class GameClock : ServiceComponent<IClock>, IClock
             if (IsRunning) { Warn($"Ignoring {e} - clock paused"); return AlbionTask.CompletedTask; }
             if (_currentUpdate != null) { Warn($"Ignoring {e} - already running another update event"); return AlbionTask.CompletedTask; }
 
+            // Behind pictures and animations the map stands still (Script_MainLoop)
+            if (_isOver || e.Cycles <= 0 || TryResolve<IVideoManager>() is { IsMapFrozen: true })
+                return AlbionTask.CompletedTask;
+
             GameTrace.Log.ClockUpdating(e.Cycles);
             _currentUpdate = new AlbionTaskCore("GameClock.GameUpdateEvent");
-            _ticksRemaining = e.Cycles * ReadVar(V.Game.Time.FastTicksPerSlowTick);
+            _ticksRemaining = e.Cycles * ReadVar(V.Game.Time.FastTicksPerUpdate);
             IsRunning = true;
             return _currentUpdate.UntypedTask;
         });
@@ -95,7 +115,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
             if (state != null)
             {
                 var lastGameTime = state.Time;
-                var newGameTime = lastGameTime.AddSeconds(e.DeltaSeconds * ReadVar(V.Game.Time.GameSecondsPerSecond));
+                var newGameTime = lastGameTime.AddSeconds(e.DeltaSeconds * ReadVar(GameTime.Speed(TryResolve<IMapManager>()?.Current?.MapType ?? MapType.TwoD)));
                 _setTimeEvent.Time = newGameTime;
                 ((IComponent) state).Receive(_setTimeEvent, this);
 
@@ -108,6 +128,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
                 const int MaxCatchup = 48;
                 int minuteBoundaries = (int)((long)(newGameTime - System.DateTime.MinValue).TotalMinutes - (long)(lastGameTime - System.DateTime.MinValue).TotalMinutes);
                 int hourBoundaries = (int)((long)(newGameTime - System.DateTime.MinValue).TotalHours - (long)(lastGameTime - System.DateTime.MinValue).TotalHours);
+                int stepBoundaries = (int)((newGameTime - System.DateTime.MinValue).Ticks / TicksPerStep - (lastGameTime - System.DateTime.MinValue).Ticks / TicksPerStep);
                 int dayBoundaries = (newGameTime.Date - lastGameTime.Date).Days;
 
                 for (int i = 0; i < minuteBoundaries && i < MaxCatchup * 60; i++)
@@ -121,6 +142,9 @@ public class GameClock : ServiceComponent<IClock>, IClock
                     GameTrace.Log.HourElapsed(time);
                     Raise(HourElapsedEvent.Instance);
                 }
+
+                for (int i = 0; i < stepBoundaries && i < MaxCatchup; i++)
+                    Raise(StepElapsedEvent.Instance);
 
                 for (int i = 0; i < dayBoundaries && i < MaxCatchup; i++)
                 {

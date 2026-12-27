@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
@@ -20,29 +24,42 @@ namespace UAlbion.Game.Gui.Status;
 
 public class StatusBarPortrait : UiElement
 {
-    // Any of these on a member flashes the portrait effect overlay (CoreGfx.CharEffect1-3),
-    // the original's at-a-glance "this character is afflicted" warning.
-    const UAlbion.Formats.Assets.Sheets.PlayerConditions VisibleConditions =
-        (UAlbion.Formats.Assets.Sheets.PlayerConditions)0xFFF;
+    // Where the sign of an illness lies on the portrait
+    static readonly Rectangle SickSign = new(14, 11, 14, 13);
 
     readonly UiSpriteElement _portrait;
-    readonly UiSpriteElement _conditionEffect;
+    readonly UiSpriteElement _sick;
+    readonly DamageSign _damage;
+    float _damageSeconds;
     readonly StatusBarHealthBar _health;
     readonly StatusBarHealthBar _mana;
     readonly int _order;
     bool _isClickTimerPending;
-    int _effectFrame;
 
     public StatusBarPortrait(int order)
     {
         _order = order;
         _portrait = AttachChild(new UiSpriteElement(Base.Portrait.Tom));
-        _conditionEffect = AttachChild(new UiSpriteElement((SpriteId)Base.CoreGfx.CharEffect1) { IsActive = false });
+        _sick = AttachChild(new UiSpriteElement((SpriteId)Base.CoreGfx.CharEffect3) { IsActive = false });
+        _damage = AttachChild(new DamageSign());
         _health = AttachChild(new StatusBarHealthBar(order, true));
         _mana = AttachChild(new StatusBarHealthBar(order, false));
 
         On<PartyChangedEvent>(_ => { LoadSprite(); UpdateConditionEffect(); }); // refresh the overlay on swap/load too
-        On<SlowClockEvent>(_ => UpdateConditionEffect());
+        On<PostEngineUpdateEvent>(_ => UpdateConditionEffect()); // The clock of the game stands still in a fight
+        On<LifePointsChangedEvent>(e =>
+        {
+            if (PartyMember?.Id != e.MemberId)
+                return;
+
+            _damage.Show(Math.Abs(e.Amount), e.Amount > 0);
+            _damageSeconds = 1;
+        });
+        On<EngineUpdateEvent>(e =>
+        {
+            if (_damageSeconds > 0 && (_damageSeconds -= e.DeltaSeconds) <= 0)
+                _damage.IsActive = false;
+        });
         On<UiLeftClickEvent>(OnClick);
         On<UiRightClickEvent>(OnRightClick);
         On<HoverEvent>(Hover);
@@ -60,13 +77,16 @@ public class StatusBarPortrait : UiElement
             return;
 
         e.Propagating = false;
+        if (TryResolve<IInventoryManager>()?.PutItemInHandBack() == true)
+            return;
+
         var party = Resolve<IParty>();
         var window = Resolve<IGameWindow>();
         var cursorManager = Resolve<ICursorManager>();
         var tf = Resolve<ITextFormatter>();
 
         var heading = new LiteralText(
-            new TextBlock(member.Apparent.GetName(ReadVar(V.User.Gameplay.Language)))
+            new TextBlock(Assets.LoadCharacterName(member.Apparent))
             {
                 Style = TextStyle.Fat,
                 Alignment = TextAlignment.Center
@@ -74,37 +94,46 @@ public class StatusBarPortrait : UiElement
 
         IText S(TextId textId) => tf.Center().NoWrap().Format(textId);
 
+        // Grey if he isn't able to do it, and tells why when it is clicked (Party_member_PUM_evaluator)
+        ContextMenuOption Option(TextId name, IEvent e, PlayerConditions obstacles, TextId reason) => (member.Effective.Combat.Conditions & obstacles) == 0
+            ? new ContextMenuOption(S(name), e, ContextMenuGroup.Actions)
+            : new ContextMenuOption(tf.Center().NoWrap().Ink(Base.Ink.Gray).Format(name), new HoverTextEvent(tf.Format(reason)), ContextMenuGroup.Actions, true);
+
         var uiPosition = window.PixelToUi(cursorManager.Position);
         var options = new List<ContextMenuOption>
         {
-            new(
-                S(Base.SystemText.PartyPopup_CharacterScreen),
-                new InventoryOpenEvent(member.Id),
-                ContextMenuGroup.Actions)
+            Option(Base.SystemText.PartyPopup_CharacterScreen, new InventoryOpenEvent(member.Id), PlayerConditions.Fleeing, Base.SystemText.PartyPopup_ThisBackpackIsNotAvailableNow)
         };
 
-        if (member.Apparent.Magic.SpellStrengths.Any())
+        // In a fight it is an order. Nobody can concentrate on magic when he is mad, asleep and so on.
+        bool canConcentrate = (member.Effective.Combat.Conditions & Game.Combat.CombatConditions.NoMagic) == 0;
+        if (member.Effective.Magic.SpellClasses != 0 && canConcentrate && TryResolve<Game.Combat.ICombatManager>()?.IsFighting != true)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.PartyPopup_UseMagic),
-                new Magic.ShowMagicMenuEvent(member.Id),
-                ContextMenuGroup.Actions));
+            options.Add(member.Effective.Magic.KnownSpells.Any()
+                ? new ContextMenuOption(S(Base.SystemText.PartyPopup_UseMagic), new Magic.ShowMagicMenuEvent(member.Id), ContextMenuGroup.Actions)
+                : new ContextMenuOption(
+                    tf.Center().NoWrap().Ink(Base.Ink.Yellow).Format(Base.SystemText.PartyPopup_UseMagic),
+                    new DescriptionTextEvent(tf.Format(Base.SystemText.PartyPopup_DoesNotKnowAnySpellsYet)),
+                    ContextMenuGroup.Actions,
+                    true));
         }
 
         if (member.Id != party.Leader.Id)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.PartyPopup_MakeLeader),
+            options.Add(Option(
+                Base.SystemText.PartyPopup_MakeLeader,
                 new SetPartyLeaderEvent(member.Id, 3, 0), // unk2/3 are engine-ignored (RE 5D: handler reads only the member id)
-                ContextMenuGroup.Actions));
+                PlayerConditionMasks.CannotLead,
+                Base.SystemText.PartyPopup_CannotLeadThePartyNow));
         }
 
-        if (member.Id != Base.PartyMember.Tom)
+        if (member.Id != Base.PartyMember.Tom && TryResolve<ISceneManager>()?.ActiveSceneId is Scenes.SceneId.World2D or Scenes.SceneId.World3D)
         {
-            options.Add(new ContextMenuOption(
-                S(Base.SystemText.PartyPopup_TalkTo),
-                new StartPartyDialogueEvent(member.Id), 
-                ContextMenuGroup.Actions));
+            options.Add(Option(
+                Base.SystemText.PartyPopup_TalkTo,
+                new StartPartyDialogueEvent(member.Id),
+                PlayerConditionMasks.CannotTalk,
+                Base.SystemText.PartyPopup_CannotTalkRightNow));
         }
 
         Raise(new ContextMenuEvent(uiPosition, heading, options));
@@ -142,8 +171,10 @@ public class StatusBarPortrait : UiElement
         }
 
         maxOrder = Math.Max(maxOrder, func(_portrait, portraitExtents, order, context));
-        if (_conditionEffect.IsActive)
-            maxOrder = Math.Max(maxOrder, func(_conditionEffect, portraitExtents, order + 1, context));
+        if (_sick.IsActive)
+            maxOrder = Math.Max(maxOrder, func(_sick, new Rectangle(portraitExtents.X + SickSign.X, portraitExtents.Y + SickSign.Y, SickSign.Width, SickSign.Height), order + 1, context));
+        if (_damage.IsActive)
+            maxOrder = Math.Max(maxOrder, func(_damage, new Rectangle(portraitExtents.X - 1, extents.Y, 32, 32), order + 2, context));
         maxOrder = Math.Max(maxOrder, func(_health, new Rectangle(
                 extents.X + 5,
                 extents.Y + extents.Height - 7,
@@ -172,38 +203,14 @@ public class StatusBarPortrait : UiElement
             _portrait.Id = portraitId.Value;
     }
 
-    // Portrait status effect. The three CharEffect sprites are DISTINCT status images
-    // (damage burst / dead face / burst variant), not frames of one animation — cycling
-    // them for any affliction produced a garish burst→deadface→burst slideshow over the
-    // portraits (user-reported). Vanilla shows the dead face STATICALLY while a member is
-    // down; other afflictions get a brief warning pulse, not a constant slideshow.
-    // PLACEHOLDER: RE the original status-bar draw for the exact per-condition sprite/timing.
+    // Whoever is unconscious is only a dark shape. Everybody else who isn't well has a sign on his portrait, whatever it is
+    // that he suffers from (Display_party_member_portrait).
     void UpdateConditionEffect()
     {
-        var conditions = PartyMember?.Apparent?.Combat?.Conditions
-                         ?? UAlbion.Formats.Assets.Sheets.PlayerConditions.None;
-        bool afflicted = (conditions & VisibleConditions) != 0;
-        if (!afflicted || !_portrait.IsActive)
-        {
-            _conditionEffect.IsActive = false;
-            return;
-        }
-
-        if ((conditions & UAlbion.Formats.Assets.Sheets.PlayerConditions.Unconscious) != 0)
-        {
-            // Down: the dead-face replaces the portrait statically.
-            _conditionEffect.IsActive = true;
-            _conditionEffect.Id = (SpriteId)Base.CoreGfx.CharEffect3;
-            return;
-        }
-
-        // Conscious afflictions (drunk, poisoned, blind, ...) get NO portrait effect —
-        // the vanilla status bar only replaces the face when a member is down; other
-        // conditions are read on the character sheet. (An earlier "warning pulse" flashed
-        // the damage-burst sprite over drunk characters — user-reported as wrong.)
-        // PLACEHOLDER: if RE of the original status-bar draw shows a per-condition
-        // effect, restore it with the correct sprite + timing.
-        _conditionEffect.IsActive = false;
+        var conditions = PartyMember?.Apparent?.Combat?.Conditions ?? PlayerConditions.None;
+        bool isDown = (conditions & PlayerConditions.Unconscious) != 0;
+        _portrait.Silhouette = isDown ? CommonColor.BlueGrey2 : null;
+        _sick.IsActive = _portrait.IsActive && conditions != 0 && !isDown;
     }
 
     void OnClick(UiLeftClickEvent e)
@@ -257,36 +264,43 @@ public class StatusBarPortrait : UiElement
         var inventoryManager = Resolve<IInventoryManager>();
         var tf = Resolve<ITextFormatter>();
 
+        var name = Assets.LoadCharacterName(member.Apparent);
         IText text;
         switch (inventoryManager.ItemInHand.Item.Type)
         {
             case AssetType.Item:
             {
+                if (inventoryManager.IsBackpackFull(new InventoryId(member.Id)))
+                {
+                    text = tf.Format(Base.SystemText.PartyPortrait_XHasNoSpaceLeft, name);
+                    break;
+                }
+
                 // Give %s to %s
                 var item = Assets.LoadItem(inventoryManager.ItemInHand.Item);
                 text = tf.Format(
                     Base.SystemText.PartyPortrait_GiveXToX,
-                    item.Name,
-                    member.Apparent.GetName(ReadVar(V.User.Gameplay.Language)));
+                    Assets.LoadStringSafe(item.Name),
+                    name);
                 break;
             }
             case AssetType.Gold:
                 // Give gold to %s
-                text = tf.Format(
-                    Base.SystemText.PartyPortrait_GiveGoldToX,
-                    member.Apparent.GetName(ReadVar(V.User.Gameplay.Language)));
+                text = tf.Format(member.Effective.Inventory.Gold.Amount < short.MaxValue
+                    ? Base.SystemText.PartyPortrait_GiveGoldToX
+                    : Base.SystemText.PartyPortrait_XCannotCarryThatMuchGold, name);
                 break;
             case AssetType.Rations:
                 // Give food to %s
-                text = tf.Format(
-                    Base.SystemText.PartyPortrait_GiveFoodToX,
-                    member.Apparent.GetName(ReadVar(V.User.Gameplay.Language)));
+                text = tf.Format(member.Effective.Inventory.Rations.Amount < short.MaxValue
+                    ? Base.SystemText.PartyPortrait_GiveFoodToX
+                    : Base.SystemText.PartyPortrait_XCannotCarryThatManyRations, name);
                 break;
             default:
                 // %s (LP:%d, SP:%d)
                 text = tf.Format(
                     Base.SystemText.PartyPortrait_XLifeMana,
-                    member.Apparent.GetName(ReadVar(V.User.Gameplay.Language)),
+                    name,
                     member.Apparent.Combat.LifePoints.Current,
                     member.Apparent.Magic.SpellPoints.Current);
                 break;

@@ -13,14 +13,20 @@ namespace UAlbion.Game.Gui.Dialogs;
 /// <summary>
 /// Show a dialog for the player to pick a party member.
 /// </summary>
-class PartyMemberPromptDialog : ModalDialog
+class PartyMemberPromptDialog : QuestionDialog
 {
-    public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members) 
+    readonly ITextFormatter _textFormatter;
+    readonly IReadOnlyList<IPlayer> _members;
+    readonly bool _isMandatory;
+    readonly IReadOnlyDictionary<PartyMemberId, TextId> _refusals;
+
+    public PartyMemberPromptDialog(ITextFormatter textFormatter, int depth, StringId promptId, IReadOnlyList<IPlayer> members, bool isMandatory = false, IReadOnlyDictionary<PartyMemberId, TextId> refusals = null)
         : base(DialogPositioning.Center, depth)
     {
-        On<DismissMessageEvent>(_ => Close());
-        On<UiRightClickEvent>(e => { Close(); e.Propagating = false; });
-        On<CloseWindowEvent>(_ => Close());
+        (_textFormatter, _members, _isMandatory, _refusals) = (textFormatter, members, isMandatory, refusals);
+        OnDismiss(() => Cancel());
+        On<UiRightClickEvent>(e => { Cancel(); e.Propagating = false; });
+        On<CloseWindowEvent>(_ => Cancel());
 
         var text = textFormatter.Format(promptId);
         var prompt = new TextFilter(x => x.BlockId == BlockId.MainText) { Source = text };
@@ -36,14 +42,15 @@ class PartyMemberPromptDialog : ModalDialog
             var button =
                     new Button(pic)
                     {
+                        Theme = refusals?.ContainsKey(member.Id) == true ? ButtonTheme.RefusedSlot : ButtonTheme.Default,
                         IsPressed = true,
                         Padding = -1,
                         Margin = 0,
                     }
-                    .OnClick(() => OnButton(member.Id))
+                    .OnClick(() => Choose(member.Id))
                     .OnHover(() =>
                     {
-                        var name = member.Effective.GetName(ReadVar(V.User.Gameplay.Language));
+                        var name = Assets.LoadCharacterName(member.Effective);
                         Raise(new HoverTextEvent(new LiteralText(name)));
                     })
                     .OnBlur(() => Raise(new HoverTextEvent(null))
@@ -73,6 +80,28 @@ class PartyMemberPromptDialog : ModalDialog
         AttachChild(new DialogFrame(horizontalPad));
     }
 
+    void Choose(PartyMemberId id)
+    {
+        if (_refusals != null && _refusals.TryGetValue(id, out var refusal))
+            Raise(new HoverTextEvent(_textFormatter.Format(refusal)));
+        else
+            OnButton(id);
+    }
+
+    protected override void Cancel()
+    {
+        if (_isMandatory)
+            Raise(new HoverTextEvent(_textFormatter.Format(Base.SystemText.PartySelect_SomebodyMUSTLeadTheParty)));
+        else
+            Close();
+    }
+
+    protected override void Respond(int number)
+    {
+        if (number >= 1 && number <= _members.Count)
+            Choose(_members[number - 1].Id);
+    }
+
     void OnButton(PartyMemberId id)
     {
         Result = id;
@@ -81,6 +110,7 @@ class PartyMemberPromptDialog : ModalDialog
 
     void Close()
     {
+        Raise(new HoverTextEvent(null)); // Reasons why something can't be chosen don't matter any more
         Remove();
         Closed?.Invoke(this, EventArgs.Empty);
     }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
+using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Config;
@@ -11,18 +12,30 @@ namespace UAlbion.Game.Gui.Controls;
 public class ContextMenu : Dialog
 {
     ContextMenuEvent _event;
+    bool _wasClockRunning;
     Vector2 _uiPosition;
+    bool _isPointed; // Is the pointer on the menu?
 
     public ContextMenu() : base(DialogPositioning.TopLeft, int.MaxValue)
     {
         On<ContextMenuEvent>(Display);
         On<CloseWindowEvent>(_ => Display(null));
+
+        // Beside it a click closes it and does nothing else. In the original only the right button does that (Close_Window_object), and also on the menu
+        On<UiLeftClickEvent>(e => CloseByClick(e, !_isPointed)); // On the heading it does nothing, and nothing to what is under the menu either
+        On<UiRightClickEvent>(e => CloseByClick(e, true));
+        On<SessionEndingEvent>(_ =>
+        {
+            _wasClockRunning = false; // The clock of the next game is none of its business
+            Display(null); // It belongs to the game that ends
+        });
     }
 
     public override int Selection(Rectangle extents, int order, SelectionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         // Just the default condition without the extents check, as the use of a fixed position stack means the extents passed in are ignored.
+        _isPointed = false;
         var maxOrder = DoLayout(extents, order, context, SelectChildDelegate);
         context.AddHit(order, this);
         return maxOrder;
@@ -39,24 +52,39 @@ public class ContextMenu : Dialog
                 continue;
 
             var size = childElement.GetSize();
-            int x = (int)_uiPosition.X;
-            int y = (int)_uiPosition.Y;
-
-            if (x + size.X > UiConstants.UiExtents.Right - 10)
-                x -= (int)size.X;
-
-            if (y + size.Y > UiConstants.UiExtents.Bottom - 10)
-                y -= (int)size.Y;
-
-            var childExtents = new Rectangle(
-                x,
-                y,
-                (int)size.X,
-                (int)size.Y);
+            var childExtents = Place(_uiPosition, (int)size.X, (int)size.Y);
+            if (context is SelectionContext selection)
+                _isPointed |= childExtents.Contains((int)selection.UiPosition.X, (int)selection.UiPosition.Y);
 
             maxOrder = Math.Max(maxOrder, func(childElement, childExtents, order + 1, context));
         }
         return maxOrder;
+    }
+
+    // The menu begins at the pointer. Where there is no room it is pushed as far as needed, so that it lies on the screen as a whole and
+    // leaves the texts in the right half of the status bar free, as in the original (Do_PUM)
+    const int TextsX = 181;
+    const int TextsY = 195;
+
+    static Rectangle Place(Vector2 position, int width, int height)
+    {
+        var screen = UiConstants.UiExtents;
+        int x = Math.Min((int)position.X, screen.Right - width);
+        int y = Math.Min((int)position.Y, screen.Bottom - height);
+        if (y + height >= TextsY && x + width >= TextsX)
+            y = TextsY - height - 1;
+
+        return new Rectangle(Math.Max(x, 0), Math.Max(y, 0), width, height);
+    }
+
+    void CloseByClick(ICancellableEvent e, bool isBeside)
+    {
+        if (_event == null)
+            return;
+
+        e.Propagating = false;
+        if (isBeside)
+            Display(null);
     }
 
     void OnButton(ContextMenuOption option, bool keepOpen)
@@ -72,7 +100,10 @@ public class ContextMenu : Dialog
     {
         RemoveAllChildren();
         _event = null;
+        Raise(new HoverTextEvent(null)); // Why something was not possible, as with every window of the original (Exit_Window_object)
         Raise(new PopInputModeEvent());
+        if (_wasClockRunning)
+            Raise(StartClockEvent.Instance);
     }
 
     void Display(ContextMenuEvent contextMenuEvent)
@@ -82,6 +113,11 @@ public class ContextMenu : Dialog
 
         if (contextMenuEvent == null)
             return;
+
+        // Nobody moves while it is open, as in the original (Do_PUM)
+        _wasClockRunning = TryResolve<IClock>()?.IsRunning ?? false;
+        if (_wasClockRunning)
+            Raise(StopClockEvent.Instance);
 
         _event = contextMenuEvent;
         _uiPosition = contextMenuEvent.UiPosition;

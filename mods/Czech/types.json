@@ -1,0 +1,7 @@
+{
+  "Languages": {
+    // Whatever isn't translated is shown in the language of the fallback. The culture knows the order of the letters.
+    "CZECH": { "DisplayName": "Čeština", "ShortName": "CZ", "Fallback": "ENGLISH", "Culture": "cs-CZ" }
+  }
+}
+// vim: tabstop=2 shiftwidth=2 expandtab

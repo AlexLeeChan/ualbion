@@ -11,6 +11,10 @@ using static System.FormattableString;
 
 namespace UAlbion.Core.Veldrid.Textures;
 
+/// <summary>
+/// The pictures on the graphics card. Whoever shows one asks for its holder once and keeps it, so nobody else would notice that a picture has changed while
+/// it is shown (the map of a dungeon, a film). Therefore all of them are asked for their version before every frame.
+/// </summary>
 sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 {
     record struct CacheEntry(WeakReference<T> Holder, Texture Texture, int Version);
@@ -19,8 +23,11 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
     readonly Func<ITexture, T> _holderFactory;
     readonly Func<GraphicsDevice, ITexture, Texture> _textureFactory;
     readonly HashSet<ITexture> _dirtySet = [];
+    readonly Dictionary<ITexture, T> _kept = []; // Without a holder as long as they are on their way
+    readonly List<PictureInPieces> _onTheirWay = [];
     readonly T _defaultHolder;
     bool _allDirty = true;
+    long _uploads;
 
     enum CacheAction { ForceCleanup, Cleanup, Update }
 
@@ -35,12 +42,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
         _cache[defaultTexture] = new CacheEntry(new WeakReference<T>(_defaultHolder), null, 0);
         _dirtySet.Add(defaultTexture);
 
-        On<TextureDirtyEvent>(e =>
-        {
-            lock (_syncRoot)
-                if (_cache.ContainsKey(e.Texture))
-                    Dirty(e.Texture);
-        });
+        On<PrepareFrameResourcesEvent>(e => Refresh(e.Device));
         On<DeviceCreatedEvent>(_ =>
         {
             lock (_syncRoot)
@@ -70,8 +72,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                 if (entry.Version != texture.Version)
                 {
                     holder.DeviceTexture = null;
-                    entry.Texture?.Dispose();
-                    _cache[texture] = new(entry.Holder, null, texture.Version);
+                    Put(texture, new(entry.Holder, null, texture.Version));
                     Dirty(texture);
                 }
 
@@ -79,10 +80,90 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
             }
 
             holder = _holderFactory(texture);
-            _cache[texture] = new(new WeakReference<T>(holder), null, texture.Version);
-            Dirty();
+            Put(texture, new(new WeakReference<T>(holder), null, texture.Version));
+            Dirty(texture);
+            if (_kept.ContainsKey(texture)) // It is shown before all of it has been sent
+            {
+                Turn(texture);
+                _kept[texture] = holder;
+            }
 
             return holder;
+        }
+    }
+
+    /// <summary>There may be one that nobody has shown for a while, and that hasn't been cleaned up yet. It is given back here, nobody would do it later</summary>
+    void Put(ITexture texture, CacheEntry entry)
+    {
+        if (_cache.TryGetValue(texture, out var old) && old.Texture != entry.Texture)
+            old.Texture?.Dispose();
+        _cache[texture] = entry;
+    }
+
+    /// <summary>See <see cref="ICardPictures"/></summary>
+    public void Keep(ITexture texture)
+    {
+        lock (_syncRoot)
+        {
+            if (_kept.ContainsKey(texture))
+                return;
+
+            if (_cache.TryGetValue(texture, out var entry) && entry.Holder.TryGetTarget(out var holder))
+            {
+                _kept[texture] = holder;
+                return;
+            }
+
+            _kept[texture] = null;
+            _onTheirWay.Add(new PictureInPieces(texture));
+        }
+    }
+
+    public void Forget(ITexture texture)
+    {
+        lock (_syncRoot)
+        {
+            _kept.Remove(texture);
+            Turn(texture);
+        }
+    }
+
+    public bool IsThere(ITexture texture)
+    {
+        lock (_syncRoot)
+            return !_kept.TryGetValue(texture, out var holder) || holder != null;
+    }
+
+    void Turn(ITexture texture)
+    {
+        int i = _onTheirWay.FindIndex(x => x.Texture == texture);
+        if (i < 0)
+            return;
+
+        _onTheirWay[i].Dispose();
+        _onTheirWay.RemoveAt(i);
+    }
+
+    /// <summary>One piece of the first of them</summary>
+    /// <returns>False if there is none</returns>
+    public bool SendPiece(GraphicsDevice device)
+    {
+        lock (_syncRoot)
+        {
+            if (_onTheirWay.Count == 0)
+                return false;
+
+            var first = _onTheirWay[0];
+            if (!first.Send(device))
+                return true;
+
+            var holder = _holderFactory(first.Texture);
+            holder.DeviceTexture = first.Result;
+            Put(first.Texture, new(new WeakReference<T>(holder), first.Result, first.Version));
+            _kept[first.Texture] = holder;
+            _onTheirWay.RemoveAt(0);
+            _uploads++;
+            return true;
         }
     }
 
@@ -101,7 +182,7 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                 totalSize += entry.Key.SizeInBytes;
                 // TODO: Actual estimation of VRAM usage
             }
-            sb.AppendLine(Invariant($"    Total Simple: {_cache.Count:N0} entries, {totalSize:N0} bytes"));
+            sb.AppendLine(Invariant($"    Total Simple: {_cache.Count:N0} entries, {totalSize:N0} bytes, sent {_uploads:N0} times"));
         }
     }
 
@@ -119,12 +200,20 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             _dirtySet.Add(texture);
         }
+    }
 
-        On<PrepareFrameResourcesEvent>(e =>
+    void Refresh(GraphicsDevice device)
+    {
+        lock (_syncRoot)
         {
-            Update(CacheAction.Update, e.Device);
-            Off<PrepareFrameResourcesEvent>();
-        });
+            if (!_allDirty)
+                foreach (var (texture, entry) in _cache)
+                    if (texture.Version != entry.Version)
+                        _dirtySet.Add(texture);
+
+            if (_allDirty || _dirtySet.Count > 0)
+                Update(CacheAction.Update, device);
+        }
     }
 
     public void Cleanup() => Update(CacheAction.Cleanup, null);
@@ -140,23 +229,22 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
 
             foreach (var key in keys)
             {
-                var (holderRef, texture, version) = _cache[key];
+                if (!_cache.TryGetValue(key, out var entry)) // Cleaned up since it has changed
+                    continue;
+
+                var (holderRef, texture, version) = entry;
                 if (holderRef.TryGetTarget(out var holder)) // Is texture still referenced somewhere?
                 {
                     if (action == CacheAction.Update)
                     {
-                        if (texture == null) // Texture hasn't been built yet? Create it
+                        if (texture == null || key.Version != version) // Not built yet, or out of date
                         {
-                            texture = _textureFactory(device, key);
-                            holder.DeviceTexture = texture;
-                            _cache[key] = new(holderRef, texture, version);
-                        }
-                        else if (key.Version != version) // Texture out of date? Refresh it
-                        {
-                            texture.Dispose();
+                            version = key.Version;
+                            texture?.Dispose();
                             texture = _textureFactory(device, key); // TODO: More efficient updates, partial updates etc
                             holder.DeviceTexture = texture;
-                            _cache[key] = new(holderRef, texture, key.Version);
+                            _cache[key] = new(holderRef, texture, version);
+                            _uploads++;
                         }
                     }
                     else if (texture != null && action == CacheAction.ForceCleanup) // Gfx subsystem shutting down? Dispose all
@@ -172,6 +260,10 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                     _cache.Remove(key);
                 }
             }
+
+            if (action == CacheAction.ForceCleanup)
+                foreach (var x in _onTheirWay)
+                    x.Dispose();
 
             if (action == CacheAction.Update)
             {

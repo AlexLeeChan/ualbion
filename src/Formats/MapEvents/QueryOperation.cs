@@ -3,8 +3,8 @@
 public enum QueryOperation : byte
 {
     NonZero = 0,        // Always false
-    LessThanOrEqual = 1,    // LE <=
-    LessThan = 2,           // LT <
+    LessThan = 1,           // LT <
+    LessThanOrEqual = 2,    // LE <=
     Equals = 3,             // EQ ==
     GreaterThanOrEqual = 4, // GE >=
     GreaterThan = 5,        // GT >

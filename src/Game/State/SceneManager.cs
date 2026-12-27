@@ -50,6 +50,7 @@ public class SceneManager : Container, ISceneManager
 
     void Set(SetSceneEvent e)
     {
+        Raise(new ScreenEndingEvent()); // Also for the same kind of screen: another map can be a new game
         if (e.SceneId == ActiveSceneId)
             return;
 

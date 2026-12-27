@@ -18,6 +18,7 @@ public class MockFileSystemChild : IFileSystem
     public bool IsReadOnly => _parent.IsReadOnly;
     public string CurrentDirectory => _currentDirectory;
     public IFileSystem Duplicate(string currentDirectory) => _parent.Duplicate(currentDirectory);
+    public DateTime? GetLastWriteTime(string path) => _parent.GetLastWriteTime(ToAbsolutePath(path));
     public bool FileExists(string path) => _parent.FileExists(ToAbsolutePath(path));
     public bool DirectoryExists(string path) => _parent.DirectoryExists(ToAbsolutePath(path));
     public IEnumerable<string> EnumerateFiles(string path, string filter = null) => _parent.EnumerateFiles(ToAbsolutePath(path), filter);

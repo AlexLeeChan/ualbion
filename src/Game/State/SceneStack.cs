@@ -11,6 +11,7 @@ public class SceneStack : Component
     readonly Stack<SceneId> _stack = new();
     public SceneStack()
     {
+        On<SessionEndingEvent>(_ => _stack.Clear());
         On<PushSceneEvent>(e =>
         {
             var sceneManager = Resolve<ISceneManager>();

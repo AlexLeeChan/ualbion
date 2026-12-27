@@ -11,7 +11,7 @@ public static class MapMapping
 {
     public static class Prop
     {
-        public const string Ambient = "Ambient";
+
         public const string CombatBackground = "CombatBackground";
         public const string Flags = "Flags";
         public const string FrameRate = "FrameRate";
@@ -38,7 +38,7 @@ public static class MapMapping
 
         if (albionMap is MapData3D map3d)
         {
-            map3d.AmbientSongId = PropId(tiledMap, Prop.Ambient);
+            map3d.FrameRate = (byte)(PropInt(tiledMap, Prop.FrameRate) ?? 0);
             map3d.Flags = Enum.Parse<MapFlags>(PropString(tiledMap, Prop.Flags, true));
         }
     }
@@ -66,7 +66,7 @@ public static class MapMapping
 
         if (map is MapData3D map3d)
         {
-            props.Add(new(Prop.Ambient, map3d.AmbientSongId.ToString()));
+            if (map3d.FrameRate > 0) props.Add(new(Prop.FrameRate, map3d.FrameRate));
             props.Add(new(Prop.Flags, map3d.Flags.ToString()));
             props.Add(new(Prop.Labyrinth, map3d.LabDataId.ToString()));
         }

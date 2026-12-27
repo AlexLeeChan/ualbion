@@ -9,14 +9,20 @@ public class PartyMove3DEvent : Event, IVerboseEvent
     public PartyMove3DEvent() { } // Cached-instance path used by Normal3DMouseMode
 
     [EventConstructor]
-    public PartyMove3DEvent(float x, float y) => Velocity = new Vector2(x, y);
+    public PartyMove3DEvent(float x, float y, float yaw = 0)
+    {
+        Velocity = new Vector2(x, y);
+        Yaw = yaw;
+    }
 
+    // All in multiples of what the arrow keys do: sideways to the right, forwards, clockwise
     public Vector2 Velocity { get; set; }
-    public float Yaw { get; set; }
+
     public float Pitch { get; set; }
 
     // Text-parseable parts so the console / HTTP harness can drive 3D movement,
     // e.g. "party_move_3d 0 1" steps the party forward one input pulse.
     [EventPart("x")] public float X => Velocity.X;
     [EventPart("y")] public float Y => Velocity.Y;
+    [EventPart("yaw", true, 0f)] public float Yaw { get; set; }
 }

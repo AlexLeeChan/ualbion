@@ -2,7 +2,7 @@
 
 namespace UAlbion.Formats.ScriptEvents;
 
-[Event("fill_screen_0")] // USED IN SCRIPT (by accident)
+[Event("fill_screen_0")] // USED IN SCRIPT (by accident, it means "fill_screen 0")
 public class FillScreen0Event : Event
 {
 }

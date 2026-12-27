@@ -36,8 +36,12 @@ public sealed class MainPassResourceProvider : Component, IResourceProvider, IDi
         var camera = _cameraProvider.Camera;
         camera.Viewport = new Vector2(target.Width, target.Height);
 
+        var shading = (camera as PerspectiveCamera)?.Shading;
         _cameraUniform.Data = new CameraUniform
         {
+            Shade = shading == null ? Vector4.Zero : new Vector4(shading.Factor, shading.Start, shading.Slope, shading.FirstLuminousIndex),
+            ShadeColor = new Vector4(shading?.Colour ?? Vector3.Zero, 1),
+            ShadeWalls = shading?.WallLevels ?? Vector4.Zero,
             WorldSpacePosition = camera.Position,
             CameraDirection = new Vector2(camera.Pitch, camera.Yaw),
             Resolution =  new Vector2(target.Width, target.Height),

@@ -18,5 +18,8 @@ public class EventSource
     public TriggerType Trigger { get; }
     public int X { get; }
     public int Y { get; }
+
+    /// <summary>Who has come to the square, if somebody else than the party has set off its events</summary>
+    public int NpcNumber { get; init; }
     public override string ToString() => $"ESrc({Trigger} {AssetId} @ ({X},{Y}))";
 }

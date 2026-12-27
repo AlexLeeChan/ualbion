@@ -42,6 +42,6 @@ public class VarSetLoader : IAssetLoader<VarSet>
         ArgumentNullException.ThrowIfNull(jsonUtil);
 
         var json = set.ToJson(jsonUtil);
-        disk.WriteAllText(path, json);
+        disk.WriteSafely(path, System.Text.Encoding.UTF8.GetBytes(json));
     }
 }

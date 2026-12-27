@@ -8,6 +8,7 @@ public class MockSpriteBatch<TInstance> : RenderableBatch<SpriteKey, TInstance>
 {
     TInstance[] _instances = new TInstance[MinSize];
     public MockSpriteBatch(SpriteKey key, Action<Span<TInstance>> disableInstancesFunc) : base(key, disableInstancesFunc) { }
+    public ReadOnlySpan<TInstance> Instances => _instances.AsSpan(0, AssignedCount);
     protected override ReadOnlySpan<TInstance> ReadOnlyInstances => _instances;
     protected override Span<TInstance> MutableInstances => _instances;
     protected override void Resize(int instanceCount)

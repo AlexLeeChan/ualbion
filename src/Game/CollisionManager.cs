@@ -39,6 +39,14 @@ public class CollisionManager : ServiceComponent<ICollisionManager>, ICollisionM
         return false;
     }
 
+    public bool IsInTheWay(float fromX, float fromZ, float toX, float toZ, int collisionClass)
+    {
+        foreach (var collider in _colliders)
+            if (collider.IsInTheWay(fromX, fromZ, toX, toZ, collisionClass))
+                return true;
+        return false;
+    }
+
     public void Register(IMovementCollider collider)
     {
         if (!_colliders.Contains(collider))

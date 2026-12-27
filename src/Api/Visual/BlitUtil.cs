@@ -6,6 +6,9 @@ namespace UAlbion.Api.Visual;
 
 public static class BlitUtil
 {
+    /// <summary>Whoever marks entries of the palette does it in their alpha, that must not get lost. Entry 0 has none of its own</summary>
+    static uint WithAlpha(uint colour, byte alpha) => alpha == 255 && colour >> 24 != 0 ? colour : colour & 0x00ffffff | (uint)alpha << 24;
+
     static void Blit8To32Transparent(in ReadOnlyImageBuffer<byte> fromBuffer, in ImageBuffer<uint> toBuffer, ReadOnlySpan<uint> palette, byte componentAlpha, byte transparentColor)
     {
         var from = fromBuffer.Buffer;
@@ -19,7 +22,7 @@ public static class BlitUtil
             {
                 byte index = from[fromOffset];
                 if (index != transparentColor)
-                    to[toOffset] = palette[index] & 0x00ffffff | ((uint)componentAlpha << 24);
+                    to[toOffset] = WithAlpha(palette[index], componentAlpha);
 
                 fromOffset++;
                 toOffset++;
@@ -42,8 +45,7 @@ public static class BlitUtil
             for (int i = 0; i < fromBuffer.Width; i++)
             {
                 byte index = from[fromOffset];
-                uint color = palette[index] & 0x00ffffff | ((uint)componentAlpha << 24);
-                to[toOffset] = color;
+                to[toOffset] = WithAlpha(palette[index], componentAlpha);
                 fromOffset++;
                 toOffset++;
             }
@@ -109,6 +111,23 @@ public static class BlitUtil
             if (remainingHeight > 0)
                 dest = rowStart.Slice(chunkHeight * to.Stride);
         } while (remainingHeight > 0);
+    }
+
+    /// <summary>Repeats every pixel factor x factor times</summary>
+    public static ReadOnlyImageBuffer<T> Enlarge<T>(in ReadOnlyImageBuffer<T> from, int factor) where T : unmanaged
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(factor);
+        if (factor == 1)
+            return from;
+
+        int width = from.Width * factor;
+        int height = from.Height * factor;
+        var pixels = new T[width * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                pixels[y * width + x] = from.Buffer[y / factor * from.Stride + x / factor];
+
+        return new ReadOnlyImageBuffer<T>(width, height, width, pixels);
     }
 
     static byte Quantize(uint value, uint[] palette)

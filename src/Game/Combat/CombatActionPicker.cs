@@ -1,130 +1,74 @@
-using System.Collections.Generic;
+using System.Linq;
 using UAlbion.Api.Eventing;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Ids;
-using UAlbion.Game.Gui.Controls;
+using UAlbion.Game.Events;
+using UAlbion.Game.Magic;
 using UAlbion.Game.State;
-using UAlbion.Game.Text;
 
 namespace UAlbion.Game.Combat;
 
-/// <summary>Opens a context menu listing the actor's known spells (UseMagic).</summary>
+/// <summary>Let the player choose one of the spells that somebody knows, for an order</summary>
 public record ShowCombatSpellMenuEvent(SheetId Actor) : EventRecord;
 
-/// <summary>Opens a context menu listing the actor's charged magic items (UseMagicItem).</summary>
+/// <summary>Let the player choose one of the magic things that somebody carries, for an order</summary>
 public record ShowCombatItemMenuEvent(SheetId Actor) : EventRecord;
 
-/// <summary>Arms the target-tile picker: the next combat tile the player left-clicks
-/// completes the pending action as a QueueCombatActionEvent.</summary>
-public record BeginCombatTargetPickEvent(SheetId Actor, CombatAction Action, SpellId Spell = default, ItemId Item = default) : EventRecord;
+/// <summary>The player has chosen what somebody shall do. The battle asks for the square if the order needs one.</summary>
+public record BeginCombatTargetPickEvent(SheetId Actor, CombatAction Action, SpellId Spell = default, ItemId Item = default, ItemSlotId? Slot = null) : EventRecord;
 
 /// <summary>Raised by LogicalCombatTile when a combat grid tile is left-clicked.</summary>
-public record CombatTilePickedEvent(int TileIndex) : EventRecord;
+[Event("combat_pick", "Click on a square of the tactical map")]
+public record CombatTilePickedEvent([property: EventPart("tile")] int TileIndex) : EventRecord;
+
+/// <summary>The player doesn't want to choose a square after all</summary>
+public record CancelCombatPickEvent : EventRecord;
+
+/// <summary>Everything in front of the party comes one row closer</summary>
+[Event("combat_advance_party", "The party moves one row forward (the combat menu's Advance option)")]
+public record CombatAdvancePartyEvent : EventRecord;
 
 /// <summary>
-/// Drives the two-step combat action selections: "Move" / "Use magic" / "Use magic item"
-/// from the per-tile context menu first pick a spell or item (via a second context menu),
-/// then a target tile (via a left-click on the combat grid), and finally queue the
-/// completed choice as a <see cref="QueueCombatActionEvent"/> for the next round.
-/// Attached by <see cref="Battle"/> so its lifetime matches the combat.
+/// The lists of spells and magic items that an order can be about. Attached by <see cref="Battle"/> so its lifetime
+/// matches the combat.
 /// </summary>
 public class CombatActionPicker : GameComponent
 {
-    (SheetId Actor, CombatAction Action, SpellId Spell, ItemId Item)? _pending;
-
     public CombatActionPicker()
     {
-        On<BeginCombatTargetPickEvent>(e =>
-        {
-            _pending = (e.Actor, e.Action, e.Spell, e.Item);
-            Info($"[Combat] Pick a target tile for {e.Actor} {e.Action}" +
-                 (e.Spell.IsNone ? "" : $" spell {e.Spell}") +
-                 (e.Item.IsNone ? "" : $" item {e.Item}"));
-        });
-
-        On<CombatTilePickedEvent>(e =>
-        {
-            if (_pending == null)
-                return;
-
-            var (actor, action, spell, item) = _pending.Value;
-            _pending = null;
-            Raise(new QueueCombatActionEvent(actor, action, e.TileIndex, spell, item));
-            Info($"[Combat] {actor} queued {action} on tile {e.TileIndex}");
-        });
-
-        On<ShowCombatSpellMenuEvent>(e => ShowSpellMenu(e.Actor));
-        On<ShowCombatItemMenuEvent>(e => ShowItemMenu(e.Actor));
+        OnAsync<ShowCombatSpellMenuEvent>(e => ChooseSpell(e.Actor));
+        OnAsync<ShowCombatItemMenuEvent>(e => ChooseThing(e.Actor));
     }
 
-    void ShowSpellMenu(SheetId actor)
+    async AlbionTask ChooseSpell(SheetId actor)
     {
-        var sheet = Resolve<IGameState>().GetSheet(actor);
-        if (sheet == null)
+        if (Find(actor) is not { } member)
             return;
 
-        var tf = Resolve<ITextFormatter>();
-        var options = new List<ContextMenuOption>();
-        foreach (var spellId in sheet.Magic.KnownSpells)
-        {
-            var spell = Assets.LoadSpell(spellId);
-            if (spell == null)
-                continue;
-
-            // Only combat-capable spells; SP gating: grey out unaffordable later (first
-            // pass lists all known combat spells).
-            if ((spell.Environments & UAlbion.Formats.Assets.SpellEnvironments.Combat) == 0)
-                continue;
-
-            var name = spell.Name.IsNone
-                ? tf.Center().NoWrap().Format(spellId.ToString())
-                : tf.Center().NoWrap().Format((TextId)spell.Name);
-            options.Add(new ContextMenuOption(
-                name,
-                new BeginCombatTargetPickEvent(actor, CombatAction.CastSpell, spellId),
-                ContextMenuGroup.Actions));
-        }
-
-        if (options.Count == 0)
-            return;
-
-        ShowMenu(tf.Center().NoWrap().Fat().Format(Base.SystemText.Combat_UseMagic), options);
+        var choices = SpellChoice.ListFor(member.Effective, SpellEnvironments.Combat, Assets.LoadSpell);
+        int choice = choices.Count == 0 ? -1 : await RaiseQueryA(new SpellPromptEvent(choices));
+        if (choice >= 0)
+            Raise(new BeginCombatTargetPickEvent(actor, CombatAction.CastSpell, choices[choice].Spell.Id));
     }
 
-    void ShowItemMenu(SheetId actor)
+    async AlbionTask ChooseThing(SheetId actor)
     {
-        var sheet = Resolve<IGameState>().GetSheet(actor);
-        if (sheet == null)
+        if (Find(actor) is not { } member)
             return;
 
-        var tf = Resolve<ITextFormatter>();
-        var options = new List<ContextMenuOption>();
-        foreach (var slot in sheet.Inventory.EnumerateAll())
-        {
-            if (slot.Item.IsNone || slot.Item.Type != UAlbion.Config.AssetType.Item)
-                continue;
+        var prompt = ItemPromptEvent.ForThingsOf(member.Effective.Inventory, new StringId((TextId)Base.SystemText.MapPopup_UseWhichItem), slot =>
+            Assets.LoadItem(slot.Item).Spell.IsNone ? Base.SystemText.Magic_ThisIsNotAMagicalItem
+            : slot.Charges == 0 ? Base.SystemText.Magic_ItemHasNoChargesLeft
+            : TextId.None);
 
-            var item = Assets.LoadItem(slot.Item);
-            if (item == null || item.Spell.IsNone || item.Charges == 0)
-                continue;
-
-            var name = tf.Center().NoWrap().Format(item.Name);
-            options.Add(new ContextMenuOption(
-                name,
-                new BeginCombatTargetPickEvent(actor, CombatAction.UseItem, item.Spell, slot.Item),
-                ContextMenuGroup.Actions));
-        }
-
-        if (options.Count == 0)
+        int choice = await RaiseQueryA(prompt);
+        if (choice < 0)
             return;
 
-        ShowMenu(tf.Center().NoWrap().Fat().Format(Base.SystemText.Combat_UseMagicItem), options);
+        var thing = prompt.Options[choice];
+        Raise(new BeginCombatTargetPickEvent(actor, CombatAction.UseItem, Assets.LoadItem(thing.Slot.Item).Spell, thing.Slot.Item, thing.Id));
     }
 
-    void ShowMenu(IText heading, List<ContextMenuOption> options)
-    {
-        var window = Resolve<UAlbion.Core.IGameWindow>();
-        var cursorManager = Resolve<UAlbion.Game.Input.ICursorManager>();
-        var uiPosition = window.PixelToUi(cursorManager.Position);
-        Raise(new ContextMenuEvent(uiPosition, heading, options));
-    }
+    IPlayer Find(SheetId id) => Resolve<IParty>().StatusBarOrder.FirstOrDefault(x => x.Id.ToSheet() == id);
 }

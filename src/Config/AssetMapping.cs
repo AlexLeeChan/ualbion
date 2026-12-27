@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -46,7 +47,7 @@ public class AssetMapping
     // Always built dynamically based on the current set of active mods
     public static AssetMapping Global => GlobalIsThreadLocal ? ThreadLocalGlobal.Value : TrueGlobal;
     public static bool GlobalIsThreadLocal { get; set; } // Set to true for unit tests.
-    readonly Dictionary<AssetId, string> _idToNameCache = [];
+    readonly ConcurrentDictionary<AssetId, string> _idToNameCache = new(); // Pictures are read beside the game, and both ask for names
 
     readonly struct Range
     {

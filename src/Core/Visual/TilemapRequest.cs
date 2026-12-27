@@ -7,6 +7,8 @@ namespace UAlbion.Core.Visual;
 public class TilemapRequest
 {
     public IAssetId Id { get; init; }
+    /// <summary>It is only prepared, and shown by <see cref="IEtmManager.ShowTilemap"/></summary>
+    public bool IsHidden { get; set; }
     public int TileCount { get; set; }
     public IPalette DayPalette { get; set; }
     public IPalette NightPalette { get; set; }

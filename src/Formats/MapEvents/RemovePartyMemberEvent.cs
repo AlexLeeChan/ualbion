@@ -34,12 +34,14 @@ public class RemovePartyMemberEvent : MapEvent
 
     [EventPart("member_id")] public PartyMemberId PartyMemberId { get; private set; }
 
-    // 0 = offer equipment before leaving?
-    // 1 = simple depart
-    // 2 = leave forever?
+    // 0 = gives back his equipment
+    // 1 = keeps it
+    // 2 and 3 = the same, but he disappears for good and doesn't go back to where he was met
     [EventPart("unk2", true, (byte)0)] public byte Unk2 { get; private set; }
 
     // NPC active flag: map_num*num_npcs + offset
+    public bool GivesBackEquipment => Unk2 is 0 or 2;
+
     [EventPart("unk6", true, (ushort)0)] public ushort Unk6 { get; private set; }
     public override MapEventType EventType => MapEventType.RemovePartyMember;
 }

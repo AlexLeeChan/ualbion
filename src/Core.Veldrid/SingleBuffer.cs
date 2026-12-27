@@ -80,7 +80,7 @@ public sealed class SingleBuffer<T> : Component, IBufferHolder<T> where T : unma
 
         if (DeviceBuffer == null)
         {
-            DeviceBuffer = e.Device.ResourceFactory.CreateBuffer(new BufferDescription(size, _usage));
+            DeviceBuffer = CardObjects.Track(e.Device.ResourceFactory, e.Device.ResourceFactory.CreateBuffer(new BufferDescription(size, _usage)));
             DeviceBuffer.Name = _name;
             GC.ReRegisterForFinalize(this);
         }

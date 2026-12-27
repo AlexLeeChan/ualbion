@@ -41,20 +41,20 @@ public class MenuScene : Container, IScene
         });
     }
 
+    // Before the children: a window that comes back with this screen has its keys on top, see FlatScene
+    protected override void Subscribing()
+    {
+        Raise(new PushInputModeEvent(InputMode.MainMenu));
+        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
+    }
+
     protected override void Subscribed()
     {
         _clockWasRunning = Resolve<IClock>().IsRunning;
         if (_clockWasRunning)
             Raise(new StopClockEvent());
 
-        Raise(new PushMouseModeEvent(MouseMode.Normal2D));
-        Raise(new PushInputModeEvent(InputMode.MainMenu));
-
-        // Title music - only on the boot/title menu (no game loaded). When the menu is opened over a
-        // running game (Escape), leave the map's music playing instead of stomping it.
-        var state = TryResolve<IGameState>();
-        if (state == null || !state.Loaded)
-            Raise(new SongEvent(Base.Song.JirinaarMusic));
+        Raise(new Audio.PauseSoundEvent(true)); // Nothing is heard while the menu is open (Main_menu_ModInit)
 
         BuildBackdrop();
     }
@@ -68,16 +68,7 @@ public class MenuScene : Container, IScene
         _backdropClassic = classic;
         if (classic)
         {
-            // Vanilla 1996 look: a single full-screen title picture + the original bitmap-UI menu.
-            _backdrop = AttachChild(new Sprite(
-                (SpriteId)Base.Picture.MenuBackground8,
-                DrawLayer.Interface,
-                SpriteKeyFlags.NoTransform,
-                SpriteFlags.LeftAligned)
-            {
-                Position = new Vector3(-1.0f, 1.0f, 0),
-                Size = new Vector2(2.0f, -2.0f)
-            });
+            _backdrop = AttachChild(new ClassicMenuBackdrop());
             _menuUi = AttachChild(new Gui.Menus.MainMenu());
         }
         else
@@ -102,5 +93,6 @@ public class MenuScene : Container, IScene
             Raise(new StartClockEvent());
 
         TearDown();
+        Raise(new Audio.PauseSoundEvent(false));
     }
 }

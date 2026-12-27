@@ -10,13 +10,14 @@ namespace UAlbion.Formats.MapEvents;
 public class ChestEvent : MapEvent, ILockedInventoryEvent
 {
     ChestEvent() { }
-    public ChestEvent(ChestId chestId, ItemId key, byte difficulty, byte openedText, byte unlockedText)
+    public ChestEvent(ChestId chestId, ItemId key, byte difficulty, byte openedText, byte unlockedText, ChestFlags flags = ChestFlags.None)
     {
         ChestId = chestId;
         Key = key;
         PickDifficulty = difficulty;
         OpenedText = openedText;
         UnlockedText = unlockedText;
+        Flags = flags;
     }
 
     public static ChestEvent Serdes(ChestEvent e, AssetMapping mapping, ISerdes s)
@@ -24,7 +25,8 @@ public class ChestEvent : MapEvent, ILockedInventoryEvent
         ArgumentNullException.ThrowIfNull(s);
         e ??= new ChestEvent();
         e.PickDifficulty = s.UInt8(nameof(PickDifficulty), e.PickDifficulty);
-        e.Key = ItemId.SerdesU16(nameof(Key), e.Key, AssetType.Item, mapping, s);
+        e.Key = ItemId.SerdesU8(nameof(Key), e.Key, AssetType.Item, mapping, s);
+        e.Flags = s.EnumU8(nameof(Flags), e.Flags); // Taken together with the key for a long time, so a junk pile seemed to have one
         // Byte order RE'd from MAIN.EXE (chest handler fcn.0003a396 → dispatcher fcn.000584e8):
         // the +4 byte is OpenedText (shown at chest-open, 0x58659), +5 is UnlockedText (shown on the
         // unlock/contents path, 0x58c59) — same order as DoorEvent. The previous reversed order made
@@ -41,4 +43,6 @@ public class ChestEvent : MapEvent, ILockedInventoryEvent
     [EventPart("difficulty", true, (byte)0)] public byte PickDifficulty { get; private set; }
     [EventPart("open_text", true, (byte)255)] public byte OpenedText { get; private set; }
     [EventPart("unlock_text", true, (byte)255)] public byte UnlockedText { get; private set; }
+    [EventPart("flags", true, ChestFlags.None)] public ChestFlags Flags { get; private set; }
+    public bool IsJunkPile => (Flags & ChestFlags.JunkPile) != 0;
 }

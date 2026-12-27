@@ -85,9 +85,9 @@ sealed partial class SkyboxPipeline : PipelineHolder { }
 
 sealed partial class SkyboxResourceSet : ResourceSetHolder
 {
-    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler;
     [Texture("uTexture", ShaderStages.Fragment)] ITextureHolder _texture;
-    [UniformBuffer("_Uniform", ShaderStages.Vertex)] IBufferHolder<SkyboxUniformInfo> _uniform;
+    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler; // After it: with OpenGL it only counts for the pictures that were named before
+    [UniformBuffer("_Uniform", ShaderStages.Vertex | ShaderStages.Fragment)] IBufferHolder<SkyboxUniformInfo> _uniform;
 }
 
 [Name("SkyBoxSV.vert")]
@@ -111,9 +111,15 @@ internal sealed partial class SkyboxFragmentShader : IFragmentShader { }
 struct SkyboxUniformInfo // Length must be multiple of 16
 {
     [Uniform("uYaw")] public float uYaw; // 4
-    [Uniform("uPitch")] public float uPitch;  // 8
-    [Uniform("uVisibleProportion")] public float uVisibleProportion;  // 12
-    [Uniform("uYawScale")] public float uYawScale;   // 16 (#54: texture-units of horizontal pan per radian of yaw)
+    [Uniform("uPicturesPerRadian")] public float uPicturesPerRadian;  // 8
+    [Uniform("uHorizonRow")] public float uHorizonRow;  // 12, 0 = upper edge of the picture, 1 = lower edge
+    [Uniform("uPicturesPerSlope")] public float uPicturesPerSlope;   // 16, how many picture heights there are up to a slope of 1
+    [Uniform("uFrame")] public Vector4 uFrame; // 32, scale in x and y, height of the horizon in normalised coordinates
+    [Uniform("uOutside")] public Vector4 uOutside; // 48, entry of the palette above and below the picture
+    [Uniform("uColourMode", EnumPrefix = "SKY")] public SkyboxColourMode uColourMode; // 52
+    [Uniform("_pad1")] public uint Padding1; // 56
+    [Uniform("_pad2")] public uint Padding2; // 60
+    [Uniform("_pad3")] public uint Padding3; // 64
 }
 
 [SuppressMessage("Microsoft.Naming", "CA1812:AvoidUninstantiatedInternalClasses", Justification = "Used for code generation")]

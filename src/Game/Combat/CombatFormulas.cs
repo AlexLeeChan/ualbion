@@ -21,13 +21,18 @@ public static class CombatFormulas
     /// <param name="livingParty">active party members.</param>
     /// <param name="lp">the monster's current LP.</param>
     /// <param name="maxLp">the monster's max LP.</param>
-    /// <param name="row">the monster's grid row (0 = front).</param>
+    /// <param name="sp">the monster's current SP.</param>
+    /// <param name="row">the monster's grid row (0 = furthest away from the party).</param>
+    /// <param name="morale">the courage of the monster in percent</param>
     public static bool MoraleBroken(
         int classBits, int strategy, int livingMonsters, int totalMonsters,
-        int livingParty, int lp, int maxLp, int row, int morale)
+        int livingParty, int lp, int maxLp, int sp, int row, int morale)
     {
         if ((classBits & 0x80) != 0)
             return false;
+
+        if (strategy == 8 && sp > 0) // A mage stays in the two rows at the back as long as he can cast
+            return row >= 2;
 
         totalMonsters = Math.Max(1, totalMonsters);
         maxLp = Math.Max(1, maxLp);
@@ -80,15 +85,6 @@ public static class CombatFormulas
             return 1;
         return Math.Clamp(level / levelsPerActionPoint, 1, 4);
     }
-
-    /// <summary>
-    /// Spell mastery grows with use: mastery += MagicTalent on each cast, capped at the 10000
-    /// ceiling (M = max(1,(mastery+50)/100) ⇒ 100% at 10000). RE post-cast fcn.000603ae.
-    /// Negative talent is ignored.
-    /// </summary>
-    public const int MaxMastery = 10000;
-    public static ushort GrowMastery(int current, int magicTalent)
-        => (ushort)Math.Clamp(current + Math.Max(0, magicTalent), 0, MaxMastery);
 
     /// <summary>
     /// The final-boss surrender win-condition (RE: monster behaviour-strategy row 8 col2,

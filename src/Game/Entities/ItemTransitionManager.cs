@@ -1,8 +1,10 @@
 ﻿using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Core;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 using UAlbion.Game.Events.Transitions;
 using UAlbion.Game.State;
 
@@ -16,6 +18,7 @@ public class ItemTransitionManager : GameComponent
     {
         OnAsync<LinearItemTransitionEvent>(e => LinearFromUiPositions(e.ItemId, e.FromX, e.FromY, e.ToX, e.ToY, e.TransitionTime));
         OnAsync<LinearMapItemTransitionEvent>(e => LinearFromTilePosition(e.X, e.Y, e.ItemId, e.TransitionTime));
+        On<SessionEndingEvent>(_ => RemoveAllChildren());
         OnAsync<GravityItemTransitionEvent>(e => GravityFromNormPosition(new Vector2(e.FromNormX, e.FromNormY), e.ItemId));
     }
 
@@ -61,14 +64,13 @@ public class ItemTransitionManager : GameComponent
             case AssetType.Gold:
             {
                 var texture = Assets.LoadTexture(Base.CoreGfx.UiGold);
-                var subImageDetails = texture.Regions[0];
 
                 AttachChild(new LinearItemTransition(
                     Base.CoreGfx.UiGold, 0,
                     fromNormPosition,
                     destPosition,
                     transitionTimeSeconds ?? ReadVar(V.Game.Ui.Transitions.DefaultTransitionTimeSeconds),
-                    window.UiToNormRelative(subImageDetails.Size),
+                    window.UiToNormRelative(texture.LogicalSize()),
                     source.Complete));
                 break;
             }
@@ -76,14 +78,13 @@ public class ItemTransitionManager : GameComponent
             case AssetType.Rations:
             {
                 var texture = Assets.LoadTexture(Base.CoreGfx.UiFood);
-                var subImageDetails = texture.Regions[0];
 
                 AttachChild(new LinearItemTransition(
                     Base.CoreGfx.UiFood, 0,
                     fromNormPosition,
                     destPosition,
                     transitionTimeSeconds ?? ReadVar(V.Game.Ui.Transitions.DefaultTransitionTimeSeconds),
-                    window.UiToNormRelative(subImageDetails.Size),
+                    window.UiToNormRelative(texture.LogicalSize()),
                     source.Complete));
                 break;
             }
@@ -91,14 +92,13 @@ public class ItemTransitionManager : GameComponent
             {
                 var item = Assets.LoadItem(itemId);
                 var texture = Assets.LoadTexture(item.Icon);
-                var subImageDetails = texture.Regions[item.IconSubId];
 
                 AttachChild(new LinearItemTransition(
                     item.Icon, item.IconSubId,
                     fromNormPosition,
                     destPosition,
                     transitionTimeSeconds ?? ReadVar(V.Game.Ui.Transitions.DefaultTransitionTimeSeconds),
-                    window.UiToNormRelative(subImageDetails.Size),
+                    window.UiToNormRelative(texture.LogicalSize(item.IconSubId)),
                     source.Complete));
                 break;
             }
@@ -118,24 +118,22 @@ public class ItemTransitionManager : GameComponent
             case AssetType.Gold:
             {
                 var texture = Assets.LoadTexture(Base.CoreGfx.UiGold);
-                var subImageDetails = texture.Regions[0];
 
                 AttachChild(new GravityItemTransition(
                     Base.CoreGfx.UiGold, 0,
                     fromNormPosition,
-                    window.UiToNormRelative(subImageDetails.Size),
+                    window.UiToNormRelative(texture.LogicalSize()),
                     source.Complete));
                 break;
             }
             case AssetType.Rations:
             {
                 var texture = Assets.LoadTexture(Base.CoreGfx.UiFood);
-                var subImageDetails = texture.Regions[0];
 
                 AttachChild(new GravityItemTransition(
                     Base.CoreGfx.UiFood, 0,
                     fromNormPosition,
-                    window.UiToNormRelative(subImageDetails.Size),
+                    window.UiToNormRelative(texture.LogicalSize()),
                     source.Complete));
                 break;
             }
@@ -143,12 +141,11 @@ public class ItemTransitionManager : GameComponent
             {
                 var item = Assets.LoadItem(itemId);
                 var texture = Assets.LoadTexture(item.Icon);
-                var subImageDetails = texture.Regions[item.IconSubId];
 
                 AttachChild(new GravityItemTransition(
                     item.Icon, item.IconSubId,
                     fromNormPosition,
-                    window.UiToNormRelative(subImageDetails.Size),
+                    window.UiToNormRelative(texture.LogicalSize(item.IconSubId)),
                     source.Complete));
                 break;
             }

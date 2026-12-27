@@ -17,7 +17,6 @@ public interface IExtrudedTilemap : IDisposable
     public uint Width { get; set; }
     public uint AmbientLightLevel { get; set; }
     public uint FogColor { get; set; }
-    public Vector4 Fog { get; set; } // #39: x=start dist, y=end dist, z=enable, w=pad
     public Vector4 Shade { get; set; } // #33: x=bump strength (0=off)
     public float ObjectYScaling { get; set; }
     int TileCount { get; set; }
@@ -25,8 +24,12 @@ public interface IExtrudedTilemap : IDisposable
     CompositedTexture DayFloors { get; }
     CompositedTexture NightWalls { get; }
     CompositedTexture NightFloors { get; }
+    int FirstLuminousIndex { set; }
     ISet<int> AnimatedTiles { get; }
     void DefineFloor(int id, ITexture texture);
-    void DefineWall(int id, ITexture texture, int x, int y, byte transparentColour, bool isAlphaTested);
+    /// <param name="isThing">This part of the wall is what one can do something with, see <see cref="EtmTileFlags.HighlightThing"/></param>
+    void DefineWall(int id, ITexture texture, int x, int y, byte? transparentColour, bool isAlphaTested, byte? tint = null, bool isThing = false);
+    /// <summary>Are walls with holes also drawn from inside, where the neighbouring field is open?</summary>
+    bool HasBackSides { get; set; }
     void SetTile(int index, byte floorSubImage, byte ceilingSubImage, byte wallSubImage, int frame, EtmTileFlags flags);
 }

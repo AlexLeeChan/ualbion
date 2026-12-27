@@ -1,8 +1,11 @@
-using System;
+﻿using System;
 using System.Numerics;
 using UAlbion.Api.Eventing;
+using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats;
+using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
@@ -10,81 +13,108 @@ using UAlbion.Game.State;
 namespace UAlbion.Game.Entities.Map3D;
 
 /// <summary>
-/// First-person dungeon movement. The original Albion 3D is SMOOTH/continuous — you glide
-/// forward/back, strafe, and rotate gradually — EXCEPT the four mouse screen-CORNER buttons which
-/// snap-turn 90° (top corners) / 180° (bottom corners). So:
-///   - Velocity.Y (W/S, Up/Down, mouse fwd/back zones) = continuous forward/back glide.
-///   - Velocity.X (mouse strafe edge-zones)            = continuous strafe.
-///   - Yaw       (mouse gradual-turn zones; A/D + L/R arrows via cam_rotate) = continuous rotation.
-///   - Pitch     (mouse look zones)                    = look up/down.
-///   - PartyTurn3DEvent(±90/±180) (mouse corners)      = animated discrete snap-turn.
-/// Translation flows through CameraMove3DWorldEvent → CameraMotion3D (integrated × dt = smooth,
-/// frame-rate independent + collision-filtered here). Rotation is applied to the injected camera.
+/// The party walking, turning and looking around in 3D (3D_MOVE.C). It glides instead of going from field to field:
+///   - Velocity.Y (arrow keys, middle of the screen) = forwards and backwards
+///   - Velocity.X (Alt and arrow keys, left and right edge) = sideways
+///   - Yaw = turning a bit at a time
+///   - PartyTurn3DEvent (corners of the screen) = a quarter or half turn
+///   - PartyLook3DEvent (Page up and down, middle of the upper and lower edge) = looking up and down
+/// All amounts are multiples of what the arrow keys do.
 /// </summary>
 public class Movement3D : Component
 {
-    // Feel constants — ratios RE'd from MAIN.EXE (docs/re/RE_SMOOTH_MOVE.md): per-key scalars
-    // forward 166 : back 100 : strafe 67 (so forward is fastest, strafe slowest), and turn
-    // keyboard 40 vs mouse 60 (mouse 1.5×). Absolute tile/sec speed picked to feel right; the
-    // ratios are what's faithful. Translation is integrated × dt by CameraMotion3D (frame-rate
-    // independent); these are tiles/second.
-    const float ForwardSpeed = 4.0f;
-    const float BackSpeed = ForwardSpeed * 100f / 166f;   // ~2.41
-    const float StrafeSpeed = ForwardSpeed * 67f / 166f;  // ~1.61
-    const float MouseTurnRate = 0.06f;         // radians per unit mouse turn-intensity (≈1.5× the 0.04 keyboard cam_rotate)
-    const float MousePitchRate = 0.02f;
-    const float SnapDegreesPerTick = 22.5f;    // corner snap animation: 0x400/frame = 22.5°/frame (90°=4, 180°=8 frames)
-    const float Eps = 0.0005f;
+    // In the original a clock tick of 1/60 s moves the party by so many 4096ths of a field, whatever the size of the field
+    const float TicksPerSecond = GameTime.TicksPerSecondIn3D;
+    const float ForwardSpeed = 166 * TicksPerSecond / 4096; // 3.2 fields per second
+    const float BackwardSpeed = 100 * TicksPerSecond / 4096;
+    const float SidewaysSpeed = 67 * TicksPerSecond / 4096;
+    const float TurnRate = 40 * TicksPerSecond / 16384 * MathF.Tau; // 70 degrees per second
+    const float QuickTurnSpeed = 225 * MathF.PI / 180; // 11.25 degrees per picture, about 20 pictures per second
 
-    // RE'd 5D corrected: wall margin = MAX(tileSize/4, 50) world units → a quarter tile on 512-tiles.
-    const float CollisionRadiusTiles = 0.25f;
+    const float SpinSpeed = MathF.Tau / 16 * GameTime.PicturesPerSecond;
+
+    const float LongestFrame = 0.25f;
+    const float LongestStep = 0.02f; // In fields. Shorter than the margin at the walls, so nothing can be jumped over
 
     readonly ICamera _camera;
-    bool _noclip;
-    bool _overloadNotified;
-    float _pendingSnapDegrees; // remaining degrees of an in-progress corner snap-turn (signed)
-    float _frameDt = 1f / 60f; // last frame's delta time — the collision step must test the
-                               // REAL per-frame delta (the original tests exactly one frame's
-                               // move), not the 0.05 s integration cap, or the wall standoff
-                               // inflates by up to a whole max-step.
-    int _lastTileX = int.MinValue;
-    int _lastTileY = int.MinValue;
+    bool _noClip;
+    float _remainingTurn;
+    float _quickTurnScale = 1; // When the player has asked for it
+    AlbionTaskCore _spin; // While the floor spins
+    float _frameSeconds = 1 / 60.0f;
+    int _tileX = -1;
+    int _tileY = -1;
 
     // The camera is injected (the rendered DungeonScene camera the leader's position is bound to)
     // so rotation and collision read/write the SAME camera, not whatever TryResolve finds.
     public Movement3D(ICamera camera)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
-        On<PartyMove3DEvent>(OnMove3D);
-        On<PartyTurn3DEvent>(OnSnapTurn);
+        On<PartyMove3DEvent>(OnMove);
+        On<PartyJumpEvent>(e => (_tileX, _tileY) = (e.X, e.Y)); // That is no step. Whoever teleports takes care of the goal
+        On<PartyTurn3DEvent>(e =>
+        {
+            if (!IsFree)
+                return;
+
+            _remainingTurn -= e.YawDegrees * MathF.PI / 180; // The yaw grows to the left
+            _quickTurnScale = TurnScale;
+        });
+        On<PartyLook3DEvent>(OnLook);
+        On<PartyFace3DEvent>(e =>
+        {
+            float difference = MathF.Atan2(_camera.Position.X / TileSize.X - e.X, _camera.Position.Z / TileSize.Z - e.Y) - _camera.Yaw;
+            _remainingTurn = MathF.IEEERemainder(difference, MathF.Tau);
+            _quickTurnScale = 1;
+        });
         On<PartyTurnEvent>(OnTurn);
-        On<FastClockEvent>(OnTick);
-        On<UAlbion.Core.Events.EngineUpdateEvent>(e => _frameDt = Math.Clamp(e.DeltaSeconds, 0.001f, 0.05f));
+        OnAsync<SpinnerEvent>(Spin);
+        On<CameraJumpEvent>(e => (_tileX, _tileY) = (e.X, e.Y)); // Whoever sends the party somewhere says so himself
+        On<EngineUpdateEvent>(e =>
+        {
+            _frameSeconds = Math.Clamp(e.DeltaSeconds, 0.001f, LongestFrame);
+            ContinueQuickTurn();
+            CheckTile();
+        });
         On<NoClipEvent>(_ =>
         {
-            _noclip = !_noclip;
-            Info($"Clipping {(_noclip ? "off" : "on")}");
+            _noClip = !_noClip;
+            Info($"Clipping {(_noClip ? "off" : "on")}");
         });
     }
 
-    void OnMove3D(PartyMove3DEvent e)
+    (int, int) Tile
     {
-        // Gradual look up/down (mouse top/bottom-centre zones); the camera clamps pitch.
-        if (MathF.Abs(e.Pitch) > Eps)
-            _camera.Pitch += e.Pitch * MousePitchRate;
+        get
+        {
+            var size = TileSize;
+            return ((int)MathF.Floor(_camera.Position.X / size.X), (int)MathF.Floor(_camera.Position.Z / size.Z));
+        }
+    }
 
-        // Gradual continuous turn (mouse turn-edge zones). +Yaw = turn RIGHT (Normal3DMouseMode:
-        // TurnRight = +intensity). Turning right rotates the view clockwise = camera yaw DECREASES
-        // (the camera looks along -Z at yaw 0; +yaw rotates the look toward the player's left).
-        if (MathF.Abs(e.Yaw) > Eps)
-            _camera.Yaw -= e.Yaw * MouseTurnRate;
+    Vector3 TileSize => TryResolve<IMapManager>()?.Current?.TileSize ?? new Vector3(512);
 
-        // Continuous forward/back (Velocity.Y, +=forward) + strafe (Velocity.X, +=right), camera-
-        // relative. The camera looks along -Z at yaw 0, so forward maps to -Z and strafe (right) to
-        // +X before the yaw rotation. CameraMotion3D integrates the world velocity over dt (smooth).
-        float strafe = MathF.Abs(e.Velocity.X) > Eps ? e.Velocity.X : 0f;
-        float forward = MathF.Abs(e.Velocity.Y) > Eps ? e.Velocity.Y : 0f;
-        if (strafe == 0f && forward == 0f)
+    // Behind texts and questions the player can't steer, as nothing moves on the map while its time stands still
+    bool IsFree => TryResolve<IClock>() is not { IsRunning: false };
+
+    static float LimitFrame(float seconds, float scale) => MathF.Min(seconds, LongestFrame / scale); // Whoever turns faster doesn't jump farther when a picture takes long
+    float TurnScale => TurnSpeeds.GetScale(ReadVar(V.User.Gameplay.TurnSpeed));
+
+    void OnMove(PartyMove3DEvent e)
+    {
+        if (!IsFree)
+            return;
+
+        if (e.Pitch != 0)
+            _camera.Pitch += e.Pitch * _frameSeconds;
+
+        if (e.Yaw != 0)
+        {
+            float scale = TurnScale;
+            _camera.Yaw -= e.Yaw * TurnRate * scale * LimitFrame(_frameSeconds, scale);
+        }
+
+        if (e.Velocity == Vector2.Zero)
             return;
 
         // #47: an over-encumbered party can't move (turning/looking above is still allowed). Drop
@@ -92,139 +122,112 @@ public class Movement3D : Component
         var overloaded = State.Player.PartyEncumbrance.FirstOverloaded(TryResolve<IParty>());
         if (overloaded != null)
         {
-            if (!_overloadNotified) { ShowOverloadWarning(overloaded); _overloadNotified = true; }
+            ShowOverloadWarning(overloaded); // At every attempt, as the message vanishes after a while (Before_move)
             return;
         }
-        _overloadNotified = false;
 
-        // Per-axis speed (forward fastest, back slower, strafe slowest) applied BEFORE the yaw
-        // rotation. Camera looks along -Z at yaw 0, so forward → -Z and strafe-right → +X.
-        float fSpeed = forward >= 0f ? ForwardSpeed : BackSpeed;
-        var local = new Vector3(strafe * StrafeSpeed, 0f, -forward * fSpeed);
-        var world = Vector3.Transform(local, Quaternion.CreateFromYawPitchRoll(_camera.Yaw, 0f, 0f));
-        if (!_noclip)
+        var distance = Vector3.Transform(
+            new Vector3(e.Velocity.X * SidewaysSpeed, 0, -e.Velocity.Y * (e.Velocity.Y > 0 ? ForwardSpeed : BackwardSpeed)) * _frameSeconds,
+            Quaternion.CreateFromYawPitchRoll(_camera.Yaw, 0, 0));
+
+        int steps = (int)MathF.Ceiling(MathF.Max(MathF.Abs(distance.X), MathF.Abs(distance.Z)) / LongestStep);
+        var step = new Vector2(distance.X, distance.Z) / steps;
+        for (int i = 0; i < steps && TryStep(step); i++)
         {
-            world = FilterCollision(world);
-            if (world.X == 0f && world.Z == 0f)
-                return;
+            var position = _camera.Position;
+            if (CheckTile() && (!IsSubscribed || _camera.Position != position || TryResolve<IEventManager>()?.Contexts.Count > 0))
+                break; // Whatever happens on the new field comes first
         }
-
-        Raise(new CameraMove3DWorldEvent(world.X, world.Z)); // already tiles/sec; CameraMotion3D integrates × dt
     }
 
-    // Corner snap-turn (mouse top corners = ±90°, bottom corners = ±180°). +deg = turn RIGHT, which
-    // (as above) is a NEGATIVE camera-yaw delta. Accumulated + animated in OnTick along the shorter
-    // path so successive corner clicks queue smoothly rather than teleporting the view.
-    void OnSnapTurn(PartyTurn3DEvent e) => _pendingSnapDegrees -= e.YawDegrees;
-
-    void OnTick(FastClockEvent e)
+    bool TryStep(Vector2 step)
     {
-        if (MathF.Abs(_pendingSnapDegrees) > 0.5f)
-        {
-            float step = Math.Min(SnapDegreesPerTick * Math.Max(1, e.Frames), MathF.Abs(_pendingSnapDegrees));
-            float signed = MathF.Sign(_pendingSnapDegrees) * step;
-            _camera.Yaw += signed * MathF.PI / 180f;
-            _pendingSnapDegrees -= signed;
-        }
+        var size = TileSize;
+        var position = new Vector2(_camera.Position.X / size.X, _camera.Position.Z / size.Z);
+        if (!_noClip && TryResolve<ICollisionManager>() is { } detector)
+            step = Collision3DStep.Slide(detector, position, step, Collision3DStep.MarginFor(size.X), Collision3DStep.PartyClass);
 
-        // Tile-cross detection (2D fires PlayerEnteredTileEvent from PartyCaterpillar; 3D needs its
-        // own emitter so DungeonMap and anything watching tile entry hears about movement).
-        var leader = TryResolve<IParty>()?.Leader;
-        if (leader == null)
-            return;
+        if (step == Vector2.Zero)
+            return false;
 
-        var pos = leader.GetPosition();
-        // MOV3D-02: use Floor (not Round) so the reported tile matches the convention used by
-        // FilterCollision and the automap (tile N owns [N, N+1)); Round flipped a half-tile early.
-        int tileX = (int)MathF.Floor(pos.X);
-        int tileY = (int)MathF.Floor(pos.Z);
-        if (tileX == _lastTileX && tileY == _lastTileY)
-            return;
-
-        if (_lastTileX != int.MinValue)
-            Raise(new PlayerEnteredTileEvent(tileX, tileY));
-        _lastTileX = tileX;
-        _lastTileY = tileY;
+        _camera.Position += new Vector3(step.X * size.X, 0, step.Y * size.Z);
+        return true;
     }
 
-    /// <summary>
-    /// The original's movement collision, ported 1:1 from docs/re/RE_COLLISION3D.md:
-    /// the mover is a POINT; the proposed endpoint's TILE must be class-passable
-    /// (fcn.0001eeb8, raw byte &amp; 0x08 for the party); the 8 neighbours of the destination
-    /// tile mark forbidden 3×3 margin zones (margin = MAX(tileSize/4, 50)) — entering a
-    /// forbidden zone is refused unless already hugging that same tile+zone, in which case
-    /// only components moving away from / parallel to the solid edge pass (the 9-case switch
-    /// @0x1ea7d); then the destination tile's object group is overlap-tested (fcn.0001f07e,
-    /// point-in-square, MapWidth/2, no margin). Axis fallback (dx,dz) → one axis → other
-    /// (fcn.0001e650) produces the wall slide.
-    /// </summary>
-    Vector3 FilterCollision(Vector3 worldVel)
+    // Returns true when the party has come to another field
+    bool CheckTile()
     {
-        var detector = TryResolve<ICollisionManager>();
-        if (detector == null)
-            return worldVel;
+        var tile = Tile;
+        if (tile == (_tileX, _tileY))
+            return false;
 
-        var pos = _camera.Position;
-        var map = TryResolve<IMapManager>()?.Current;
-        float ts = map?.TileSize.X ?? 512f;
-        float px = pos.X / ts, pz = pos.Z / ts; // tile units
+        bool isFirst = _tileX == -1;
+        (_tileX, _tileY) = tile;
+        if (isFirst)
+            return false;
 
-        const int PartyClass = 0; // word[0x153ccc]: only ever written 0
+        Raise(new PlayerEnteredTileEvent(_tileX, _tileY));
+        return true;
+    }
 
-        // Remake-only escape hatch: if the current TILE is already solid (bad spawn, stale
-        // save) the original would wedge; let the player walk out instead.
-        if (detector.IsTileBlocked((int)MathF.Floor(px), (int)MathF.Floor(pz), PartyClass))
-            return worldVel;
+    /// <summary>Two times round and then on to a direction, always the longer way (Spinner_event). Direction 4 is any other than the one before</summary>
+    AlbionTask Spin(SpinnerEvent e)
+    {
+        const int any = 4;
+        int now = (int)Facing.FromLookDirection(_camera.LookDirection);
+        int goal = e.Unk1 == any ? (now + 1 + Resolve<IRandom>().Generate(3)) % 4 : e.Unk1 & 3;
 
-        // Proposed delta = this frame's actual move (velocity × real frame dt), like the
-        // original's one-step endpoint test.
-        float dx = worldVel.X * _frameDt;
-        float dz = worldVel.Z * _frameDt;
-        if (dx == 0f && dz == 0f)
-            return worldVel;
+        float toTheLeft = (Facing.ToYaw((Direction)goal) - _camera.Yaw) % MathF.Tau;
+        if (toTheLeft < 0)
+            toTheLeft += MathF.Tau;
+        if (toTheLeft is < 1e-4f or > MathF.Tau - 1e-4f)
+            return AlbionTask.CompletedTask;
 
-        float marginTiles = MathF.Max(ts / 4f, 50f) / ts; // MAX(tileSize/4, 50) world units
+        _remainingTurn = toTheLeft > MathF.PI ? 2 * MathF.Tau + toTheLeft : toTheLeft - 3 * MathF.Tau;
+        _spin = new AlbionTaskCore("Movement3D.Spin");
+        return _spin.UntypedTask;
+    }
 
-        bool StepAllowed(float sdx, float sdz)
-            => Collision3DStep.IsAllowed(detector, px, pz, sdx, sdz, marginTiles, PartyClass);
+    void ContinueQuickTurn()
+    {
+        if (_remainingTurn == 0)
+            return;
 
-        // fcn.0001e650: full move, then single axes — first axis picked by the original's
-        // raw signed dx > dz comparison (a Watcom quirk kept for fidelity).
-        if (StepAllowed(dx, dz))
-            return worldVel;
+        float speed = _spin == null ? QuickTurnSpeed * _quickTurnScale * LimitFrame(_frameSeconds, _quickTurnScale) : SpinSpeed * _frameSeconds;
+        float step = MathF.Min(speed, MathF.Abs(_remainingTurn)) * MathF.Sign(_remainingTurn);
+        _camera.Yaw += step;
+        _remainingTurn -= step;
+        if (MathF.Abs(_remainingTurn) < 1e-4f)
+            EndTurn();
+    }
 
-        bool xFirst = dx > dz;
-        if (xFirst)
-        {
-            if (dx != 0f && StepAllowed(dx, 0f)) return new Vector3(worldVel.X, 0f, 0f);
-            if (dz != 0f && StepAllowed(0f, dz)) return new Vector3(0f, 0f, worldVel.Z);
-        }
-        else
-        {
-            if (dz != 0f && StepAllowed(0f, dz)) return new Vector3(0f, 0f, worldVel.Z);
-            if (dx != 0f && StepAllowed(dx, 0f)) return new Vector3(worldVel.X, 0f, 0f);
-        }
+    void EndTurn()
+    {
+        _remainingTurn = 0;
+        var spin = _spin;
+        _spin = null;
+        spin?.Complete();
+    }
 
-        return Vector3.Zero;
+    void OnLook(PartyLook3DEvent e)
+    {
+        const float limit = DungeonCamera.ViewHeight / 2f;
+        if (_camera is not DungeonCamera eyes)
+            return;
+
+        if (e.Steps > 0 && eyes.Horizon < limit || e.Steps < 0 && eyes.Horizon > -limit)
+            eyes.Horizon += e.Steps * DungeonCamera.LookStep;
     }
 
     void OnTurn(PartyTurnEvent e)
     {
         // Absolute facing request (save-restore / map-entry establishes PartyDirection). Snap the
-        // camera instantly so loading a dungeon doesn't spin the view. Keeps the N=0/E=90/S=180/
-        // W=270 yaw convention so saved facings and the renderer's world orientation are preserved.
+        // camera instantly so loading a dungeon doesn't spin the view.
         if (e.Direction == Direction.Unchanged)
             return;
 
-        _camera.Yaw = e.Direction switch
-        {
-            Direction.North => 0f,
-            Direction.East => (float)(Math.PI / 2.0),
-            Direction.South => MathF.PI,
-            Direction.West => (float)(3.0 * Math.PI / 2.0),
-            _ => 0f
-        };
-        _pendingSnapDegrees = 0f;
+        _camera.Yaw = Facing.ToYaw(e.Direction);
+        EndTurn();
     }
 
     void ShowOverloadWarning(IPlayer member)

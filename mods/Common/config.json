@@ -1,12 +1,11 @@
 {
-  "Game.Audio.PollIntervalSeconds": 0.1,
+  "Game.Audio.PollIntervalSeconds": 0.02,
 
   "Game.Inventory.CarryWeightPerStrength": 1000,
   "Game.Inventory.GramsPerGold": 20,
   "Game.Inventory.GramsPerRation": 250,
 
   "Game.NpcMovement.TicksPerFrame": 12, // Number of game ticks it takes to advance to the next animation frame
-  "Game.NpcMovement.TicksPerTile": 24, // Number of game ticks it takes to move across a map tile
 
   "Game.PartyMovement.MaxTrailDistanceLarge": 18,
   "Game.PartyMovement.MaxTrailDistanceSmall": 12,
@@ -16,10 +15,13 @@
   "Game.PartyMovement.TicksPerTile": 12, // Number of game ticks it takes to move across a map tile
 
   "Game.Time.FastTicksPerAssetCacheCycle": 3600,
-  "Game.Time.FastTicksPerMapTileFrame": 10,
+
   "Game.Time.FastTicksPerSecond": 60.0,
-  "Game.Time.FastTicksPerSlowTick": 6, // Used for palette cycling & 'every-step' events
-  "Game.Time.GameSecondsPerSecond": 180.0,
+  "Game.Time.FastTicksPerSlowTick": 6, // Used by the clock of fights
+  "Game.Time.FastTicksPerUpdate": 3, // One round of the "update" in scripts
+  "Game.Time.SpeedIndoors": 187.5, // Seconds of the game per second on 2D maps with large figures
+  "Game.Time.SpeedOutdoors": 93.75, // On 2D maps with small figures
+  "Game.Time.SpeedIn3D": 37.5,
   "Game.Time.IdleTicksPerSecond": 8,
 
   "Game.UI.ButtonDoubleClickIntervalSeconds": 0.35,
@@ -32,16 +34,15 @@
   "Game.UI.Transitions.ItemMovementTransitionTimeSeconds": 0.2,
   "Game.UI.Transitions.MaxDiscardTransitions": 24,
 
-  "Game.Visual.Camera2D.LerpRate": 3.0,
   "Game.Visual.Camera2D.TileOffsetX": 1.0,
-  "Game.Visual.Camera2D.TileOffsetY": 2.0,
+  "Game.Visual.Camera2D.TileOffsetY": 0.4375,
   "Core.Visual.Skybox.VisibleProportion": 0.8,
   "Core.Visual.SpriteManager.CacheCheckIntervalSeconds": 12.0,
   "Core.Visual.TextureSource.CacheCheckIntervalSeconds": 5.0,
 
   "Core.User.Visual.EngineFlags": 16,
-  "User.Audio.FxVolume": 48,
-  "User.Audio.MusicVolume": 32,
+  "User.Audio.FxVolume": 127,
+  "User.Audio.MusicVolume": 127,
   "User.Debug.Flags": 0,
   "User.Gameplay.ActiveMods": "Albion", // Comma separated list
   "User.Gameplay.Language": "ENGLISH",

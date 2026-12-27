@@ -16,5 +16,9 @@ public enum Special : ushort
     ItemNamesMultiLang,
     ItemNamesSingleLang,
     TiledNpcsLarge,
-    TiledNpcsSmall
+    TiledNpcsSmall,
+    MapMusic,
+    WordForms, // Other forms of the words of conversations, only in translations
+    CharacterNames, // Only in translations and corrections, otherwise the names are in the sheets
+    WordCorrections // Words of conversations that are shown in another way than the edition was published
 }

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using UAlbion.Config;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
@@ -12,15 +13,24 @@ namespace UAlbion.Game.State;
 public interface IGameState
 {
     bool Loaded { get; }
+    /// <summary>Different for every game that is started or loaded</summary>
+    int Session { get; }
+    /// <summary>False during a fight and while an event chain is running, as these can't be continued after loading</summary>
+    bool CanSave { get; }
     int TickCount { get; }
     // 48 ticks per day = one tick every 30 game-minutes. This matches the original Albion's
     // NPC waypoint table (48 entries per character, one per half-hour slot — see MapNpc).
     // Phase 4.1 RE'd to confirm: tick rate is 48/day = "M-tick" = 30 game-minutes.
     int MTicksToday => (int)(48.0 * Time.TimeOfDay.TotalHours);
     int HoursSinceResting { get; }
+    /// <summary>The party sleeps or waits, so whole hours pass at once</summary>
+    bool IsWaiting { get; }
+    /// <summary>For so many steps of 75 seconds the monsters leave the party alone, as it has fled from one of them</summary>
+    int MonsterPause { get; }
     DateTime Time { get; }
     IParty Party { get; }
     MapId MapId { get; }
+    MapLightingMode MapLight { get; } // Normally given by the map, but events can change it
     MapId MapIdForNpcs { get; set; } // Set by NpcManagers
     ICharacterSheet GetSheet(SheetId id);
     IPlayer GetPlayerForCombatPosition(int position);
@@ -52,7 +62,7 @@ public interface IGameState
     bool IsNpcDisabled(MapId mapId, byte npcNum);
     bool IsChestOpen(ChestId id);
     bool IsDoorOpen(DoorId id);
-    bool IsEventUsed(AssetId eventSetId, ActionEvent action);
+    bool IsEventUsed(VisitedEvent visited);
 
     /// <summary>Conversation keywords the party has discovered, shared across all NPCs so a
     /// word learnt from one carries to the next (the gossip/trade-topics loop). Runtime store

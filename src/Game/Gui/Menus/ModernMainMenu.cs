@@ -19,16 +19,21 @@ public class ModernMainMenu : NativeMenuDialog
     protected override void BuildWidgets()
     {
         bool loaded = TryResolve<IGameState>()?.Loaded == true;
+        var logic = Resolve<IMainMenuLogic>();
 
-        if (loaded) AddButton("Continue", () => Raise(new PopSceneEvent()), primary: true);
-        AddButton("New Game", () => _ = NewGame(), primary: !loaded);
-        AddButton("Load Game", LoadGame);
-        if (loaded) AddButton("Save Game", SaveGame);
-        AddButton("Options", OpenOptions);
-        AddButton("Extras", OpenExtras);
-        AddButton("View Intro", () => _ = PlayVideo(Base.Video.ApproachToAlbion));
-        AddButton("Credits", () => _ = PlayVideo(Base.Video.Endgame4));
-        AddButton("Quit", () => Raise(new QuitEvent()));
+        if (loaded) AddButton(Text(Base.SystemText.MainMenu_ContinueGame), () => Raise(new PopSceneEvent()), primary: true);
+        else if (logic.IsProgramStart) AddButton(Text(Base.SystemText.MainMenu_ContinueGame), () => _ = Run(logic.ContinueLastGame), primary: true);
+        AddButton(Text(Base.SystemText.MainMenu_NewGame), () => _ = Run(logic.NewGame), primary: !loaded && !logic.IsProgramStart);
+        AddButton(Text(Base.SystemText.MainMenu_LoadGame), logic.HasSavedGames ? LoadGame : () => _ = Run(logic.TellNoSavedGames));
+        if (TryResolve<IGameState>()?.CanSave == true) AddButton(Text(Base.SystemText.MainMenu_SaveGame), SaveGame);
+        AddButton(Text(Base.SystemText.MainMenu_Options), OpenOptions);
+        AddButton(Text(Base.UAlbionString.Extras), OpenExtras);
+        if (logic.CanWatchFilms)
+        {
+            AddButton(Text(Base.SystemText.MainMenu_ViewIntro), () => _ = Run(() => logic.Watch(Base.Video.Intro)));
+            AddButton(Text(Base.SystemText.MainMenu_Credits), () => _ = Run(() => logic.Watch(Base.Video.Credits)));
+        }
+        AddButton(Text(Base.SystemText.MainMenu_QuitGame), () => _ = Run(logic.Quit));
     }
 
     protected override void OnCancel()
@@ -37,25 +42,12 @@ public class ModernMainMenu : NativeMenuDialog
             Raise(new PopSceneEvent());
     }
 
-    async AlbionTask PlayVideo(Base.Video video)
+    async AlbionTask Run(System.Func<AlbionTask<bool>> action)
     {
         var exchange = Exchange;
         Detach();
-        await RaiseA(new PlayAnimationEvent(video, 0, 0, 0, 0, 0, 0));
-        Attach(exchange);
-    }
-
-    async AlbionTask NewGame()
-    {
-        var exchange = Exchange;
-        Detach();
-        var response = await RaiseQueryA(new YesNoPromptEvent(Base.SystemText.MainMenu_DoYouReallyWantToStartANewGame));
-        if (response)
-        {
-            await RaiseA(new PlayAnimationEvent(Base.Video.ApproachToAlbion, 0, 0, 0, 0, 0, 0));
-            await RaiseA(new NewGameEvent(Base.Map.TorontoBegin, 31, 76));
-        }
-        else Attach(exchange);
+        if (await action())
+            Attach(exchange);
     }
 
     void LoadGame()
@@ -71,18 +63,9 @@ public class ModernMainMenu : NativeMenuDialog
     {
         var menu = new ModernSaveMenu(true);
         var exchange = Exchange;
-        menu.Closed += (_, id) => { Attach(exchange); if (id.HasValue) _ = SaveWithName(id.Value); };
+        menu.Closed += (_, id) => { Attach(exchange); if (id.HasValue) _ = Run(() => Resolve<IMainMenuLogic>().Save(id.Value)); };
         Exchange.Attach(menu);
         Detach();
-    }
-
-    async AlbionTask SaveWithName(ushort slot)
-    {
-        var exchange = Exchange;
-        var name = await RaiseQueryA(new TextPromptEvent());
-        if (string.IsNullOrWhiteSpace(name)) name = $"Save {slot}";
-        exchange.Raise(new SaveGameEvent(slot, name), this);
-        exchange.Raise(new PopSceneEvent(), this);
     }
 
     void OpenOptions() => OpenSub(new ModernOptionsMenu());

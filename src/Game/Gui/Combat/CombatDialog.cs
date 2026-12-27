@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UAlbion.Api.Eventing;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Game.Combat;
+using UAlbion.Game.Events;
 using UAlbion.Game.Gui.Controls;
 
 namespace UAlbion.Game.Gui.Combat;
@@ -32,7 +33,7 @@ public class CombatDialog : Dialog
             new Button(Base.SystemText.Combat_StartRound)
             {
                 DoubleFrame = true
-            }.OnClick(StartRound);
+            }.OnClick(() => Raise(new BeginCombatRoundEvent()));
 
         stack.Add(new NonGreedy(_startRoundButton));
         stack.Add(new Spacing(0, 2));
@@ -47,17 +48,11 @@ public class CombatDialog : Dialog
     {
         foreach (var child in Children)
             child.IsActive = show;
+
+        if (!show) // Nobody is there any more to say that the pointer has left the square
+            Raise(new HoverTextEvent(null));
     }
 
-    void StartRound()
-    {
-        // The original hides the planning grid during round playback — the player watches
-        // the battle view (monster animations, hit splashes) and the status-bar messages,
-        // then the grid returns for the next round's orders. (Direct calls, not Raise —
-        // Raise skips the sender's own handlers.)
-        SetVisible(false);
-        RaiseA(new BeginCombatRoundEvent()).OnCompleted(() => SetVisible(true));
-    }
 
     HorizontalStacker BuildRow(int row)
     {

@@ -13,18 +13,23 @@ namespace UAlbion.Game.Gui.Controls;
 public class DialogFrame : UiElement
 {
     const int TileSize = 16;
-    const int FrameOffsetX = 7;
-    const int FrameOffsetY = 7;
+    public const int FrameOffsetX = 7; // From the edge to what is in it
+    public const int FrameOffsetY = 7;
     const int ShadowX = 10;
     const int ShadowY = 10;
     static readonly int[] Region1Only = [1]; // Just the black region
 
     PositionedSpriteBatch _sprite;
-    Vector2 _lastPixelSize; // For dirty state detection
+    (int Width, int Height, Vector2 Window) _last; // What the picture was built for
 
     public DialogFrame(IUiElement child)
     {
         On<BackendChangedEvent>(_ =>
+        {
+            _sprite?.Dispose();
+            _sprite = null;
+        });
+        On<PicturesChangedEvent>(_ =>
         {
             _sprite?.Dispose();
             _sprite = null;
@@ -44,14 +49,11 @@ public class DialogFrame : UiElement
         static AssetId Id<T>(T enumValue) where T : unmanaged, Enum => AssetId.From(enumValue);
         var window = Resolve<IGameWindow>();
 
-        { // Check if we need to rebuild
-            var normSize = window.UiToNormRelative(width, height);
-            var pixelSize = window.NormToPixelRelative(normSize);
-
-            if ((pixelSize - _lastPixelSize).LengthSquared() < float.Epsilon && _sprite?.RenderOrder == order)
-                return;
-            _lastPixelSize = pixelSize;
-        }
+        // Its size on the screen is a share of the window. The size in pixels doesn't tell enough: a maximised window and the full screen are often drawn with
+        // the same scale, but one is higher
+        if (_last == (width, height, window.Size) && _sprite?.RenderOrder == order)
+            return;
+        _last = (width, height, window.Size);
 
         var assets = Assets;
         var palette = assets.LoadPalette(Id(Base.Palette.Inventory));
@@ -121,7 +123,8 @@ public class DialogFrame : UiElement
         DrawVerticalLine(width - FrameOffsetX); // Bottom
 
         var subImage = multi.Regions[multi.GetSubImageAtTime(1, 0, false)];
-        var normalisedSize = window.UiToNormRelative(subImage.Size);
+        var size = multi.LogicalSize(subImage);
+        var normalisedSize = window.UiToNormRelative(size);
 
         var key = new SpriteKey(multi, SpriteSampler.Point, order, SpriteKeyFlags.NoTransform);
         _sprite?.Dispose();
@@ -132,13 +135,13 @@ public class DialogFrame : UiElement
         var shadowSubImage = new Region(Vector2.Zero, Vector2.Zero, Vector2.One, 0);
 
         var bottomShadowPosition = new Vector3(window.UiToNormRelative(
-            ShadowX, subImage.Size.Y - ShadowY), 0);
+            ShadowX, size.Y - ShadowY), 0);
 
         var sideShadowPosition = new Vector3(window.UiToNormRelative(
-            subImage.Size.X - ShadowX, ShadowY), 0);
+            size.X - ShadowX, ShadowY), 0);
 
-        var bottomShadowSize = window.UiToNormRelative(subImage.Size.X - ShadowX, ShadowY);
-        var sideShadowSize = window.UiToNormRelative(ShadowX, subImage.Size.Y - ShadowY * 2);
+        var bottomShadowSize = window.UiToNormRelative(size.X - ShadowX, ShadowY);
+        var sideShadowSize = window.UiToNormRelative(ShadowX, size.Y - ShadowY * 2);
 
         bool lockWasTaken = false;
         var instances = lease.Lock(ref lockWasTaken);

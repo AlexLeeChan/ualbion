@@ -10,6 +10,7 @@ public class StubFileSystem : IFileSystem
     public bool IsReadOnly => false;
     public string CurrentDirectory => "";
     public IFileSystem Duplicate(string currentDirectory) => throw new NotSupportedException();
+    public DateTime? GetLastWriteTime(string path) => throw new NotSupportedException();
     public bool FileExists(string path) => throw new NotSupportedException();
     public bool DirectoryExists(string path) => throw new NotSupportedException();
     public IEnumerable<string> EnumerateFiles(string path, string filter = null) => throw new NotSupportedException();

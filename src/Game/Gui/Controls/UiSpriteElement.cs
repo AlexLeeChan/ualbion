@@ -4,7 +4,9 @@ using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Gui.Controls;
 
@@ -17,11 +19,14 @@ public class UiSpriteElement : UiElement
     Vector2 _size;
     int _subId;
     SpriteFlags _flags;
+    CommonColor? _silhouette;
     bool _dirty = true;
 
     public UiSpriteElement(SpriteId id)
     {
         On<BackendChangedEvent>(_ => _dirty = true);
+        On<PicturesChangedEvent>(_ => _dirty = true);
+        On<LanguageChangedEvent>(_ => _dirty = true); // It may have letters
         Id = id;
     }
 
@@ -46,6 +51,12 @@ public class UiSpriteElement : UiElement
 
     public int SubId { get => _subId; set { if (_subId == value) return; _subId = value; _dirty = true; } }
     public SpriteFlags Flags { get => _flags; set { if (_flags == value) return; _flags = value; _dirty = true; } }
+
+    /// <summary>Also beside the screen of the original, see <see cref="PictureSides"/></summary>
+    public bool GoesOn { get; init; }
+
+    /// <summary>Only the shape of the picture is drawn, in this colour</summary>
+    public CommonColor? Silhouette { get => _silhouette; set { if (_silhouette == value) return; _silhouette = value; _dirty = true; } }
 
     public override string ToString() => $"UiSpriteElem {_id}";
     public override Vector2 GetSize()
@@ -95,7 +106,16 @@ public class UiSpriteElement : UiElement
         var instances = _sprite.Lock(ref lockWasTaken);
         try
         {
-            instances[0] = new SpriteInfo(SpriteFlags.TopLeft | _flags, position, size, _sprite.Key.Texture.Regions[_subId]);
+            // The "gradient pixels" effect (big inventory portrait) shades every texel as a box to dress up
+            // low-res art; on an upscaled texture it only draws a fine grid, so it is dropped there.
+            var flags = TextureScale.Get(_sprite.Key.Texture) > 1 ? _flags & ~SpriteFlags.GradientPixels : _flags;
+            instances[0] = new SpriteInfo(SpriteFlags.TopLeft | flags, position, size, _sprite.Key.Texture.Regions[_subId]);
+            if (GoesOn)
+            {
+                var sides = PictureSides.Mirror(extents);
+                for (int i = 0; i < sides.Length; i++)
+                    instances[i + 1] = new SpriteInfo(SpriteFlags.TopLeft | flags, new Vector3(window.UiToNorm(sides[i].X, sides[i].Y), 0), window.UiToNormRelative(sides[i].Width, sides[i].Height), _sprite.Key.Texture.Regions[_subId]);
+            }
         }
         finally { _sprite.Unlock(lockWasTaken); }
 
@@ -114,7 +134,7 @@ public class UiSpriteElement : UiElement
         else
         {
             var texture = Assets.LoadTexture(_id);
-            _size = texture?.Regions[0].Size ?? Vector2.One;
+            _size = texture == null ? Vector2.One : texture.LogicalSize();
         }
     }
 
@@ -137,9 +157,12 @@ public class UiSpriteElement : UiElement
             var texture = Assets.LoadTexture(_id);
             if (texture == null)
                 return;
+            _size = texture.LogicalSize();
+            if (_silhouette is { } color)
+                texture = Silhouettes.Get(texture, color);
+
             var key = new SpriteKey(texture, SpriteSampler.Point, order, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform);
-            _sprite = sm.Borrow(key, 1, this);
-            _size = texture.Regions[0].Size;
+            _sprite = sm.Borrow(key, GoesOn ? 3 : 1, this);
         }
     }
 }

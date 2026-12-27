@@ -34,7 +34,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     int _heldItemCount;
     bool _heldItemCountUsesTenths;
 
-    int _lastAmount;
+    (string Text, Vector2 Window) _lastAmount; // What the number beside the thing in the hand was built for
     bool _dirty = true;
     bool _showCursor = true;
     // bool _relative;
@@ -87,10 +87,9 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     void SetCursor(SpriteId cursorId)
     {
         var window = Resolve<IGameWindow>();
-        var config = Assets.GetAssetInfo(cursorId);
 
         CursorId = cursorId;
-        var hotspot = CursorHotspot.Parse(config?.GetProperty(Hotspot, null));
+        var hotspot = CursorHotspot.Parse(Assets.GetAssetProperty(cursorId, Hotspot)); // From whoever knows it. A mod with other pictures doesn't have to repeat it
         _hotspot = hotspot == null
             ? Vector2.Zero
             : window.GuiScale * new Vector2(hotspot.X, hotspot.Y);
@@ -170,7 +169,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
             _cursorSprite = sm.Borrow(key, 1, this);
         }
 
-        var size = gameWindow.UiToNormRelative(new Vector2(cursorTexture.Width, cursorTexture.Height));
+        var size = gameWindow.UiToNormRelative(cursorTexture.LogicalSize());
 
         bool lockWasTaken = false;
         var instances = _cursorSprite.Lock(ref lockWasTaken);
@@ -183,23 +182,15 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
 
     void RenderItemInHandCursor(IAssetManager assets, IBatchManager<SpriteKey, SpriteInfo> sm, IGameWindow gameWindow, Vector3 normPosition)
     {
-        if (_lastAmount != _heldItemCount)
+        // Its size is a share of the window, so another window needs another one, whatever the number is
+        var amount = (Text: _heldItemId.IsNone ? null : GetAmountText(), gameWindow.Size);
+        if (_lastAmount != amount)
         {
-            var tm = Resolve<ITextManager>();
-            _lastAmount = _heldItemCount;
+            _lastAmount = amount;
             _itemAmountSprite?.Dispose();
-
-            var itemAmountText = GetAmountText();
-            _itemAmountSprite = itemAmountText == null
+            _itemAmountSprite = amount.Text == null
                 ? null
-                : tm.BuildRenderable(new TextBlock(itemAmountText), DrawLayer.MaxLayer, null, this);
-        }
-
-        if (_heldItemId.IsNone)
-        {
-            _itemSprite?.Dispose(); _itemSprite = null;
-            _itemAmountSprite?.Dispose(); _itemAmountSprite = null;
-            return;
+                : Resolve<ITextManager>().BuildRenderable(new TextBlock(amount.Text), DrawLayer.MaxLayer, null, this);
         }
 
         if (_heldItemId.IsNone)
@@ -237,13 +228,13 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
             instances[0] = new SpriteInfo(
                 SpriteFlags.TopLeft,
                 normPosition + new Vector3(normOffset, 0),
-                gameWindow.UiToNormRelative(subImage.Size), 
+                gameWindow.UiToNormRelative(texture.LogicalSize(subImage)),
                 subImage);
         }
         finally { _itemSprite.Unlock(lockWasTaken); }
 
         if (_itemAmountSprite != null)
-            _itemAmountSprite.Position = normPosition + new Vector3(gameWindow.UiToNormRelative(subImage.Size), 0);
+            _itemAmountSprite.Position = normPosition + new Vector3(gameWindow.UiToNormRelative(texture.LogicalSize(subImage)), 0);
     }
 
     string GetAmountText()

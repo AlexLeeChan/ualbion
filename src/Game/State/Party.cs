@@ -9,6 +9,7 @@ using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.Gui.Inventory;
 using UAlbion.Game.Text;
 
@@ -45,7 +46,7 @@ public class Party : ServiceComponent<IParty>, IParty
                     Resolve<ITextFormatter>().Format(UAlbion.Base.SystemText.Dialog_ThePartySeemsToBeComplete)));
             SetLastResult(added);
         });
-        On<RemovePartyMemberEvent>(OnRemovePartyMember);
+        OnAsync<RemovePartyMemberEvent>(OnRemovePartyMember);
         On<SetPartyLeaderEvent>(e => SetLeader(e.PartyMemberId));
         On<SetPlayerCombatSlotEvent>(OnSetCombatSlot);
 
@@ -96,6 +97,9 @@ public class Party : ServiceComponent<IParty>, IParty
             return;
 
         var player = _walkOrder[index];
+        if (index > 0 && !PlayerConditionMasks.CanLead(_characterSheets[value.ToSheet()]))
+            return;
+
         _walkOrder.RemoveAt(index);
         _walkOrder.Insert(0, player);
         Raise(new SetContextEvent(ContextType.Leader, value));
@@ -106,9 +110,13 @@ public class Party : ServiceComponent<IParty>, IParty
         if (_statusBarOrder.Any(x => x.Id == id))
             return false;
 
-        var player = new Player.PartyMember(id, _characterSheets[id.ToSheet()]);
-        if (_statusBarOrder.Count >= SavedGame.MaxPartySize) 
+        if (_statusBarOrder.Count >= SavedGame.MaxPartySize)
             return false;
+
+        if (!_characterSheets.TryGetValue(id.ToSheet(), out var sheet)) // One event in the original data names nobody
+            return false;
+
+        var player = new Player.PartyMember(id, sheet);
 
         int index = _statusBarOrder.Count;
         _statusBarOrder.Add(player);
@@ -141,12 +149,54 @@ public class Party : ServiceComponent<IParty>, IParty
     // home-map NPC by clearing its RemovedNpcs bit, so the NPC reappears at its scripted
     // post. The recruit chain hid it via modify_npc_off; the leave event carries the same
     // flat home index (mapId*96 + slot) in Unk6 (0 = no home NPC, nothing to restore).
-    void OnRemovePartyMember(RemovePartyMemberEvent e)
+    //
+    // If it was the leader who left, then the player picks a new one - except when the screen is black, i.e. in the
+    // middle of a scene. Then the first one who is fit takes over, and if there is nobody, Tom pulls himself together.
+    async AlbionTask OnRemovePartyMember(RemovePartyMemberEvent e)
     {
+        var context = Context as EventContext;
+        bool wasLeader = _walkOrder.Count > 0 && _walkOrder[0].Id == e.PartyMemberId;
         bool removed = RemoveMember(e.PartyMemberId);
         if (removed && HomeNpcIndex.TryDecode(e.Unk6, out var map, out var slot))
             Raise(new ModifyNpcOffEvent(SwitchOperation.Clear, slot, map));
         SetLastResult(removed);
+        if (!removed)
+            return;
+
+        if (wasLeader && _walkOrder.Count > 0)
+            await ReplaceLeader();
+
+        if (e.GivesBackEquipment && _statusBarOrder.Count > 0)
+        {
+            Raise(new TakeOffEverythingEvent(e.PartyMemberId));
+            await RaiseA(new DistributeItemsEvent(e.PartyMemberId));
+        }
+
+        if (context != null) // The events above may have changed it
+            context.LastEventResult = true;
+    }
+
+    async AlbionTask ReplaceLeader()
+    {
+        var next = _statusBarOrder.Find(x => PlayerConditionMasks.CanLead(_characterSheets[x.Id.ToSheet()]));
+        bool isDark = TryResolve<IScreenFade>()?.IsDark ?? false;
+        if (next == null && isDark)
+        {
+            next = _statusBarOrder[0];
+            var target = (TargetId)next.Id;
+            if (_characterSheets[next.Id.ToSheet()].Combat.LifePoints.Current == 0)
+                Raise(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.AddAmount, 1));
+
+            foreach (var condition in Enum.GetValues<PlayerCondition>())
+                if ((PlayerConditionMasks.CannotLead & condition.ToFlag()) != 0)
+                    Raise(new ChangeStatusEvent(target, condition, NumericOperation.SetToMinimum));
+        }
+
+        // Never leave the party without a leader, even while the question is on the screen
+        SetLeader((next ?? _walkOrder[0]).Id);
+        Raise(new PartyChangedEvent()); // The map has only heard that somebody left, not who goes first now
+        if (!isDark)
+            await RaiseA(new SelectLeaderEvent());
     }
 
     bool RemoveMember(PartyMemberId id)

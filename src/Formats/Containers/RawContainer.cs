@@ -18,6 +18,10 @@ public class RawContainer : IAssetContainer
         ArgumentNullException.ThrowIfNull(context);
         ApiUtil.Assert(context.Index == 0, "SubItem should always be 0 when accessing a non-container file");
 
+        // The tool that made the HD mods puts every sheet into a folder of the same name: Items.png/Items.png
+        if (!context.Disk.FileExists(path) && context.Disk.DirectoryExists(path))
+            path = Path.Combine(path, Path.GetFileName(path));
+
         return context.Disk.FileExists(path)
             ? AlbionSerdes.CreateReader(context.Disk.OpenRead(path))
             : null;

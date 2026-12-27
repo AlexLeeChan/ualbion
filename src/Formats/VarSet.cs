@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using UAlbion.Api;
 using UAlbion.Api.Settings;
 
@@ -8,7 +9,8 @@ namespace UAlbion.Formats;
 
 public class VarSet : IVarSet, IPatch
 {
-    readonly Dictionary<string, object> _values;
+    readonly Lock _writing = new();
+    volatile Dictionary<string, object> _values; // Never changed, only exchanged: other threads read settings while the player changes one
     readonly string _name;
     VarSet _parent;
 
@@ -52,8 +54,21 @@ public class VarSet : IVarSet, IPatch
         }
     }
 
-    public void SetValue(string key, object value) => _values[key] = value;
-    public void ClearValue(string key) => _values.Remove(key);
+    public void SetValue(string key, object value)
+    {
+        lock (_writing)
+            _values = new Dictionary<string, object>(_values) { [key] = value };
+    }
+
+    public void ClearValue(string key)
+    {
+        lock (_writing)
+        {
+            var values = new Dictionary<string, object>(_values);
+            values.Remove(key);
+            _values = values;
+        }
+    }
 
     public object Apply(object asset)
     {

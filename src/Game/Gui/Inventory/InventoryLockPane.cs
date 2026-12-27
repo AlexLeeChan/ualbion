@@ -63,7 +63,7 @@ public class InventoryLockPane : UiElement
         var tf = Resolve<ITextFormatter>();
         if (hand.Item == _lockEvent.Key)
         {
-            Raise(new HoverTextEvent(tf.Format(Base.SystemText.Lock_LeaderOpenedTheLock)));
+            Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Lock_LeaderOpenedTheLock)));
             // RE docs/re/RE_5C.md §2.2 (0x5a92a): a matching key is consumed ONLY if it carries the
             // "vanish when used up" flag (ITEMLIST +0x1B & 0x10 = ItemFlags.Unk4) — one-use quest
             // keys; ordinary reusable keys return to the hand as before.
@@ -74,9 +74,9 @@ public class InventoryLockPane : UiElement
                 Raise(new InventoryReturnItemInHandEvent());
             Raise(new LockOpenedEvent());
         }
-        else if (hand.Item == Base.Item.Lockpick)
+        else if (hand.Item.Type == AssetType.Item && Assets.LoadItem(hand.Item)?.TypeId == ItemType.Lockpick)
         {
-            if (_lockEvent.PickDifficulty == 100)
+            if (_lockEvent.PickDifficulty >= 100)
             {
                 Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Lock_ThisLockCannotBePicked)));
                 Raise(new InventoryDestroyItemInHandEvent());
@@ -114,7 +114,7 @@ public class InventoryLockPane : UiElement
             return true;
 
         int chance = UAlbion.Game.Combat.CombatFormulas.LockpickChancePercent(skill, difficulty);
-        return RaiseQuery(new QueryRandomChanceEvent((ushort)chance, QueryOperation.GreaterThan, 0));
+        return RaiseQuery(new QueryRandomChanceEvent((ushort)chance, QueryOperation.LessThan, 0));
     }
 
     void PickLock()
@@ -134,10 +134,9 @@ public class InventoryLockPane : UiElement
         }
         else
         {
-            Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Lock_LeaderCannotPickThisLock)));
             // A failed SKILL pick springs the trap on a trapped lock (the manager rolls Dexterity to
-            // evade and, on failure, fires the chest/door's trap chain). Untrapped locks ignore this
-            // and allow unlimited free retries. RE: docs/re/RE_CHEST_TRAP.md.
+            // evade and, on failure, fires the chest/door's trap chain) and tells what happened. Untrapped locks
+            // allow unlimited free retries. RE: docs/re/RE_CHEST_TRAP.md.
             Raise(new LockPickFailedEvent());
         }
     }

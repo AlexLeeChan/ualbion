@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
-using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
@@ -17,30 +17,30 @@ namespace UAlbion.Game.Combat;
 /// using the original's CONFIRMED mini-3D projection (RE'd from MAIN.EXE — see
 /// docs/re/RE_COMBAT.md "Battle view rendering"): camera height 83, focal length 148,
 /// tile→world x = 64·col − 160, z = 128 − 64·row (row 3 ⇒ z = −21.33), screen
-/// = (180 + 148x/(z+148), 96 + 148·83/(z+148)), sprite scale 148/(z+148) on top of the
+/// = (180 + 148x/(z+148), 96 + 148·(83-y)/(z+148)), sprite scale 148/(z+148) on top of the
 /// monster's Width/HeightPercentage, bottom-centre anchored. Physical gfx frames are
 /// animation-list frame ×2 (odd frames are shadow masks, drawn as the ground shadow).
-/// Idle is the static Move[0] frame; the acting combatant plays Melee, damaged ones play
-/// Hit (with the file-0x28 #46/#47 damage splash at 200%+4·damage), killed ones play Die
-/// and freeze on the last frame as a corpse — all at the original's 6.67 fps animation
-/// rate (effects at 2 engine frames per gfx frame). Party members are never drawn (the
+/// Idle is the static Move[0] frame; damaged ones play Hit, killed ones play Die
+/// and freeze on the last frame as a corpse — all at the pace of the original, see
+/// TicksPerFrame. Party members are never drawn (the
 /// original has no party battle sprites). Render classes 2/3/4 (MONCHAR +0x0D) get the
 /// RE'd sine hover bob (±4-6 world units, 3.0-4.95 s, random phase; 2/4 add an X sway);
-/// class 2 (ghostly) draws translucent; multi-tile moves WalkPath-lerp along their
-/// waypoints. Banished demonic corpses play the soul-rise lift/shrink/fade with 3 wisps
-/// (RE 6 worker 0xa1b20). Shadows are 50 %-opacity silhouettes instead of the darkening
+/// class 2 (ghostly) draws translucent; multi-tile moves lerp along their
+/// waypoints. Shadows are 50 %-opacity silhouettes instead of the darkening
 /// LUT blit (deliberate deviation).
+///
+/// The battle waits for the view before it goes on, see <see cref="IsBusy"/>.
 /// </summary>
-public class BattleView : GameComponent
+public partial class BattleView : GameComponent
 {
     sealed class Mob
     {
         public Sprite Sprite;
         public Sprite Shadow;
         public ICombatParticipant Participant;
-        public CombatAnimationId Animation = CombatAnimationId.Move;
+        public int[] Frames; // Of the animation that is playing, null while it stands still
         public int AnimationStep;
-        public bool OneShot;
+        public bool IsFlinching; // The only animation that nobody waits for
         public bool Dying; // Die anim pending/playing; on tile clear the mob becomes a corpse
         public int Tile;
 
@@ -66,58 +66,46 @@ public class BattleView : GameComponent
                 ? SwayAmplitude * MathF.Sin(2 * MathF.PI * SwayPhase / SwayPeriod)
                 : 0;
 
-        // Soul-rise dissolve (RE 6 worker 0xa1b20): a banished demon's body rises in
-        // world-Y at 250 units/frame toward 26000, shrinking by 3%/frame (floor 10%),
-        // drawn translucent, then is removed. Spawns 3 rising soul wisps. Replaces the
-        // normal Die-and-freeze for that mob.
-        public bool SoulRising;
-        public float SoulRiseWorldY;     // world units risen so far
-        public float SoulRiseScale = 1f; // shrinks toward 0.1
+        public MonsterShape Shape { get; } = new(); // Changed by spells
+        public SpellParticle Ice; // While he is frozen
 
-        // WalkPath lerp (RE 5A, vtable_2 sub 3 @0x52019): the sprite interpolates along
+        // Walking (RE 5A, vtable_2 sub 3 @0x52019): the sprite interpolates along
         // the waypoints at N engine frames per tile (N = Move anim length), stepping
         // the Move animation every engine frame while walking.
         public List<int> WalkPath;       // [start, wp1, wp2, ...] tile indices
         public int WalkSegment;          // index of the segment's START waypoint
         public int WalkFrame;            // engine frames into the current segment
         public int WalkFramesPerTile = 9;
+        public int FleeStep;             // Running away into the background
         public bool Walking => WalkPath != null;
 
-        public (float Col, float Row) WalkPosition(int columns)
+        public Vector3 Position
         {
-            if (WalkPath == null || WalkSegment + 1 >= WalkPath.Count)
-                return (Tile % columns, Tile / (float)columns);
-            int a = WalkPath[WalkSegment], b = WalkPath[WalkSegment + 1];
-            float t = WalkFramesPerTile <= 0 ? 1 : Math.Clamp(WalkFrame / (float)WalkFramesPerTile, 0, 1);
-            float col = (a % columns) + ((b % columns) - (a % columns)) * t;
-            float row = (a / columns) + ((b / columns) - (a / columns)) * t;
-            return (col, row);
+            get
+            {
+                var position = Ground(Tile);
+                if (WalkPath != null && WalkSegment + 1 < WalkPath.Count)
+                {
+                    float t = Math.Clamp(WalkFrame / (float)Math.Max(1, WalkFramesPerTile), 0, 1);
+                    position = Vector3.Lerp(Ground(WalkPath[WalkSegment]), Ground(WalkPath[WalkSegment + 1]), t);
+                }
+
+                position.Z += FleeStep * FleeDistancePerStep;
+                return position;
+            }
         }
     }
 
-    sealed class Effect
-    {
-        public Sprite Sprite;
-        public Vector2 Centre; // UI pixels
-        public float Scale;    // total scale (projection × 200%+4·damage)
-        public int Frame;
-        public int FrameCount;
-        public int Counter;
-
-        // Projectile flight (spell casts): the effect glides from Centre toward Target over
-        // FlightFrames; on arrival OnArrive fires (spawn the impact) and the projectile is
-        // removed. Non-projectile effects leave FlightFrames 0.
-        public Vector2 Target;
-        public int FlightFrames;
-        public int FlightElapsed;
-        public Vector2 CentreNow; // current interpolated position while flying
-        public System.Action OnArrive;
-        public bool Loop; // impact bursts play once; projectiles loop their frames while flying
-    }
-
     const float UiW = 360f, UiH = 240f;
-    const int FramesPerAnimStep = 9;  // 6.67 fps at 60 Hz — the original's anim rate (CONFIRMED)
-    const int FramesPerEffectStep = 2; // hit-splash etc run at 2 engine frames per gfx frame (CONFIRMED)
+    // The clock of the original has 60 ticks per second, and one more for every picture it draws (so it runs faster on
+    // a faster PC). With 60 pictures per second these are 2 ticks per frame. Things fly and hover in steps of 3 ticks,
+    // the monsters show their next picture with every third step. Everything else goes by frames.
+    const int TicksPerFrame = 2;
+    const int TicksPerStep = 3;
+    const int StepsPerAnimStep = 3;
+    const int FramesPerEffectStep = 2;
+    const int FleeSteps = 20;
+    const float FleeDistancePerStep = 50;
 
     // Draw-order: the world's render passes end at 0x202 and the UI layout assigns
     // orders from Interface+1 (0x302) upward, so the combat presentation slots into the
@@ -126,163 +114,114 @@ public class BattleView : GameComponent
     // worldZ-descending qsort), then hit effects on top. These sprites are NoDepthTest,
     // so the DrawLayer IS the draw order — rows must get distinct layers or overlapping
     // monsters with different textures would sort arbitrarily.
-    public const DrawLayer BackdropLayer = (DrawLayer)0x2F0;
-    const DrawLayer ShadowLayer = (DrawLayer)0x2F1;
+    public const DrawLayer BackdropLayer = (DrawLayer)0x204;
+    const DrawLayer ShadowLayer = (DrawLayer)0x205;
     const DrawLayer EffectLayer = (DrawLayer)0x2FE;
-    static DrawLayer RowLayer(int row) => (DrawLayer)(0x2F2 + row); // rows 0..3 => 0x2F2..0x2F5
+    const DrawLayer TintLayer = (DrawLayer)0x2FF;
+    const int SlicesPerRow = 16; // Between two rows there is room for the spells
+    static DrawLayer RowLayer(int row) => (DrawLayer)(0x230 + (2 * SlicesPerRow + 1) * row);
 
-    // Soul-rise tuning, RE 6 worker 0xa1b20 (world units; tile = 64): body lifts at
-    // 250 u/frame to 26000, shrinks 3%/frame (floor 10%); 3 wisps rise at 100-150 u/frame.
-    const float SoulRiseSpeed = 250f;
-    const float SoulRiseTargetY = 26000f;
-    const float SoulRiseShrinkPerFrame = 0.03f;
-    const float SoulRiseMinScale = 0.10f;
-
-    sealed class Wisp { public Sprite Sprite; public float UiX; public float UiY; public float VelUiY; public int Frames; }
+    const float BackdropHeight = 192;
+    /// <summary>Supernatural creatures and ghosts don't leave a corpse</summary>
+    const int VanishingClassMask = 0x44;
 
     readonly IReadOnlyBattle _battle;
     readonly Dictionary<int, Mob> _mobs = [];
     readonly List<Mob> _corpses = [];
-    readonly List<Mob> _soulRisers = []; // banished demons mid-dissolve (detached from their cleared tile)
-    readonly List<Effect> _effects = [];
-    readonly List<Wisp> _wisps = [];
-    int _frameCounter;
+    readonly List<Mob> _fleeing = [];
+    int _ticks;
+    int _steps;
+    bool _hasStarted;
 
     public BattleView(IReadOnlyBattle battle)
     {
-        _battle = battle ?? throw new System.ArgumentNullException(nameof(battle));
+        _battle = battle ?? throw new ArgumentNullException(nameof(battle));
         On<PostEngineUpdateEvent>(_ => Update());
-        On<CombatTurnHighlightEvent>(e => SetAnimation(e.TileIndex, CombatAnimationId.Melee));
+        On<CombatAnimationEvent>(e => SetAnimation(e.TileIndex, e.Animation));
+        On<CombatBlowEvent>(OnBlow);
+        On<CombatShotEvent>(OnShot);
+        On<CombatFleeEvent>(OnFlee);
         On<CombatHitEvent>(OnHit);
         On<CombatWalkEvent>(OnWalk);
-        On<CombatSoulRiseEvent>(OnSoulRise);
-        On<CombatSpellCastEvent>(OnSpellCast);
+        On<CombatDestroyedEvent>(OnDestroyed);
+        On<CombatBlinkEvent>(OnBlink);
     }
 
-    // Cast VISUAL (RE'd in docs/re/RE_SPELLANIM.md, table in CombatSpellFx): the Dji-Kas school
-    // orb, the caster→target projectile, and the on-target impact. Fire-and-forget: the
-    // sprites animate over the following frames (the original blocks the round; the remake
-    // overlaps them with the hit playback — approximate timing, faithful visuals).
-    void OnSpellCast(CombatSpellCastEvent e)
+    /// <summary>True as long as anything that somebody did is still to be seen. Hovering and lying around don't count.</summary>
+    public bool IsBusy =>
+        _effects.Count > 0
+        || IsShowingSpell
+        || _fleeing.Count > 0
+        || _mobs.Values.Any(x => x.Frames != null && !x.IsFlinching || x.Walking || x.Dying)
+        || _corpses.Any(x => x.AnimationStep < x.Frames.Length - 1);
+
+    // ------------------------------------------------------------------ the battlefield as the camera sees it
+
+    static Vector3 Ground(int tile)
     {
-        var fx = CombatSpellFxTable.Get(e.SpellId);
-        if (fx == null || e.TargetTiles == null)
-            return;
-
-        Vector2 CentreOf(int tile)
-        {
-            int col = tile % SavedGame.CombatColumns, row = tile / SavedGame.CombatColumns;
-            if (row >= SavedGame.CombatRowsForMobs) // party rows: the virtual aim point
-                return new Vector2(24f + 62.4f * col, 108f);
-            var (x, y, rowScale) = TileToScreen(col, row);
-            return new Vector2(x, y - 0.4f * GetBodyHeightAt(tile, rowScale));
-        }
-
-        var casterCentre = CentreOf(e.CasterTile);
-
-        foreach (var targetTile in e.TargetTiles)
-        {
-            var targetCentre = CentreOf(targetTile);
-            int tile = targetTile; // capture for the closure
-
-            // Dji-Kas school orb flies caster→target first, then the impact.
-            if (fx.Orb is { } orb)
-                SpawnProjectile(orb, casterCentre, targetCentre, 24, () => SpawnImpact(fx, tile, targetCentre));
-            else if (fx.Projectile is { } proj)
-                SpawnProjectile(proj, fx.CasterOrigin ? casterCentre : targetCentre + new Vector2(0, -60), targetCentre, 18,
-                    () => SpawnImpact(fx, tile, targetCentre));
-            else
-                SpawnImpact(fx, tile, targetCentre); // condition/flash spells: straight to the impact
-        }
+        int col = tile % SavedGame.CombatColumns, row = tile / SavedGame.CombatColumns;
+        return new Vector3(64f * col - 160f, 0, row == 3 ? -21.33f : 128f - 64f * row);
     }
 
-    void SpawnImpact(CombatSpellFx fx, int tile, Vector2 centre)
+    /// <summary>The party stands just behind the camera, close together.</summary>
+    static Vector3 PartyPosition(int tile) => new(16f * (tile % SavedGame.CombatColumns) - 40f, 80f, -110f);
+
+    const float NearestDepth = -110f;
+
+    static (float X, float Y, float Scale) Project(Vector3 p)
     {
-        var gfxId = (SpriteId)fx.Impact;
-        var tex = Assets.LoadTexture(gfxId);
-        if (tex?.Regions is not { Count: > 0 })
-            return;
-
-        int row = tile / SavedGame.CombatColumns;
-        float scale = row >= SavedGame.CombatRowsForMobs ? 2.5f : TileToScreen(tile % SavedGame.CombatColumns, row).Scale * 2.0f;
-
-        var sprite = AttachChild(new Sprite(gfxId, EffectLayer,
-            SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.LeftAligned));
-        var effect = new Effect { Sprite = sprite, Centre = centre, Scale = scale, FrameCount = tex.Regions.Count };
-        LayoutEffect(effect, tex);
-        _effects.Add(effect);
+        const float Focal = 148f, CameraHeight = 83f;
+        float invDepth = Focal / (Math.Max(p.Z, NearestDepth) + Focal);
+        return (180f + p.X * invDepth, 96f + (CameraHeight - p.Y) * invDepth, invDepth);
     }
 
-    void SpawnProjectile(Base.CombatGfx gfx, Vector2 from, Vector2 to, int flightFrames, System.Action onArrive)
+    /// <summary>The place to hit somebody, or the bare ground if nobody is there.</summary>
+    Vector3 Centre(int tile)
     {
-        var gfxId = (SpriteId)gfx;
-        var tex = Assets.LoadTexture(gfxId);
-        if (tex?.Regions is not { Count: > 0 })
-        {
-            onArrive?.Invoke(); // no gfx — still show the impact
-            return;
-        }
+        if (_mobs.TryGetValue(tile, out var mob))
+            return Centre(mob);
 
-        var sprite = AttachChild(new Sprite(gfxId, EffectLayer,
-            SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.LeftAligned));
-        var effect = new Effect
-        {
-            Sprite = sprite,
-            Centre = from,
-            Target = to,
-            FlightFrames = Math.Max(1, flightFrames),
-            Scale = 1.5f,
-            FrameCount = tex.Regions.Count,
-            Loop = true,
-            OnArrive = onArrive,
-        };
-        LayoutEffect(effect, tex);
-        _effects.Add(effect);
+        return _battle.GetTile(tile) is { } x && x.SheetId.Type == Config.AssetType.PartySheet
+            ? PartyPosition(tile)
+            : Ground(tile);
     }
 
-    float GetBodyHeightAt(int tile, float rowScale)
-        => _mobs.TryGetValue(tile, out var mob) ? GetBodyHeight(mob, rowScale) : 32f * rowScale;
-
-    /// <summary>
-    /// Banish dissolve (RE 6): mark the mob soul-rising (it lifts/shrinks/fades and is
-    /// then removed instead of becoming a corpse) and spawn 3 rising translucent wisps
-    /// (combat-gfx #40). Arrives before the kill's CombatHitEvent, which OnHit then skips.
-    /// </summary>
-    void OnSoulRise(CombatSoulRiseEvent e)
+    Vector3 Centre(Mob mob)
     {
-        if (!_mobs.TryGetValue(e.TileIndex, out var mob))
+        var monster = mob.Participant?.Effective?.Monster;
+        float percentage = monster == null || monster.HeightPercentage <= 0 ? 100 : monster.HeightPercentage;
+        var texture = Assets.LoadTexture(mob.Participant?.Effective?.CombatGfx ?? SpriteId.None);
+        float height = FrameSize(texture, mob.Sprite.Frame, 32).Y * percentage / 100f;
+        var position = mob.Position;
+        position.Y += height * 0.75f - (monster?.Unk152 ?? 0) + mob.BobOffset;
+        return position;
+    }
+
+    /// <summary>Size of a frame in UI pixels before projection: that of the original picture, also when a mod supplies a larger one.</summary>
+    static Vector2 FrameSize(ITexture texture, int frame, float fallback)
+        => texture?.Regions is { Count: > 0 } ? texture.LogicalSize(frame % texture.Regions.Count) : new Vector2(fallback);
+
+    // ------------------------------------------------------------------ what the monsters do
+
+    /// <summary>A spell has left nothing of a monster.</summary>
+    void OnDestroyed(CombatDestroyedEvent e)
+    {
+        if (_mobs.Remove(e.TileIndex, out var mob))
+            TakeAway(mob);
+    }
+
+    void OnBlink(CombatBlinkEvent e)
+    {
+        if (!_mobs.Remove(e.FromTile, out var mob))
             return;
 
-        mob.SoulRising = true;
-        mob.Sprite.Flags = mob.Sprite.Flags.SetOpacity(0.6f);
-
-        // Spawn 3 rising translucent soul wisps (RE 6: comgfx #40, render kind 8) near the
-        // body's feet point, drifting up. Velocity is in UI pixels (the exact world-unit
-        // figure isn't player-distinguishable; the body lift/shrink below uses the RE
-        // constants verbatim).
-        var (x, y, _) = TileToScreen(e.TileIndex % SavedGame.CombatColumns, e.TileIndex / SavedGame.CombatColumns);
-        var rng = TryResolve<IRandom>();
-        int Roll(int n) => rng?.Generate(n) ?? 0;
-        for (int i = 0; i < 3; i++)
-        {
-            var sprite = AttachChild(new Sprite(
-                (SpriteId)Base.CombatGfx.HGradientBlue, // comgfx #40 = soul sprite (RE 6)
-                EffectLayer,
-                SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-                SpriteFlags.LeftAligned.SetOpacity(0.6f)));
-            _wisps.Add(new Wisp
-            {
-                Sprite = sprite,
-                UiX = x + (Roll(21) - 10),  // ±10 UI px jitter
-                UiY = y - Roll(20),         // staggered over the body's lower band
-                VelUiY = 2f + Roll(2)       // 2-3 UI px/frame up
-            });
-        }
+        _mobs[e.ToTile] = mob;
+        mob.Tile = e.ToTile;
     }
 
     /// <summary>
-    /// A combatant walked: re-key its mob to the destination tile and start the
-    /// WalkPath lerp (the battle state has already committed the final tile).
+    /// A combatant walked: re-key its mob to the destination tile and start walking there
+    /// (the battle state has already committed the final tile).
     /// </summary>
     void OnWalk(CombatWalkEvent e)
     {
@@ -299,41 +238,31 @@ public class BattleView : GameComponent
         mob.WalkPath = path;
         mob.WalkSegment = 0;
         mob.WalkFrame = 0;
-
-        // N engine frames per tile, N = Move anim length (RE 5A).
-        var monster = mob.Participant?.Effective?.Monster;
-        int moveLen = 9;
-        if (monster?.Animations != null
-            && monster.Animations.TryGetValue(CombatAnimationId.Move, out var frames)
-            && frames is { Length: > 0 })
-        {
-            moveLen = frames.Length;
-        }
-        mob.WalkFramesPerTile = Math.Max(1, moveLen);
-
-        mob.Animation = CombatAnimationId.Move;
+        mob.WalkFramesPerTile = Math.Max(1, FramesOf(mob, CombatAnimationId.Move)?.Length ?? 9); // RE 5A
+        mob.Frames = null;
         mob.AnimationStep = 0;
-        mob.OneShot = false;
+    }
+
+    void OnFlee(CombatFleeEvent e)
+    {
+        if (!_mobs.Remove(e.TileIndex, out var mob))
+            return;
+
+        mob.Frames = null;
+        mob.WalkPath = null;
+        _fleeing.Add(mob);
     }
 
     void OnHit(CombatHitEvent e)
     {
-        if (e.Heal)
-            return;
-
         if (e.Killed)
         {
             // Die-and-freeze: vtable_2 sub 9 plays Die then leaves the sprite on the LAST
             // Die frame as a corpse (non-demonic ground monsters — the common case).
-            // A banished demon is already soul-rising — leave it to that path, don't
-            // overwrite it with the corpse freeze or splash.
             if (_mobs.TryGetValue(e.TileIndex, out var mob))
             {
-                if (mob.SoulRising)
-                    return;
-                mob.Animation = CombatAnimationId.Die;
+                mob.Frames = FramesOf(mob, CombatAnimationId.Die);
                 mob.AnimationStep = 0;
-                mob.OneShot = false;
                 mob.Dying = true;
             }
         }
@@ -346,100 +275,37 @@ public class BattleView : GameComponent
 
     void SetAnimation(int tileIndex, CombatAnimationId animation)
     {
-        if (_mobs.TryGetValue(tileIndex, out var mob) && !mob.Dying)
-        {
-            mob.Animation = animation;
-            mob.AnimationStep = 0;
-            mob.OneShot = true; // revert to idle once the sequence completes
-        }
-    }
-
-    /// <summary>
-    /// Hit feedback effect — RE'd from vtable_2 sub 8: monsters get the impact splash
-    /// (file 0x28 #46) over the victim's chest point (feet + 3/4 of the scaled height);
-    /// party members get the cast-burst (#47) at their virtual aim point
-    /// (24 + 62.4·col, 108 — the party "stands just behind the camera" at z=-110,
-    /// projection scale 3.89). Both at scale (200 + 4·damage)% on top of the projection.
-    /// </summary>
-    void SpawnSplash(CombatHitEvent e)
-    {
-        int col = e.TileIndex % SavedGame.CombatColumns;
-        int row = e.TileIndex / SavedGame.CombatColumns;
-        float damageScale = (200f + 4f * e.Amount) / 100f;
-
-        SpriteId gfxId;
-        Vector2 centre;
-        float scale;
-        if (row >= SavedGame.CombatRowsForMobs) // party rows: virtual aim point
-        {
-            gfxId = Base.CombatGfx.DamageScratch;
-            centre = new Vector2(24f + 62.4f * col, 108f);
-            scale = 3.89f * damageScale;
-        }
-        else
-        {
-            if (!_mobs.TryGetValue(e.TileIndex, out var mob))
-                return;
-
-            var (x, y, rowScale) = TileToScreen(col, row);
-            float bodyH = GetBodyHeight(mob, rowScale);
-            gfxId = Base.CombatGfx.DamageSplat;
-            centre = new Vector2(x, y - 0.75f * bodyH);
-            scale = rowScale * damageScale;
-        }
-
-        var tex = Assets.LoadTexture(gfxId);
-        if (tex?.Regions is not { Count: > 0 })
+        if (!_mobs.TryGetValue(tileIndex, out var mob) || mob.Dying)
             return;
 
-        var sprite = AttachChild(new Sprite(
-            gfxId,
-            EffectLayer,
-            SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-            SpriteFlags.LeftAligned));
-
-        var effect = new Effect
-        {
-            Sprite = sprite,
-            Centre = centre,
-            Scale = scale,
-            FrameCount = tex.Regions.Count,
-        };
-        LayoutEffect(effect, tex);
-        _effects.Add(effect);
+        mob.Frames = FramesOf(mob, animation);
+        mob.IsFlinching = animation == CombatAnimationId.Hit;
+        mob.AnimationStep = 0;
     }
 
-    float GetBodyHeight(Mob mob, float rowScale)
+    /// <summary>The frames of an animation, or null if the monster doesn't have it. Some are played forwards and then backwards.</summary>
+    static int[] FramesOf(Mob mob, CombatAnimationId animation)
     {
         var monster = mob.Participant?.Effective?.Monster;
-        float hPct = monster == null || monster.HeightPercentage <= 0 ? 100 : monster.HeightPercentage;
-        var tex = Assets.LoadTexture(mob.Participant?.Effective?.CombatGfx ?? SpriteId.None);
-        float frameH = tex?.Regions is { Count: > 0 } ? tex.Regions[mob.Sprite.Frame % tex.Regions.Count].Height : 32;
-        return frameH * hPct / 100f * rowScale;
+        if (monster?.Animations == null || !monster.Animations.TryGetValue(animation, out var frames) || frames is not { Length: > 0 })
+            return null;
+
+        bool isWave = (monster.Unk37 & (1 << (int)animation)) != 0;
+        return isWave && animation != CombatAnimationId.Die && frames.Length > 2
+            ? [.. frames, .. frames.Skip(1).Take(frames.Length - 2).Reverse()]
+            : frames;
     }
 
-    /// <summary>
-    /// Tile (col,row) → (screen UI x, baseline y, scale): the original's mini-3D
-    /// projection (CONFIRMED). World x = 64·col − 160, ground z = 128 − 64·row except
-    /// row 3 which sits at z = −21.33; camera height 83, focal length 148;
-    /// screenX = 180 + 148·x/(z+148), baselineY = 96 + 148·83/(z+148),
-    /// scale = 148/(z+148). Resulting row scales: 0.536 / 0.698 / 1.0 / 1.168.
-    /// </summary>
-    static (float X, float Y, float Scale) TileToScreen(float col, float row)
-    {
-        const float Focal = 148f, CameraHeight = 83f;
-        float x = 64f * col - 160f;
-        float z = row == 3 ? -21.33f : 128f - 64f * row;
-        float invDepth = Focal / (z + Focal);
-        return (180f + x * invDepth, 96f + CameraHeight * invDepth, invDepth);
-    }
+    // ------------------------------------------------------------------ every frame
 
     void Update()
     {
-        bool stepAnims = ++_frameCounter % FramesPerAnimStep == 0;
-        bool stepBob = _frameCounter % 3 == 0; // 20 Hz logic ticks at 60 fps (oscillator cb 0x54eeb)
-        if (stepBob)
+        _ticks += TicksPerFrame;
+        bool isStep = _ticks >= TicksPerStep;
+        bool stepAnims = isStep && ++_steps % StepsPerAnimStep == 0;
+        if (isStep)
         {
+            _ticks -= TicksPerStep;
             foreach (var m in _mobs.Values)
             {
                 if (m.RenderClass < 2) continue;
@@ -454,190 +320,159 @@ public class BattleView : GameComponent
             if (row > SavedGame.CombatRowsForMobs)
                 continue; // party rows aren't drawn; monsters may advance into row 3 (z=-21.33)
 
-            var occupant = _battle.GetTile(tile);
-            var monster = occupant?.Effective?.Monster;
-
             // Monsters only — the original never draws party battle sprites (no back-view
             // gfx exist), and party sheets can carry junk Monster/CombatGfx data.
-            if (occupant == null || monster == null || occupant.Effective.CombatGfx.IsNone
-                || occupant.SheetId.Type != UAlbion.Config.AssetType.MonsterSheet)
+            var occupant = _battle.GetTile(tile);
+            if (occupant?.Effective?.Monster == null
+                || occupant.Effective.CombatGfx.IsNone
+                || occupant.SheetId.Type != Config.AssetType.MonsterSheet)
             {
                 if (_mobs.Remove(tile, out var stale))
-                {
-                    // A dying monster's tile is cleared by Battle the moment it's killed.
-                    if (stale.SoulRising)
-                    {
-                        // Banished: keep dissolving upward as a detached sprite.
-                        stale.Shadow?.Remove();
-                        stale.Shadow = null;
-                        _soulRisers.Add(stale);
-                    }
-                    else if (stale.Dying && HasFrames(stale, CombatAnimationId.Die))
-                    {
-                        // Keep the sprite as a corpse frozen on its last Die frame.
-                        stale.Shadow?.Remove();
-                        stale.Shadow = null;
-                        _corpses.Add(stale);
-                    }
-                    else
-                    {
-                        stale.Sprite.Remove();
-                        stale.Shadow?.Remove();
-                    }
-                }
+                    TakeAway(stale);
                 continue;
             }
 
             if (!_mobs.TryGetValue(tile, out var mob) || !ReferenceEquals(mob.Participant, occupant))
             {
                 if (mob != null)
-                {
-                    mob.Sprite.Remove();
-                    mob.Shadow?.Remove();
-                }
+                    TakeAway(mob);
 
-                // Render class (MONCHAR +0x0D): class 2 (ghostly) draws translucent
-                // (the original's render kind 8) — resolved before sprite creation.
-                int renderClass = Math.Max((int)occupant.Effective.UnkownD, 1);
-                var bodyFlags = SpriteFlags.LeftAligned;
-                if (renderClass == 2)
-                    bodyFlags = bodyFlags.SetOpacity(0.6f);
-
-                mob = new Mob
-                {
-                    Participant = occupant,
-                    Tile = tile,
-                    Sprite = AttachChild(new Sprite(
-                        occupant.Effective.CombatGfx,
-                        RowLayer(row), // above the backdrop+shadows, below the UI; back rows draw first
-                        SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-                        bodyFlags)),
-                    // The ground shadow: the odd physical frame is the mask, drawn in the
-                    // original's pass 1 (under every body sprite) centred on the feet
-                    // (anchor 50,50). Deliberate deviation (ledger §8): drawn as a
-                    // half-opacity BLACK silhouette (DropShadow renders every opaque mask
-                    // pixel black — the mask's own palette colour is a light grey); the
-                    // original darkens the backdrop through a dest-pixel LUT the sprite
-                    // pipeline can't express. Visually identical minus palette quantisation.
-                    Shadow = AttachChild(new Sprite(
-                        occupant.Effective.CombatGfx,
-                        ShadowLayer,
-                        SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-                        (SpriteFlags.LeftAligned | SpriteFlags.DropShadow).SetOpacity(0.5f))),
-                };
-                // Hover-bob oscillators (RE 5A): classes 2/3/4 bob, 2/4 sway.
-                mob.RenderClass = renderClass;
-                if (mob.RenderClass >= 2)
-                {
-                    var rng = TryResolve<IRandom>();
-                    int Roll(int n) => rng?.Generate(n) ?? 0;
-                    mob.BobPeriod = Roll(40) + 60;             // 60..99 logic ticks (20 Hz)
-                    mob.BobPhase = Roll(mob.BobPeriod);
-                    mob.BobAmplitude = (Roll(200) + 400) / 100f; // 4.00..5.99 world units
-                    mob.SwayPeriod = Roll(40) + 60;
-                    mob.SwayPhase = Roll(mob.SwayPeriod);
-                    mob.SwayAmplitude = (Roll(200) + 400) / 100f;
-                }
+                mob = BuildMob(occupant, tile, row);
                 _mobs[tile] = mob;
+                if (!_hasStarted) // Some come out of the ground
+                    mob.Frames = FramesOf(mob, CombatAnimationId.Initial);
                 Info($"[BattleView] tile {tile} ({tile % SavedGame.CombatColumns},{row}): {occupant.SheetId} gfx {occupant.Effective.CombatGfx} class {mob.RenderClass}");
             }
 
-            if (stepAnims && mob.OneShot)
-                mob.AnimationStep++;
-            else if (mob.Walking)
-            {
-                // WalkPath steps the Move anim EVERY engine frame (RE 5A) and advances
-                // the lerp; arrival drops back to the static idle frame.
-                mob.AnimationStep++;
-                if (++mob.WalkFrame >= mob.WalkFramesPerTile)
-                {
-                    mob.WalkFrame = 0;
-                    mob.WalkSegment++;
-                    if (mob.WalkSegment + 1 >= mob.WalkPath.Count)
-                    {
-                        mob.WalkPath = null;
-                        mob.AnimationStep = 0;
-                    }
-                }
-            }
-
-            // Idle is the STATIC Move[0] frame (the original doesn't cycle idles);
-            // one-shot animations (Melee/Hit) play through then revert to idle.
-            int listFrame = 0;
-            if (monster.Animations != null
-                && monster.Animations.TryGetValue(mob.Animation, out var frames)
-                && frames is { Length: > 0 })
-            {
-                if (mob.OneShot && mob.AnimationStep >= frames.Length)
-                {
-                    mob.Animation = CombatAnimationId.Move;
-                    mob.AnimationStep = 0;
-                    mob.OneShot = false;
-                    monster.Animations.TryGetValue(mob.Animation, out frames);
-                }
-
-                if (frames is { Length: > 0 })
-                    listFrame = frames[mob.AnimationStep % frames.Length];
-            }
-
-            LayoutMob(mob, listFrame);
+            Animate(mob, stepAnims);
         }
 
+        _hasStarted = true;
         UpdateCorpses(stepAnims);
-        UpdateSoulRisers();
-        UpdateWisps();
+        UpdateFleeing();
         UpdateEffects();
+        if (isStep)
+            UpdateSpells(stepAnims);
+        LayoutParticles();
     }
 
-    /// <summary>
-    /// Banished demons (RE 6 worker 0xa1b20 phase C): the body rises in world-Y at
-    /// 250 units/frame toward 26000, shrinking 3%/frame (floor 10%) and drawn translucent,
-    /// then is removed. The grid tile is already cleared, so these are detached sprites.
-    /// </summary>
-    void UpdateSoulRisers()
+    // A dying monster's tile is cleared by Battle the moment it's killed.
+    void TakeAway(Mob mob)
     {
-        for (int i = _soulRisers.Count - 1; i >= 0; i--)
+        mob.Shadow?.Remove();
+        mob.Shadow = null;
+        if (mob.Ice != null)
+            mob.Ice.IsGone = true;
+
+        if (mob.Dying && (mob.Participant.Effective.UnknownE & VanishingClassMask) != 0)
         {
-            var m = _soulRisers[i];
-            m.SoulRiseWorldY = Math.Min(SoulRiseTargetY, m.SoulRiseWorldY + SoulRiseSpeed);
-            m.SoulRiseScale = Math.Max(SoulRiseMinScale, m.SoulRiseScale - SoulRiseShrinkPerFrame);
+            SpawnExplosion(mob);
+            mob.Sprite.Remove();
+        }
+        else if (mob.Dying && mob.Frames != null) // Keep the sprite as a corpse frozen on its last Die frame.
+            _corpses.Add(mob);
+        else
+            mob.Sprite.Remove();
+    }
 
-            LayoutMob(m, 0); // idle frame; the rise offset + shrink come from the soul-rise state
+    Mob BuildMob(ICombatParticipant occupant, int tile, int row)
+    {
+        // Render class (MONCHAR +0x0D): class 2 (ghostly) draws translucent
+        // (the original's render kind 8) — resolved before sprite creation.
+        int renderClass = Math.Max((int)occupant.Effective.UnkownD, 1);
+        var bodyFlags = SpriteFlags.LeftAligned;
+        if (renderClass == 2)
+            bodyFlags = bodyFlags.SetOpacity(0.6f);
 
-            if (m.SoulRiseWorldY >= SoulRiseTargetY)
+        var mob = new Mob
+        {
+            Participant = occupant,
+            Tile = tile,
+            Sprite = AttachChild(new Sprite(
+                occupant.Effective.CombatGfx,
+                RowLayer(row), // above the backdrop+shadows, below the UI; back rows draw first
+                SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
+                bodyFlags)),
+            // The ground shadow: the odd physical frame is the mask, drawn in the
+            // original's pass 1 (under every body sprite) centred on the feet
+            // (anchor 50,50). Deliberate deviation (ledger §8): drawn as a
+            // half-opacity BLACK silhouette (DropShadow renders every opaque mask
+            // pixel black — the mask's own palette colour is a light grey); the
+            // original darkens the backdrop through a dest-pixel LUT the sprite
+            // pipeline can't express. Visually identical minus palette quantisation.
+            Shadow = AttachChild(new Sprite(
+                occupant.Effective.CombatGfx,
+                ShadowLayer,
+                SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
+                (SpriteFlags.LeftAligned | SpriteFlags.DropShadow).SetOpacity(0.5f))),
+            RenderClass = renderClass
+        };
+
+        // Hover-bob oscillators (RE 5A): classes 2/3/4 bob, 2/4 sway.
+        if (mob.RenderClass >= 2)
+        {
+            var rng = TryResolve<IRandom>();
+            int Roll(int n) => rng?.Generate(n) ?? 0;
+            mob.BobPeriod = Roll(40) + 60;             // 60..99 logic ticks (20 Hz)
+            mob.BobPhase = Roll(mob.BobPeriod);
+            mob.BobAmplitude = (Roll(200) + 400) / 100f; // 4.00..5.99 world units
+            mob.SwayPeriod = Roll(40) + 60;
+            mob.SwayPhase = Roll(mob.SwayPeriod);
+            mob.SwayAmplitude = (Roll(200) + 400) / 100f;
+        }
+
+        return mob;
+    }
+
+    void Animate(Mob mob, bool stepAnims)
+    {
+        if (mob.Frames != null)
+        {
+            if (stepAnims && ++mob.AnimationStep >= mob.Frames.Length)
             {
-                m.Sprite.Remove();
-                _soulRisers.RemoveAt(i);
+                mob.Frames = null;
+                mob.AnimationStep = 0;
             }
         }
+        else if (mob.Walking)
+        {
+            // Walking steps the Move anim EVERY engine frame (RE 5A) and advances
+            // the lerp; arrival drops back to the static idle frame.
+            mob.AnimationStep++;
+            if (++mob.WalkFrame >= mob.WalkFramesPerTile)
+            {
+                mob.WalkFrame = 0;
+                mob.WalkSegment++;
+                if (mob.WalkSegment + 1 >= mob.WalkPath.Count)
+                {
+                    mob.WalkPath = null;
+                    mob.AnimationStep = 0;
+                }
+            }
+        }
+
+        // Idle is the STATIC Move[0] frame (the original doesn't cycle idles)
+        var frames = mob.Frames ?? FramesOf(mob, CombatAnimationId.Move);
+        LayoutMob(mob, frames == null ? 0 : frames[mob.AnimationStep % frames.Length]);
     }
 
-    void UpdateWisps()
+    /// <summary>Whoever runs away gets smaller and smaller.</summary>
+    void UpdateFleeing()
     {
-        for (int i = _wisps.Count - 1; i >= 0; i--)
+        for (int i = _fleeing.Count - 1; i >= 0; i--)
         {
-            var w = _wisps[i];
-            w.UiY -= w.VelUiY;
-            w.Frames++;
-            if (w.UiY < -12 || w.Frames > 120)
+            var mob = _fleeing[i];
+            if (++mob.FleeStep >= FleeSteps)
             {
-                w.Sprite.Remove();
-                _wisps.RemoveAt(i);
+                mob.Sprite.Remove();
+                mob.Shadow?.Remove();
+                _fleeing.RemoveAt(i);
                 continue;
             }
 
-            var tex = Assets.LoadTexture(w.Sprite.Id);
-            float ww = tex?.Regions is { Count: > 0 } ? tex.Regions[0].Width : 8;
-            float wh = tex?.Regions is { Count: > 0 } ? tex.Regions[0].Height : 8;
-            w.Sprite.Position = new Vector3(-1 + 2 * (w.UiX - ww / 2) / UiW, 1 - 2 * (w.UiY - wh) / UiH, 0);
-            w.Sprite.Size = new Vector2(2 * ww / UiW, -2 * wh / UiH);
+            var frames = FramesOf(mob, CombatAnimationId.Move);
+            LayoutMob(mob, frames == null ? 0 : frames[mob.FleeStep % frames.Length]);
         }
-    }
-
-    static bool HasFrames(Mob mob, CombatAnimationId animation)
-    {
-        var anims = mob.Participant?.Effective?.Monster?.Animations;
-        return anims != null && anims.TryGetValue(animation, out var f) && f is { Length: > 0 };
     }
 
     /// <summary>
@@ -649,81 +484,15 @@ public class BattleView : GameComponent
     {
         foreach (var corpse in _corpses)
         {
-            var anims = corpse.Participant?.Effective?.Monster?.Animations;
-            if (anims == null || !anims.TryGetValue(CombatAnimationId.Die, out var frames) || frames is not { Length: > 0 })
-                continue;
-
-            if (stepAnims && corpse.AnimationStep < frames.Length - 1)
+            if (stepAnims && corpse.AnimationStep < corpse.Frames.Length - 1)
                 corpse.AnimationStep++;
 
-            LayoutMob(corpse, frames[corpse.AnimationStep]);
+            LayoutMob(corpse, corpse.Frames[corpse.AnimationStep]);
         }
-    }
-
-    void UpdateEffects()
-    {
-        for (int i = _effects.Count - 1; i >= 0; i--)
-        {
-            var effect = _effects[i];
-
-            // Projectile flight: glide from Centre toward Target; on arrival fire OnArrive
-            // (spawns the impact) and remove the projectile.
-            if (effect.FlightFrames > 0)
-            {
-                effect.FlightElapsed++;
-                float t = Math.Clamp(effect.FlightElapsed / (float)effect.FlightFrames, 0f, 1f);
-                var start = effect.Centre;
-                effect.CentreNow = Vector2.Lerp(start, effect.Target, t);
-                if (effect.Counter++ % FramesPerEffectStep == 0)
-                    effect.Frame = (effect.Frame + 1) % Math.Max(1, effect.FrameCount);
-                LayoutEffectAt(effect, effect.CentreNow, null);
-                if (t >= 1f)
-                {
-                    effect.Sprite.Remove();
-                    _effects.RemoveAt(i);
-                    effect.OnArrive?.Invoke();
-                }
-                continue;
-            }
-
-            if (++effect.Counter % FramesPerEffectStep != 0)
-                continue;
-
-            effect.Frame++;
-            if (effect.Frame >= effect.FrameCount)
-            {
-                effect.Sprite.Remove();
-                _effects.RemoveAt(i);
-                continue;
-            }
-
-            LayoutEffect(effect, null);
-        }
-    }
-
-    void LayoutEffect(Effect effect, ITexture tex) => LayoutEffectAt(effect, effect.Centre, tex);
-
-    void LayoutEffectAt(Effect effect, Vector2 centre, ITexture tex)
-    {
-        tex ??= Assets.LoadTexture(effect.Sprite.Id);
-        if (tex?.Regions is not { Count: > 0 })
-            return;
-
-        effect.Sprite.Frame = effect.Frame;
-        var region = tex.Regions[effect.Frame % tex.Regions.Count];
-        float w = region.Width * effect.Scale;
-        float h = region.Height * effect.Scale;
-
-        // Centred on the aim point (anchor 50,50 in the original).
-        effect.Sprite.Position = new Vector3(
-            -1 + 2 * (centre.X - w / 2) / UiW,
-            1 - 2 * (centre.Y - h / 2) / UiH,
-            0);
-        effect.Sprite.Size = new Vector2(2 * w / UiW, -2 * h / UiH);
     }
 
     /// <summary>
-    /// Project the mob's tile and update its body sprite (bottom-centre anchored on the
+    /// Project the mob's position and update its body sprite (bottom-centre anchored on the
     /// tile point) and ground shadow (odd physical frame, centred on the feet).
     /// Physical gfx frame = animation-list frame ×2 (odd frames are shadow masks).
     /// </summary>
@@ -738,31 +507,27 @@ public class BattleView : GameComponent
         if (animTex?.Regions is { Count: > 0 } && physicalFrame >= animTex.Regions.Count)
             physicalFrame = 0;
         mob.Sprite.Frame = physicalFrame;
+        mob.Sprite.Layer = LayerOf(mob);
 
         // Position: UI pixels → NDC, bottom-centre anchored (the original's anchor).
-        // Walking mobs lerp along their waypoint path (RE 5A WalkPath).
-        float fcol, frow;
-        if (mob.Walking)
-            (fcol, frow) = mob.WalkPosition(SavedGame.CombatColumns);
-        else
-            (fcol, frow) = (mob.Tile % SavedGame.CombatColumns, mob.Tile / SavedGame.CombatColumns);
-        var (x, y, scale) = TileToScreen(fcol, frow);
+        var (x, y, scale) = Project(mob.Position);
         float wPct = monster.WidthPercentage <= 0 ? 100 : monster.WidthPercentage;
         float hPct = monster.HeightPercentage <= 0 ? 100 : monster.HeightPercentage;
 
-        float frameW = animTex?.Regions is { Count: > 0 } ? animTex.Regions[physicalFrame].Width : 32;
-        float frameH = animTex?.Regions is { Count: > 0 } ? animTex.Regions[physicalFrame].Height : 32;
-
-        float w = frameW * wPct / 100f * scale * mob.SoulRiseScale;
-        float h = frameH * hPct / 100f * scale * mob.SoulRiseScale;
+        var frameSize = FrameSize(animTex, physicalFrame, 32);
+        float w = frameSize.X * wPct / 100f * scale * mob.Shape.Size.X;
+        float h = frameSize.Y * hPct / 100f * scale * mob.Shape.Size.Y;
 
         // Vertical offset: the original sets slot.y = -Unk152 world units (ShowCombatant,
         // sheet+0x4B8) — flying monsters have NEGATIVE values, lifting the body above the
         // ground; the shadow slot stays at y = 0. Classes 2/3/4 add the sine bob (and
-        // 2/4 the X sway) — world units project through the same scale factor. A banished
-        // demon additionally lifts by its accumulated soul-rise world-Y (RE 6).
-        float bodyY = y + (monster.Unk152 - mob.BobOffset - mob.SoulRiseWorldY) * scale;
+        // 2/4 the X sway) — world units project through the same scale factor. Spells can lift
+        // and squeeze them, in the middle of the body.
+        float bodyY = y + (monster.Unk152 - mob.BobOffset - mob.Shape.Height) * scale - (1 - mob.Shape.Size.Y) * frameSize.Y * hPct / 200f * scale;
         float bodyX = x + mob.SwayOffset * scale;
+
+        float opacity = mob.Shape.IsHidden ? 0 : mob.Shape.IsHalf ? 0.5f : mob.RenderClass == 2 ? 0.6f : 1;
+        mob.Sprite.Flags = mob.Sprite.Flags.SetOpacity(opacity);
 
         // Bottom-centre at (bodyX, bodyY): top-left = (bodyX - w/2, bodyY - h).
         mob.Sprite.Position = new Vector3(-1 + 2 * (bodyX - w / 2) / UiW, 1 - 2 * (bodyY - h) / UiH, 0);
@@ -774,41 +539,16 @@ public class BattleView : GameComponent
             // Skrinn frame 1 is 39x23 vs the 57x97 body) — drawn at its OWN frame size
             // scaled like the body, centred on the feet point (anchor 50,50).
             int shadowFrame = physicalFrame + 1;
+            mob.Shadow.Flags = mob.Shadow.Flags.SetOpacity(mob.Shape.IsHidden ? 0 : 0.5f * Math.Min(1, mob.Shape.Size.X * mob.Shape.Size.Y));
             if (animTex?.Regions is { Count: > 0 } && shadowFrame < animTex.Regions.Count)
             {
-                float sw = animTex.Regions[shadowFrame].Width * wPct / 100f * scale;
-                float sh = animTex.Regions[shadowFrame].Height * hPct / 100f * scale;
+                var shadowSize = FrameSize(animTex, shadowFrame, 0);
+                float sw = shadowSize.X * wPct / 100f * scale;
+                float sh = shadowSize.Y * hPct / 100f * scale;
                 mob.Shadow.Frame = shadowFrame;
                 mob.Shadow.Position = new Vector3(-1 + 2 * (x - sw / 2) / UiW, 1 - 2 * (y - sh / 2) / UiH, 0);
                 mob.Shadow.Size = new Vector2(2 * sw / UiW, -2 * sh / UiH);
             }
         }
-    }
-
-    protected override void Unsubscribed()
-    {
-        foreach (var mob in _mobs.Values)
-        {
-            mob.Sprite.Remove();
-            mob.Shadow?.Remove();
-        }
-
-        foreach (var corpse in _corpses)
-            corpse.Sprite.Remove();
-
-        foreach (var riser in _soulRisers)
-            riser.Sprite.Remove();
-
-        foreach (var wisp in _wisps)
-            wisp.Sprite.Remove();
-
-        foreach (var effect in _effects)
-            effect.Sprite.Remove();
-
-        _mobs.Clear();
-        _corpses.Clear();
-        _soulRisers.Clear();
-        _wisps.Clear();
-        _effects.Clear();
     }
 }

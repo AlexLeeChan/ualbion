@@ -3,14 +3,19 @@
   "Global": {
     "Alt+F4": "quit",
     "Alt+Enter": "e:toggle_fullscreen",
+    "Alt+KeypadEnter": "e:toggle_fullscreen",
     "Ctrl+M": "mute",
+    "F11": "toggle_hd",
 
     "Alt+1": "set_language English",
     "Alt+2": "set_language German",
     "Alt+3": "set_language French",
     "Alt+F2": "load_map_prompt",
 
+    // Whatever only waits for a click goes on. In all modes, except where the key has something else to do
     "Space": "dismiss_message",
+    "Enter": "dismiss_message",
+    "KeypadEnter": "dismiss_message",
     "Period": "dismiss_message",
 
     // QoL: quicksave/quickload (slot 99; slot 98 is the map-entry autosave)
@@ -87,7 +92,8 @@
   },
   "World3D": {
     "Escape": "push_scene MainMenu",
-    "Tab": "inv:open Tom",
+    "Tab": "show_automap", // As in the original
+    "I": "inv:open Tom",
     /*"F1": "inv:open_pos 0",
     "F2": "inv:open_pos 1",
     "F3": "inv:open_pos 2",
@@ -104,19 +110,19 @@
     "Ctrl+Shift+M": "set_mouse_mode MouseLook",
     "Ctrl+Shift+N": "set_mouse_mode Normal3D",
 
-    // Party movement — faithful SMOOTH/continuous model (Movement3D): keys glide & rotate
-    // gradually (no grid-step, no keyboard strafe). W/S + Up/Down = forward/back; A/D + Left/Right
-    // = gradual TURN (cam_rotate +x = turn left, -x = turn right). Strafe + 90/180 snap-turns are
-    // mouse-only (the screen-edge / corner compass zones). Shift = faster.
-    "W": "+party_move_3d  0  1",  // forward
-    "S": "+party_move_3d  0 -1",  // back
-    "A": "+cam_rotate  0.04 0",   // turn left
-    "D": "+cam_rotate -0.04 0",   // turn right
+    // Party movement as in the original: up / down = walk, left / right = turn, with Alt = step to the side, with Ctrl = 2.5 times
+    // as fast, Page up / down = look up / down. The letters do the same, with Shift for faster as Ctrl is taken.
+    "W": "+party_move_3d  0  1",
+    "S": "+party_move_3d  0 -1",
+    "A": "+party_move_3d  0  0 -1",
+    "D": "+party_move_3d  0  0  1",
 
-    "Shift+W": "+party_move_3d  0  2",
-    "Shift+S": "+party_move_3d  0 -2",
-    "Shift+A": "+cam_rotate  0.08 0",
-    "Shift+D": "+cam_rotate -0.08 0",
+    "Shift+W": "+party_move_3d  0  2.5",
+    "Shift+S": "+party_move_3d  0 -2.5",
+    "Shift+A": "+party_move_3d  0  0 -2.5",
+    "Shift+D": "+party_move_3d  0  0  2.5",
+    "Alt+A": "+party_move_3d -1  0",
+    "Alt+D": "+party_move_3d  1  0",
 
     // Free debug camera (no collision) — moved off plain WASD onto Ctrl.
     "Ctrl+W": "+camera_move  0  4",
@@ -124,17 +130,71 @@
     "Ctrl+S": "+camera_move  0 -4",
     "Ctrl+D": "+camera_move  4  0",
 
-    // Arrows: Up/Down walk forward/back, Left/Right gradual turn (same as A/D).
     "Up": "+party_move_3d  0  1",
     "Down": "+party_move_3d  0 -1",
-    "Left": "+cam_rotate  0.04 0",
-    "Right": "+cam_rotate -0.04 0",
+    "Left": "+party_move_3d  0  0 -1",
+    "Right": "+party_move_3d  0  0  1",
+    "Ctrl+Up": "+party_move_3d  0  2.5",
+    "Ctrl+Down": "+party_move_3d  0 -2.5",
+    "Ctrl+Left": "+party_move_3d  0  0 -2.5",
+    "Ctrl+Right": "+party_move_3d  0  0  2.5",
+    "Shift+Up": "+party_move_3d  0  2.5",
+    "Shift+Down": "+party_move_3d  0 -2.5",
+    "Shift+Left": "+party_move_3d  0  0 -2.5",
+    "Shift+Right": "+party_move_3d  0  0  2.5",
+    "Alt+Left": "+party_move_3d -1  0",
+    "Alt+Right": "+party_move_3d  1  0",
+    "Ctrl+Alt+Left": "+party_move_3d -2.5  0",
+    "Ctrl+Alt+Right": "+party_move_3d  2.5  0",
+    "PageUp": "party_look_3d 1",
+    "PageDown": "party_look_3d -1",
 
     "F": "toggle_mlook",
     "Q": "+cursor_mode examine",
     "E": "+cursor_mode manipulate",
     "R": "+cursor_mode talk",
     "Z": "+cursor_mode take"
+  },
+  "Automap": {
+    "Escape": "show_automap",
+    "Tab": "show_automap",
+    "M": "show_automap",
+    "Home": "show_party_on_map",
+    "Keypad5": "show_party_on_map",
+
+    // With Shift twice as fast
+    "Left": "+scroll_map -1 0",
+    "A": "+scroll_map -1 0",
+    "Keypad4": "+scroll_map -1 0",
+    "Right": "+scroll_map 1 0",
+    "D": "+scroll_map 1 0",
+    "Keypad6": "+scroll_map 1 0",
+    "Up": "+scroll_map 0 -1",
+    "W": "+scroll_map 0 -1",
+    "Keypad8": "+scroll_map 0 -1",
+    "Down": "+scroll_map 0 1",
+    "S": "+scroll_map 0 1",
+    "Keypad2": "+scroll_map 0 1",
+    "Keypad7": "+scroll_map -1 -1",
+    "Keypad9": "+scroll_map 1 -1",
+    "Keypad1": "+scroll_map -1 1",
+    "Keypad3": "+scroll_map 1 1",
+    "Shift+Left": "+scroll_map -2 0",
+    "Shift+A": "+scroll_map -2 0",
+    "Shift+Keypad4": "+scroll_map -2 0",
+    "Shift+Right": "+scroll_map 2 0",
+    "Shift+D": "+scroll_map 2 0",
+    "Shift+Keypad6": "+scroll_map 2 0",
+    "Shift+Up": "+scroll_map 0 -2",
+    "Shift+W": "+scroll_map 0 -2",
+    "Shift+Keypad8": "+scroll_map 0 -2",
+    "Shift+Down": "+scroll_map 0 2",
+    "Shift+S": "+scroll_map 0 2",
+    "Shift+Keypad2": "+scroll_map 0 2",
+    "Shift+Keypad7": "+scroll_map -2 -2",
+    "Shift+Keypad9": "+scroll_map 2 -2",
+    "Shift+Keypad1": "+scroll_map -2 2",
+    "Shift+Keypad3": "+scroll_map 2 2"
   },
   "Inventory": {
     "Ctrl+A": "take_all",
@@ -149,7 +209,13 @@
     "F6": "inv:open_pos 5",*/
     "Ctrl+1": "inv:set_page Summary",
     "Ctrl+2": "inv:set_page Stats",
-    "Ctrl+3": "inv:set_page Misc"
+    "Ctrl+3": "inv:set_page Misc",
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
   },
   "Combat": {
     "Escape": "push_scene MainMenu"
@@ -165,13 +231,65 @@
     "8": "respond 8",
     "9": "respond 9",
     "0": "enter_word", // Used to trigger 'Enter word' in conversation
-    "Escape": "dismiss_message" // Close the topic window / message like a right-click
+    "Escape": "dismiss_message", // Close the topic window / message like a right-click
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
+  },
+  "ContextMenu": {
+    "Escape": "close_window"
+  },
+  "Text": {
+    "Escape": "dismiss_message",
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
+  },
+  "Question": {
+    "Escape": "cancel_question",
+    "1": "respond 1",
+    "2": "respond 2",
+    "3": "respond 3",
+    "4": "respond 4",
+    "5": "respond 5",
+    "6": "respond 6",
+    "7": "respond 7",
+    "8": "respond 8",
+    "9": "respond 9",
+    "0": "respond 0", // For numbers, digit by digit
+    "Keypad0": "respond 0",
+    "Keypad1": "respond 1",
+    "Keypad2": "respond 2",
+    "Keypad3": "respond 3",
+    "Keypad4": "respond 4",
+    "Keypad5": "respond 5",
+    "Keypad6": "respond 6",
+    "Keypad7": "respond 7",
+    "Keypad8": "respond 8",
+    "Keypad9": "respond 9",
+    "Backspace": "delete_digit",
+    "Enter": "confirm_question",
+    "KeypadEnter": "confirm_question",
+    "Up": "scroll_window -1",
+    "Down": "scroll_window 1",
+    "PageUp": "scroll_window 0 -1",
+    "PageDown": "scroll_window 0 1",
+    "Home": "scroll_window 0 -999",
+    "End": "scroll_window 0 999"
   },
   "MainMenu": {
     "Ctrl+N": "new_game TorontoBegin 31 76",
     "Ctrl+3": "new_game Jirinaar 20 20",
     "Ctrl+Shift+N": "new_game TorontoBegin 31 76",
     "Escape": "close_window"
+  },
+  "Film": { // Any key ends a film, see FilmKeys
   },
   "Editor": {
     "Ctrl+E": "pop_scene Editor"

@@ -123,8 +123,8 @@ internal sealed partial class FullscreenQuadFragmentShader : IFragmentShader { }
 
 sealed partial class FullscreenQuadResourceSet : ResourceSetHolder
 {
-    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler;
     [Texture("uTexture", ShaderStages.Fragment)] ITextureHolder _texture;
+    [Sampler("uSampler", ShaderStages.Fragment)] ISamplerHolder _sampler; // After it: with OpenGL it only counts for the pictures that were named before
     [UniformBuffer("_Uniform", ShaderStages.Vertex | ShaderStages.Fragment)] IBufferHolder<FullscreenQuadUniformInfo> _uniform; // #71: gamma read in fragment
 }
 
@@ -144,7 +144,10 @@ public sealed class FullscreenQuadRenderer : Component, IRenderer, IDisposable
     static readonly Vertex2DTextured[] Vertices =
     [
         new (-1.0f, -1.0f, 0.0f, 0.0f), new (1.0f, -1.0f, 1.0f, 0.0f),
-        new (-1.0f, 1.0f, 0.0f, 1.0f), new (1.0f, 1.0f, 1.0f, 1.0f)
+        new (-1.0f, 1.0f, 0.0f, 1.0f), new (1.0f, 1.0f, 1.0f, 1.0f),
+        // The same upside down, for OpenGL: there the first row of a picture that was drawn on the card is the lowest one
+        new (-1.0f, -1.0f, 0.0f, 1.0f), new (1.0f, -1.0f, 1.0f, 1.0f),
+        new (-1.0f, 1.0f, 0.0f, 0.0f), new (1.0f, 1.0f, 1.0f, 0.0f)
     ];
 
     readonly Dictionary<OutputDescription, FullscreenQuadPipeline> _pipelines = [];
@@ -179,6 +182,7 @@ public sealed class FullscreenQuadRenderer : Component, IRenderer, IDisposable
     public void Render(IRenderable renderable, CommandList cl, GraphicsDevice device, IResourceSetHolder set1, IResourceSetHolder set2)
     {
         ArgumentNullException.ThrowIfNull(cl);
+        ArgumentNullException.ThrowIfNull(device);
         if (renderable is not FullscreenQuad fullscreenQuad)
             throw new ArgumentException($"{GetType().Name} was passed renderable of unexpected type {renderable?.GetType().Name ?? "null"}", nameof(renderable));
 
@@ -199,7 +203,7 @@ public sealed class FullscreenQuadRenderer : Component, IRenderer, IDisposable
         cl.SetVertexBuffer(0, _vertexBuffer.DeviceBuffer);
         cl.SetIndexBuffer(_indexBuffer.DeviceBuffer, IndexFormat.UInt16);
 
-        cl.DrawIndexed((uint)Indices.Length);
+        cl.DrawIndexed((uint)Indices.Length, 1, 0, device.IsUvOriginTopLeft ? 0 : 4, 0);
         cl.PopDebugGroup();
     }
 

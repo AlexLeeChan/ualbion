@@ -4,11 +4,22 @@
 //!#version 450 // Comments with //! are just for the VS GLSL plugin
 //!#extension GL_KHR_vulkan_glsl: enable
 
+// SkyboxColourMode
+#define SKY_PALETTE 0x0U
+#define SKY_SHADE_PALETTE 0x1U
+#define SKY_TRUE_COLOUR 0x2U
+
 layout(set = 2, binding = 2) uniform _Uniform {
     float uYaw;
-    float uPitch;
-    float uVisibleProportion;
-    float uYawScale;
+    float uPicturesPerRadian;
+    float uHorizonRow;
+    float uPicturesPerSlope;
+    vec4 uFrame;
+    vec4 uOutside;
+    uint uColourMode;
+    uint _pad1;
+    uint _pad2;
+    uint _pad3;
 };
 
 // UAlbion.Core.Veldrid.Vertex2DTextured

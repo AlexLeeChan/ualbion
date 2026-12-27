@@ -6,19 +6,19 @@ public enum ActionType : byte
 {
     Word = 0x0,
     AskAboutItem = 0x1, // byte-param is ItemType?
-    Unk2 = 0x2, // Pay money? See ES156 (Garris, Gratogel sailor)
+    AnyWord = 0x2, // Asked about a word that nothing else reacts to, see ES156 (Garris, Gratogel sailor)
     Unk3 = 0x3, // Unused?
     AskToJoin = 0x4, // Konny
     AskToLeave = 0x5,
     StartDialogue = 0x6,
     FinishDialogue = 0x7,
     DialogueLine = 0x8,
-    Unk9 = 0x9, // 234, Riko, 242, Gerwad
+    UnknownWord = 0x9, // The player typed a word that is not in the dictionary. 234, Riko, 242, Gerwad
     UnkA = 0xA,
     UnkB = 0xB,
     UnkC = 0xC,
     UnkD = 0xD,
-    UnkE = 0xE, // 981_Tom, endgame related
+    CombatantDies = 0xE, // 981_Tom, reacts when a friend falls
     UnkF = 0xF,
     Unk10 = 0x10,
     Unk11 = 0x11,
@@ -27,7 +27,7 @@ public enum ActionType : byte
     Unk14 = 0x14,
     Unk15 = 0x15,
     Unk16 = 0x16,
-    Unk17 = 0x17, // Sira, some kind of spellcasting
+    CombatSpell = 0x17, // Cast a spell in combat. Block = spell number, argument = spell class. Sira's seeds
     Unk18 = 0x18,
     Unk19 = 0x19,
     Unk1A = 0x1A,
@@ -49,23 +49,23 @@ public enum ActionType : byte
     Unk2A = 0x2A,
     Unk2B = 0x2B,
     Unk2C = 0x2C,
-    Unk2D = 0x2D, // Sira, some kind of spellcasting
+    CastSpell = 0x2D, // Cast a spell outside of combat, same parameters as CombatSpell
     UseItem = 0x2E,
     EquipItem = 0x2F,
-    UnequipItem = 0x30,
+    UnequipItem = 0x30, // An item is taken off
     Unk31 = 0x31,
     Unk32 = 0x32,
     Unk33 = 0x33,
     PlacedItemInChest = 0x34, // Item related, used for detecting when Tom has put the pistol in the wall locker
     Unk35 = 0x35,
-    DropItem = 0x36,
+    DropItem = 0x36, // An item is taken out of a backpack: picked up, thrown away or sold
     Unk37 = 0x37,
     Unk38 = 0x38,
-    SignalTarget = 0x39,
+    SignalTarget = 0x39, // Fired by the signal event
     Unk3A = 0x3A,
     Unk3B = 0x3B,
     Unk3C = 0x3C,
-    PartySleeps = 0x3D // Used to trigger Sira + Mellthas script
+    PartySleeps = 0x3D // The party makes camp. Used to trigger Sira + Mellthas script
 }
 
 public static class ActionTypeExtensions

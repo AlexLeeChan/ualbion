@@ -22,6 +22,8 @@ public class MapObject : GameComponent
     IMeshInstance _mesh;
     int _frame;
     bool _initialised;
+    SpriteFlags _unshaded;
+    bool _isHighlighted;
 
     public MapObject(MapObjectId id, Vector3 initialPosition, Vector2 size, Vector3 tileSize, bool onFloor, bool bouncy, bool depthTest)
     {
@@ -51,6 +53,8 @@ public class MapObject : GameComponent
                 {
                     var keyFlags = _depthTest ? 0 : SpriteKeyFlags.NoDepthTest;
                     var flags =
+                        _unshaded |
+                        (_isHighlighted ? SpriteFlags.Highlight : 0) |
                         SpriteFlags.FlipVertical |
                         (_onFloor
                             ? SpriteFlags.Floor | SpriteFlags.MidAligned
@@ -94,7 +98,9 @@ public class MapObject : GameComponent
                 Off<SlowClockEvent>();
 
             _frame++;
-            _sprite.Frame = AnimUtil.GetFrame(_frame, _sprite.FrameCount, _isBouncy);
+            _sprite.Frame = IsStandingStill && _sprite.FrameCount > 1
+                ? _sprite.FrameCount / 2 // Get_object_graphics
+                : AnimUtil.GetFrame(_frame, _sprite.FrameCount, _isBouncy);
         }
 
         // No mesh-animation branch: RE 6 confirmed Albion's 3D renderer has NO polygonal
@@ -105,6 +111,20 @@ public class MapObject : GameComponent
     }
 
     public MapObjectId Id { get; }
+
+    /// <summary>People who don't move aren't animated</summary>
+    public bool IsStandingStill { get; set; }
+
+    /// <summary>A little lighter than it is, see <see cref="Map3D.UsableFields"/></summary>
+    public bool IsHighlighted
+    {
+        get => _isHighlighted;
+        set
+        {
+            _isHighlighted = value;
+            SetFlags(value ? SpriteFlags.Highlight : 0, SpriteFlags.Highlight);
+        }
+    }
 
     /// <summary>The position the object was built at (tile contribution + sub-object offset).
     /// Used by Npc3D to derive each part's offset so the group can be repositioned.</summary>
@@ -146,20 +166,17 @@ public class MapObject : GameComponent
 
     static Vector4 GetRelativeObjectPosition(LabyrinthData labyrinth, SubObject subObject, float objectYScaling)
     {
-        // #53: divide by the map's ACTUAL tile size (EffectiveWallWidth = 1<<WallWidth, i.e. 128..
-        // 1024) not a hardcoded 512. Maps whose wall width != 512 (WallWidth != 9) had every object
-        // offset by a fraction of a tile because the sub-object coords are in wall-width units.
-        float wallWidth = labyrinth.EffectiveWallWidth;
         var offset = new Vector4(
-            subObject.X / wallWidth,
+            (float)subObject.X / SubObject.FieldSize,
             subObject.Y * objectYScaling / labyrinth.WallHeight,
-            subObject.Z / wallWidth,
+            1 - (float)subObject.Z / SubObject.FieldSize, // Counted from the south
             0);
 
         return offset - new Vector4(0.5f, 0, 0.5f, 0);
     }
 
-    public static MapObject Build(int tileX, int tileY, LabyrinthData labyrinth, SubObject subObject, TilemapRequest properties, bool depthTest = true)
+    /// <summary>Middle of the field, in fields</summary>
+    public static MapObject Build(float tileX, float tileY, LabyrinthData labyrinth, SubObject subObject, TilemapRequest properties, bool depthTest = true)
     {
         ArgumentNullException.ThrowIfNull(labyrinth);
         ArgumentNullException.ThrowIfNull(properties);
@@ -177,6 +194,7 @@ public class MapObject : GameComponent
 
         bool onFloor = (definition.Properties & LabyrinthObjectFlags.FloorObject) != 0;
         bool backAndForth = (definition.Properties & LabyrinthObjectFlags.Unk0) != 0;
+        bool isUnshaded = (definition.Properties & LabyrinthObjectFlags.Unk1) != 0;
 
         var offset = GetRelativeObjectPosition(labyrinth, subObject, properties.ObjectYScaling);
 
@@ -203,6 +221,6 @@ public class MapObject : GameComponent
             labyrinth.TileSize,
             onFloor,
             backAndForth,
-            depthTest);
+            depthTest) { _unshaded = isUnshaded ? SpriteFlags.Unshaded : 0 };
     }
 }

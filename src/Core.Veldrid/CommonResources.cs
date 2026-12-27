@@ -42,6 +42,11 @@ public struct CameraUniform : IUniformFormat
 
     [Uniform("uCameraLookDirection")] public Vector2 CameraDirection;
     [Uniform("uResolution")] public Vector2 Resolution;
+
+    // See DepthShading
+    [Uniform("uShade")] public Vector4 Shade; // Factor, start, slope, first luminous palette entry
+    [Uniform("uShadeColor")] public Vector4 ShadeColor;
+    [Uniform("uShadeWalls")] public Vector4 ShadeWalls;
 }
 
 #pragma warning restore CA1823 // Avoid unused private fields

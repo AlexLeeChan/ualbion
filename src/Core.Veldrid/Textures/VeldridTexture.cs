@@ -65,13 +65,13 @@ public static class VeldridTexture
             finally { gd.Unmap(staging, (uint)layer * mipLevels); }
         }
 
-        Texture veldridTexture = gd.ResourceFactory.CreateTexture(new TextureDescription(
+        Texture veldridTexture = CardObjects.Track(gd.ResourceFactory, gd.ResourceFactory.CreateTexture(new TextureDescription(
             (uint)texture.Width, (uint)texture.Height, 1,
             mipLevels,
             (uint)texture.ArrayLayers,
             pixelFormat,
             usage,
-            TextureType.Texture2D));
+            TextureType.Texture2D)));
 
         veldridTexture.Name = "T_" + texture.Name;
 
@@ -118,13 +118,13 @@ public static class VeldridTexture
             }
         }
 
-        Texture veldridTexture = gd.ResourceFactory.CreateTexture(new TextureDescription(
+        Texture veldridTexture = CardObjects.Track(gd.ResourceFactory, gd.ResourceFactory.CreateTexture(new TextureDescription(
             (uint)texture.Width, (uint)texture.Height, 1,
             mipLevels,
             (uint)texture.ArrayLayers,
             pixelFormat,
             usage,
-            TextureType.Texture2D));
+            TextureType.Texture2D)));
 
         veldridTexture.Name = "T_" + texture.Name;
 

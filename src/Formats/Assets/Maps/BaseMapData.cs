@@ -27,9 +27,12 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
     [JsonInclude] public MapFlags Flags { get; set; } // Wait/Rest, Light-Environment, NPC converge range
     [JsonInclude] public int Width { get; protected set; }
     [JsonInclude] public int Height { get; protected set; }
-    [JsonInclude] public SongId SongId { get; set; }
+    [JsonInclude] public SongId SongId { get; set; } // The kind of music, not a song itself. See MapMusicTable
     [JsonInclude] public PaletteId PaletteId { get; set; }
     [JsonInclude] public CombatBackgroundId CombatBackgroundId { get; set; }
+
+    /// <summary>How long a picture of an animation and a step of the cycling colours last. 0 stands for 5, from 150 on everything stands still</summary>
+    [JsonInclude] public byte FrameRate { get; set; }
     [JsonInclude] public List<MapNpc> Npcs { get; protected set; }
     [JsonIgnore] public IList<EventNode> Events { get; private set; } = [];
     [JsonInclude] public IList<ushort> Chains { get; private set; } = [];
@@ -251,7 +254,7 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
     }
 #endif
 
-    protected void SerdesNpcWaypoints(ISerdes s)
+    protected void SerdesNpcWaypoints(ISerdes s, long startOffset)
     {
         ArgumentNullException.ThrowIfNull(s);
         for (var index = 0; index < Npcs.Count; index++)
@@ -260,6 +263,7 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
             if (npc == null) continue;
             s.Begin("NpcWaypoints" + index);
 
+            npc.WaypointOffset = !npc.Id.IsNone && npc.HasWaypoints(Flags) ? (uint)(s.Offset - startOffset) : 0;
             if (!npc.Id.IsNone) // If Id is 0 then NPC is inactive and has no waypoint data at all.
                 npc.LoadWaypoints(s, npc.HasWaypoints(Flags));
             else 
@@ -418,22 +422,20 @@ public abstract class BaseMapData : IMapData, IJsonPostDeserialise
             _zoneTypeLookup.Remove(zone.Trigger);
     }
 
-    public void SetZoneChain(byte x, byte y, ushort value)
+    /// <param name="x">The field</param>
+    /// <param name="y">The field</param>
+    /// <param name="node">The event that comes first from now on. Those that don't exist mean that nothing happens there any more</param>
+    public void SetZoneNode(byte x, byte y, ushort node)
     {
-        var zone = Zones[Index(x, y)];
-        if (zone == null)
+        if (Zones[Index(x, y)] is not { } zone)
             return;
 
-        zone.Chain = value;
-        zone.Node = null;
-
-        if (value < Chains.Count)
-        {
-            var nodeId = Chains[value];
-            if (nodeId < Events.Count)
-                zone.Node = Events[nodeId];
-        }
+        zone.Node = node < Events.Count ? Events[node] : null;
+        zone.Chain = zone.Node == null ? EventNode.UnusedEventId : GetChainForEvent(node);
     }
+
+    /// <summary>The first event of a chain, <see cref="EventNode.UnusedEventId"/> if there is no such chain</summary>
+    public ushort GetFirstNode(ushort chain) => chain < Chains.Count ? Chains[chain] : EventNode.UnusedEventId;
 
     public void SetZoneTrigger(byte x, byte y, TriggerTypes value)
     {

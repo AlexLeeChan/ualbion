@@ -197,7 +197,8 @@ public class ItemSlot : IReadOnlyItemSlot
             case AssetType.Rations when Item.Type == AssetType.Rations:
             {
                 ushort amountToTransfer = Math.Min(other.Amount, quantity ?? (ushort)short.MaxValue);
-                amountToTransfer = Math.Min((ushort)(short.MaxValue - Amount), amountToTransfer);
+                int most = Id.Id.Type == InventoryType.CombatLoot ? Unlimited - 1 : short.MaxValue; // More can lie there after a fight than anybody can carry
+                amountToTransfer = (ushort)Math.Min(Math.Max(0, most - Amount), amountToTransfer);
                 Amount += amountToTransfer;
                 other.Amount -= amountToTransfer;
                 return amountToTransfer;

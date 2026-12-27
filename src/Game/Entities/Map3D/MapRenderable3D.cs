@@ -7,6 +7,7 @@ using UAlbion.Config;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
 using UAlbion.Formats.Assets.Labyrinth;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
 using UAlbion.Game.Entities.Map2D;
@@ -22,74 +23,73 @@ public class MapRenderable3D : GameComponent
     readonly TilemapRequest _properties;
     // readonly IDictionary<int, IList<int>> _tilesByDistance = new Dictionary<int, IList<int>>();
     readonly HashSet<int> _dirty = [];
+    readonly HashSet<int> _highlighted = [];
+    IReadOnlyList<IReadOnlySet<int>> _things = []; // On each wall
     IExtrudedTilemap _tilemap;
     // bool _isSorting;
     bool _fullUpdate = true;
     int _frameCount;
+    bool _isNextFrame;
+    float _shadeFactor = -1; // Current state of the eyes
+    int _extraLight;
+
     /// <summary>
-    /// Recompute the effective dungeon light (RE 5C): mode = mapFlags &amp; 3; mode 1 →
-    /// min(100, max(Light-spell pct, party light-item total)) + Iskai-leader bonus;
-    /// other modes are fully lit. Mapped onto uAmbient as
-    /// max(LABDATA base, light·255/100) — the 0..255 additive ambient (INFERRED mapping;
-    /// the original applies light through palette fades).
+    /// Everything fades with the distance, in dungeons to black and in the open to grey (Update_shade_factor). How quickly depends on the
+    /// light. The eyes get used to a new light within a moment.
     /// </summary>
-    void RecomputeLight()
+    void UpdateLight(float seconds)
     {
-        if (_tilemap == null)
+        if (Camera is not { } camera)
             return;
-        var state = TryResolve<IGameState>();
-        var party = TryResolve<IParty>();
-        var assets = TryResolve<UAlbion.Formats.IAssetManager>();
+
+        const float changePerSecond = 20 * 20;
         var mapData = _logicalMap.Events as UAlbion.Formats.Assets.IMapData;
-        int light = UAlbion.Game.Magic.DungeonLighting.EffectiveLight(state, party, mapData, assets);
-        uint level = (uint)Math.Clamp(Math.Max(_labyrinthData.Lighting, light * 255 / 100), 0, 255);
-        if (level != _tilemap.AmbientLightLevel)
-        {
-            _tilemap.AmbientLightLevel = level;
-            Info($"[Light] dungeon ambient recomputed: light {light}% → level {level}");
-        }
+        float target = Magic.DungeonLighting.ShadeFactor(_labyrinthData.FogDistance, TryResolve<IGameState>(), TryResolve<IParty>(), mapData, Assets, _extraLight);
+        if (IsMistDenser)
+            target *= DenserMist;
+
+        _shadeFactor = _shadeFactor < 0
+            ? target
+            : _shadeFactor + Math.Clamp(target - _shadeFactor, -changePerSecond * seconds, changePerSecond * seconds);
+
+        // As soon as it is darker than the night, the distance is black as well (Blend_map_palette)
+        var colour = TryResolve<IPaletteManager>() is { Blend: > 1 }
+            ? Vector3.Zero
+            : new Vector3(_labyrinthData.FogRed, _labyrinthData.FogGreen, _labyrinthData.FogBlue) / 255;
+
+        if (camera.Shading is { } old && old.Factor == _shadeFactor / 1024 && old.Colour == colour)
+            return;
+
+        // Each side of the walls has its own brightness
+        float wall(int level) => level * _labyrinthData.Lighting / 100;
+        camera.Shading = new DepthShading(
+            _shadeFactor / 1024,
+            _labyrinthData.FogMode,
+            _labyrinthData.MaxLight,
+            colour,
+            FirstLuminousIndex,
+            new Vector4(wall(-20), wall(-1), wall(-18), 0));
     }
 
-    Vector4 _lastFog = new(-1, -1, -1, -1);
-    /// <summary>
-    /// #39 (opt-in, default off): set the distance-fog parameters for the dungeon shader. When
-    /// Game.Graphics.DungeonFog is on, distant geometry fades toward the map's fog/background colour
-    /// across [far*0.35, far*0.9] (camera-relative, so it scales to any map). Off = vanilla full-bright.
-    /// </summary>
-    void RecomputeFog()
+    const float DenserMist = 2; // Everything is as pale as it would be at twice the distance
+    bool IsMistDenser => !_labyrinthData.BackgroundId.IsNone && ReadVar(V.Game.Graphics.DungeonFog); // Under a roof it is the light that fades
+
+    PerspectiveCamera Camera => TryResolve<ICameraProvider>()?.Camera as PerspectiveCamera;
+
+    // In buildings and caves the last colours of the palette are lamps and the like, in the open they aren't
+    int FirstLuminousIndex => ((_logicalMap.Events as UAlbion.Formats.Assets.IMapData)?.RestMode ?? RestMode.NoResting) is RestMode.Wait or RestMode.RestUntilDawn ? 256 : 192;
+
+    float _lastBump = -1f;
+    void UpdateRelief()
     {
-        if (_tilemap == null)
-            return;
-
-        Vector4 fog;
-        if (!ReadVar(V.Game.Graphics.DungeonFog))
-        {
-            fog = System.Numerics.Vector4.Zero; // z = enable = 0
-        }
-        else
-        {
-            // Distances are in the extruded-tilemap's view-space units, which are normalised to ~1 per
-            // tile (NOT the 512-unit map space, and unrelated to the ~256k camera far plane - both were
-            // empirically ruled out via a depth-visualisation pass). Ramp from ~2.5 to ~8 tiles ahead;
-            // strength capped at 0.8 so the farthest visible geometry keeps some of its own colour.
-            fog = new Vector4(2.5f, 8f, 1f, 0.8f);
-        }
-
-        if (fog != _lastFog)
-        {
-            _tilemap.Fog = fog;
-            _lastFog = fog;
-        }
-
         // #33: synthetic bump/relief strength (0 = off). Opt-in, default vanilla.
         float bump = ReadVar(V.Game.Graphics.BumpMapping) ? 1.0f : 0.0f;
-        if (System.Math.Abs(_lastBump - bump) > 1e-4f)
+        if (Math.Abs(_lastBump - bump) > 1e-4f)
         {
             _tilemap.Shade = new Vector4(bump, 0, 0, 0);
             _lastBump = bump;
         }
     }
-    float _lastBump = -1f;
 
     public MapRenderable3D(LogicalMap3D logicalMap, LabyrinthData labyrinthData, TilemapRequest properties)
     {
@@ -97,19 +97,9 @@ public class MapRenderable3D : GameComponent
         ArgumentNullException.ThrowIfNull(labyrinthData);
 
         On<PrepareFrameEvent>(_ => Update());
-        // The real dungeon light model (RE 5C fcn.0001473c): recompute whenever the
-        // Light spell state changes, hourly (decay), and when inventories change
-        // (light items = torches etc contribute their Activate byte).
-        On<UAlbion.Game.Events.DungeonLightChangedEvent>(_ => RecomputeLight());
-        On<HourElapsedEvent>(_ => RecomputeLight());
-        On<UAlbion.Game.Events.Inventory.InventoryChangedEvent>(_ => RecomputeLight());
-        On<AmbientLightEvent>(e =>
-        {
-            // Debug/script override: direct delta on top of the computed level.
-            if (_tilemap == null) return;
-            int level = (int)_tilemap.AmbientLightLevel + e.Delta;
-            _tilemap.AmbientLightLevel = (uint)Math.Clamp(level, 0, 255);
-        });
+        On<SlowClockEvent>(_ => _isNextFrame = true);
+        On<EngineUpdateEvent>(e => UpdateLight(e.DeltaSeconds));
+        On<AmbientLightEvent>(e => _extraLight += e.Delta); // For testing
         // On<SortMapTilesEvent>(e => _isSorting = e.IsSorting);
         _logicalMap = logicalMap;
         _labyrinthData = labyrinthData;
@@ -126,54 +116,134 @@ public class MapRenderable3D : GameComponent
     {
         Raise(new LoadPaletteEvent(_logicalMap.PaletteId));
 
-        if (_tilemap != null)
+        if (_tilemap != null) // Back from another screen
+        {
+            Resolve<IEtmManager>().ShowTilemap(_tilemap);
+            _fullUpdate = true;
             return;
+        }
 
+        Build();
+    }
+
+    /// <summary>To be called when the pictures are others now, also while another screen is there</summary>
+    public void ExchangePictures()
+    {
+        if (_tilemap != null && IsSubscribed)
+            TryResolve<IEtmManager>()?.HideTilemap(_tilemap);
+
+        _tilemap = null;
+        if (IsSubscribed)
+            Build();
+    }
+
+    TilemapKey KeyOf(bool isHd) => new(_logicalMap.Id, isHd, _properties.SmoothTextures);
+    bool IsHd => TryResolve<UAlbion.Formats.IModApplier>()?.IsHd == true;
+
+    void Build()
+    {
+        if (TryResolve<IEtmManager>() is not { } etmManager)
+            return; // Without a window there is nothing to draw
+
+        _lastBump = -1;
+        _fullUpdate = true;
+        LoadPalettes();
+        var store = TryResolve<IPictureStore>();
+        _tilemap = store?.FindTilemap(KeyOf(IsHd));
+        if (_tilemap == null)
+        {
+            _properties.IsHidden = false;
+            _tilemap = Compose(etmManager, x => Assets.LoadTexture(x));
+            store?.AddTilemap(KeyOf(IsHd), _tilemap, false);
+            return;
+        }
+
+        if (_tilemap.DayWalls != null) (_tilemap.DayWalls.Palette, _tilemap.DayFloors.Palette) = (_properties.DayPalette, _properties.DayPalette);
+        if (_tilemap.NightWalls != null) (_tilemap.NightWalls.Palette, _tilemap.NightFloors.Palette) = (_properties.NightPalette, _properties.NightPalette);
+        etmManager.ShowTilemap(_tilemap);
+    }
+
+    void LoadPalettes()
+    {
         _properties.TileCount = _logicalMap.Width * _logicalMap.Height;
         _properties.DayPalette = Assets.LoadPalette(_logicalMap.PaletteId);
+        _properties.NightPalette = NightPalettes.Load(_logicalMap.PaletteId, _properties.DayPalette, Assets);
+    }
 
-        if (NightPalettes.TryGetValue(_logicalMap.PaletteId, out var nightPaletteId))
-            _properties.NightPalette = Assets.LoadPalette(nightPaletteId);
+    /// <summary>Puts together the walls and floors of the set that isn't shown now, beside the game, if that hasn't been done yet. All of its pictures have been read</summary>
+    public void PrepareOther(IPictureStore store, UAlbion.Formats.IModApplier mods)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(mods);
+        if (TryResolve<IEtmManager>() is not { } etmManager || store.HasTilemap(KeyOf(!mods.IsHd)))
+            return;
 
-        var etmManager = Resolve<IEtmManager>();
-        _tilemap = etmManager.CreateTilemap(_properties);
+        if (_properties.DayPalette == null)
+            LoadPalettes();
+        _properties.IsHidden = true;
+        store.AddTilemap(KeyOf(!mods.IsHd), Compose(etmManager, x => mods.IsInHd(x) ? mods.GetPicture(x, !mods.IsHd)?.Asset as ITexture : Assets.LoadTexture(x)), true);
+        if (_tilemap != null)
+            store.AddTilemap(KeyOf(mods.IsHd), _tilemap, false); // It may have been there before the store
+    }
 
+    IExtrudedTilemap Compose(IEtmManager etmManager, Func<AssetId, ITexture> load)
+    {
+        var result = etmManager.CreateTilemap(_properties);
         for (int i = 0; i < _labyrinthData.FloorAndCeilings.Count; i++)
         {
             var floorInfo = _labyrinthData.FloorAndCeilings[i];
-            _tilemap.DefineFloor(i + 1, Assets.LoadTexture(floorInfo?.SpriteId ?? AssetId.None));
+            result.DefineFloor(i + 1, load((AssetId?)floorInfo?.SpriteId ?? AssetId.None));
         }
 
+        _things = _logicalMap.Events is MapData3D map ? WallThings.Find(_labyrinthData, map, UsableFields.Any) : [];
         for (int i = 0; i < _labyrinthData.Walls.Count; i++)
         {
             var wallInfo = _labyrinthData.Walls[i];
             if (wallInfo == null)
                 continue;
 
-            ITexture wall = Assets.LoadTexture(wallInfo.SpriteId);
+            ITexture wall = load(wallInfo.SpriteId);
             if (wall == null)
                 continue;
 
             bool isAlphaTested = (wallInfo.Properties & Wall.WallFlags.AlphaTested) != 0;
-            _tilemap.DefineWall(i + 1, wall, 0, 0, wallInfo.TransparentColour, isAlphaTested);
+            // Entry 0 is a hole. In some walls it is filled with a half transparent colour (force fields and the like)
+            byte? tint = (wallInfo.Properties & Wall.WallFlags.Transparent) != 0 ? wallInfo.TransparentColour : null;
+            result.DefineWall(i + 1, wall, 0, 0, 0, isAlphaTested, tint);
 
-            foreach(var overlayInfo in wallInfo.Overlays)
+            for (int n = 0; n < wallInfo.Overlays.Count; n++)
             {
+                var overlayInfo = wallInfo.Overlays[n];
                 if (overlayInfo.SpriteId.IsNone)
                     continue;
 
-                var overlay = Assets.LoadTexture(overlayInfo.SpriteId);
-                _tilemap.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, wallInfo.TransparentColour, isAlphaTested);
+                var overlay = load(overlayInfo.SpriteId);
+                result.DefineWall(i + 1, overlay, overlayInfo.XOffset, overlayInfo.YOffset, overlayInfo.IsMasked ? 0 : null, isAlphaTested, tint, i < _things.Count && _things[i].Contains(n));
             }
         }
 
-        _fullUpdate = true;
+        result.FirstLuminousIndex = FirstLuminousIndex;
+        result.HasBackSides = true;
+        result.AmbientLightLevel = 0; // The light depends on the distance, see UpdateLight
+        return result;
     }
 
     protected override void Unsubscribed()
     {
-        _tilemap?.Dispose();
-        _tilemap = null;
+        if (Camera is { } camera)
+            camera.Shading = null;
+
+        // It is needed again as soon as the backpack or the like is closed. When the party has left the map, everything goes away together with it
+        if (_tilemap != null)
+            TryResolve<IEtmManager>()?.HideTilemap(_tilemap);
+    }
+
+    /// <summary>The thing on the wall of a field, or all of it, or the floor if there is no wall, see <see cref="UsableFields"/></summary>
+    public void Highlight(int x, int y, bool isHighlighted)
+    {
+        int index = _logicalMap.Index(x, y);
+        if (isHighlighted ? _highlighted.Add(index) : _highlighted.Remove(index))
+            _dirty.Add(index);
     }
 
     void SetTile(int index, int order, int frameCount)
@@ -189,7 +259,7 @@ public class MapRenderable3D : GameComponent
                 flags |= EtmTileFlags.FloorBackAndForth;
 
             if ((floor.Properties & FloorAndCeiling.FcFlags.SelfIlluminating) != 0)
-                flags |= EtmTileFlags.SelfIlluminating;
+                flags |= EtmTileFlags.FloorUnshaded;
         }
 
         if (ceiling != null)
@@ -198,7 +268,7 @@ public class MapRenderable3D : GameComponent
                 flags |= EtmTileFlags.CeilingBackAndForth;
 
             if ((ceiling.Properties & FloorAndCeiling.FcFlags.SelfIlluminating) != 0)
-                flags |= EtmTileFlags.SelfIlluminating;
+                flags |= EtmTileFlags.CeilingUnshaded;
         }
 
         if (wall != null)
@@ -206,39 +276,31 @@ public class MapRenderable3D : GameComponent
             if ((wall.Properties & Wall.WallFlags.Bouncy) != 0)
                 flags |= EtmTileFlags.WallBackAndForth;
 
-            if ((wall.Properties & Wall.WallFlags.AlphaTested) != 0)
-                flags |= EtmTileFlags.Translucent | (EtmTileFlags)((uint)wall.TransparentColour << 24);
+            if ((wall.Properties & (Wall.WallFlags.AlphaTested | Wall.WallFlags.Transparent)) != 0)
+                flags |= EtmTileFlags.Translucent;
 
             if ((wall.Properties & Wall.WallFlags.SelfIlluminating) != 0)
-                flags |= EtmTileFlags.SelfIlluminating;
+                flags |= EtmTileFlags.WallUnshaded;
         }
 
-        // #65 (opt-in, default off): brighten tiles the party can interact with (zones carrying an
-        // action trigger), using the existing Highlight shader path.
-        if (ReadVar(V.Game.Graphics.HighlightInteractableTiles))
-        {
-            const UAlbion.Formats.Assets.Maps.TriggerTypes actionMask =
-                UAlbion.Formats.Assets.Maps.TriggerTypes.Examine | UAlbion.Formats.Assets.Maps.TriggerTypes.Manipulate |
-                UAlbion.Formats.Assets.Maps.TriggerTypes.Take | UAlbion.Formats.Assets.Maps.TriggerTypes.TalkTo |
-                UAlbion.Formats.Assets.Maps.TriggerTypes.UseItem;
-            var zone = _logicalMap.GetZone(index);
-            if (zone?.Node != null && (zone.Trigger & actionMask) != 0)
-                flags |= EtmTileFlags.Highlight;
-        }
+        if (_highlighted.Contains(index))
+            flags |= wallIndex > 0 && wallIndex <= _things.Count && _things[wallIndex - 1].Count > 0 ? EtmTileFlags.HighlightThing : EtmTileFlags.Highlight;
 
         _tilemap.SetTile(order, floorIndex, ceilingIndex, wallIndex, frameCount, flags);
     }
 
     void Update()
     {
-        RecomputeFog(); // #39: cheap; only writes the uniform when the fog params actually change
+        if (_tilemap == null)
+            return;
 
-        var frameCount =  (Resolve<IGameState>()?.TickCount ?? 0) / ReadVar(V.Game.Time.FastTicksPerMapTileFrame);
+        UpdateRelief();
 
-        if (_frameCount != frameCount)
+        if (_isNextFrame)
         {
+            _isNextFrame = false;
             _dirty.UnionWith(_tilemap.AnimatedTiles);
-            _frameCount = frameCount;
+            _frameCount++;
         }
 
         if (_fullUpdate)

@@ -6,8 +6,10 @@ using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
+using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -23,11 +25,15 @@ public class StubAssetManager : IAssetManager
     static readonly AlbionPalette Greyscale = new(0, "Greyscale", Enumerable.Range(0, 256).Select(x => ApiUtil.PackColor((byte)x, (byte)x, (byte)x, 255)).ToArray());
     public AlbionPalette LoadPalette(PaletteId id) => Greyscale;
     public AssetNode GetAssetInfo(AssetId id, string language = null) => throw new NotImplementedException();
+    public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty) => throw new NotImplementedException();
     public Automap LoadAutomap(AutomapId id) => throw new NotImplementedException();
     public PartyMemberInfo LoadPartyMember(PartyMemberId id) => throw new NotImplementedException();
     public CharacterSheet LoadSheet(SheetId id) => throw new NotImplementedException();
+    public string LoadCharacterName(ICharacterSheet sheet) => throw new NotImplementedException();
     public EventSet LoadEventSet(EventSetId id) => throw new NotImplementedException();
     public FlicFile LoadVideo(VideoId id) => throw new NotImplementedException();
+    public SmackerFile LoadFilm(VideoId id) => throw new NotImplementedException();
+    public MapMusicTable LoadMapMusic() => throw new NotImplementedException();
     public IList<Block> LoadBlockList(BlockListId id) => throw new NotImplementedException();
     public IList<IEvent> LoadScript(ScriptId id) => throw new NotImplementedException();
     public IMapData LoadMap(MapId id) => throw new NotImplementedException();
@@ -58,4 +64,6 @@ public class StubAssetManager : IAssetManager
     public string LoadStringSafe(TextId id, string language) => throw new NotImplementedException();
     public string LoadStringSafe(StringId id, string language) => throw new NotImplementedException();
     public IStringSet LoadStringSet(StringSetId id, string language) => throw new NotImplementedException();
+    public IStringSet LoadWordCorrections() => throw new NotImplementedException();
+    public IStringSet LoadWordForms() => throw new NotImplementedException();
 }

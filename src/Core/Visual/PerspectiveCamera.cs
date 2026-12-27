@@ -58,6 +58,9 @@ public class PerspectiveCamera : Component, ICamera
     public float FarDistance { get => _farDistance; private set { _farDistance = value; _dirty = true; } }
 
     public bool LegacyPitch { get; }
+    /// <summary>For the renderers, null = nothing fades</summary>
+    public DepthShading Shading { get; set; }
+    protected virtual float MaxPitch => LegacyPitch ? 0.48f : MathF.PI / 2;
     public float AspectRatio => _viewport.X / _viewport.Y;
     public float Magnification { get; set; } // Ignored.
 
@@ -78,10 +81,7 @@ public class PerspectiveCamera : Component, ICamera
         get => _pitch;
         set
         {
-            _pitch = LegacyPitch
-                ? Math.Clamp(value, -0.48f, 0.48f)
-                : Math.Clamp(value, (float)-Math.PI / 2, (float)Math.PI / 2);
-
+            _pitch = Math.Clamp(value, -MaxPitch, MaxPitch);
             _dirty = true;
         }
     }
@@ -155,7 +155,22 @@ public class PerspectiveCamera : Component, ICamera
         _dirty = true;
     }
 
-    Matrix4x4 CalculateProjection() =>
+    Matrix4x4 CalculateProjection()
+    {
+        if (GetView() is not var (scale, horizon))
+            return CalculateSymmetricProjection();
+
+        return MatrixUtil.CreatePerspective(_isClipSpaceYInverted, _useReverseDepth, _depthZeroToOne, scale, horizon, NearDistance, FarDistance);
+    }
+
+    /// <summary>
+    /// For cameras whose horizon isn't in the middle of the screen: how far a thing at a slope of 1 is from the centre, and
+    /// the height of the horizon, both in normalised coordinates.
+    /// </summary>
+    protected virtual (Vector2 Scale, float Horizon)? GetView() => null;
+    protected void Invalidate() => _dirty = true;
+
+    Matrix4x4 CalculateSymmetricProjection() =>
         LegacyPitch
             ? MatrixUtil.CreateLegacyPerspective(
                 _isClipSpaceYInverted,

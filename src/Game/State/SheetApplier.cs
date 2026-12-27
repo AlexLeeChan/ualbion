@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
@@ -8,6 +9,7 @@ using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Game.State;
 using UAlbion.Game.Events;
+using UAlbion.Game.State.Player;
 using UAlbion.Game.Events.Inventory;
 
 namespace UAlbion.Game.State;
@@ -24,13 +26,19 @@ public class SheetApplier : Component
 
     // Failed changes (e.g. paying gold you don't have) fail the event chain's branch
     // result, mirroring fcn.00031699 clearing the event's success bit.
-    static void SetLastResult(bool result) => ((EventContext)Context).LastEventResult = result;
+    static void SetLastResult(bool result)
+    {
+        if (Context is EventContext context)
+            context.LastEventResult = result;
+    }
 
     public void Apply(IDataChangeEvent e, CharacterSheet sheet)
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(sheet);
+        var conditions = sheet.Combat.Conditions;
 
+        SetLastResult(true); // Unless something below can't be done
         switch (e)
         {
             case ChangeEventSetEvent esetEvent: sheet.EventSetId = esetEvent.EventSet; break;
@@ -45,7 +53,11 @@ public class SheetApplier : Component
             default: throw new ArgumentOutOfRangeException(nameof(e));
         }
 
-        Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
+        if ((conditions & ~sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0)
+            Raise(new PartyChangedEvent()); // He can be seen on the map again
+
+        if (sheet.Id.Type == AssetType.PartySheet) // NPCs don't have one
+            Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
         Raise(new SheetChangedEvent(sheet.Id));
     }
 
@@ -56,17 +68,22 @@ public class SheetApplier : Component
         switch (generic.ChangeProperty)
         {
             case ChangeProperty.Health:
-                sheet.Combat.LifePoints.Apply(generic.Operation, amount);
-                LifeChecks(sheet);
+                int before = sheet.Combat.LifePoints.Current;
+                sheet.Combat.LifePoints.Apply(generic.Operation, amount, GetBonus(sheet, sheet.Combat.LifePoints, x => x.LpMaxBonus));
+                LifeChecks(sheet, before);
+                // Whoever gets life points wakes up (Do_healing), whether he had lost the last one or an event had said that he is unconscious
+                if (sheet.Combat.LifePoints.Current > before)
+                    sheet.Combat.Conditions &= ~PlayerConditions.Unconscious;
                 break;
 
             case ChangeProperty.Mana:
-                sheet.Magic.SpellPoints.Apply(generic.Operation, amount);
+                sheet.Magic.SpellPoints.Apply(generic.Operation, amount, GetBonus(sheet, sheet.Magic.SpellPoints, x => x.SpMaxBonus));
                 break;
 
             case ChangeProperty.MaxHealth:
+                before = sheet.Combat.LifePoints.Current;
                 sheet.Combat.LifePoints.ApplyToMax(generic.Operation, amount);
-                LifeChecks(sheet);
+                LifeChecks(sheet, before);
                 break;
 
             case ChangeProperty.MaxMana:
@@ -77,8 +94,7 @@ public class SheetApplier : Component
             // quantities — percentage ops take a percentage of the CURRENT value (not of a max),
             // clamped at 0x7FFF (experience: 0x7FFFFFFF).
             case ChangeProperty.Experience:
-                sheet.Combat.ExperiencePoints = generic.Operation.ApplyUnbounded(sheet.Combat.ExperiencePoints, amount, int.MaxValue);
-                ExperienceChecks(sheet);
+                sheet.Combat.ExperiencePoints = generic.Operation.ApplyUnbounded(sheet.Combat.ExperiencePoints, amount, int.MaxValue); // See TryRaiseLevel
                 break;
 
             case ChangeProperty.TrainingPoints:
@@ -123,7 +139,7 @@ public class SheetApplier : Component
     void ApplySpells(CharacterSheet sheet, ChangeSpellsEvent spellsEvent)
     {
         var spellManager = Resolve<ISpellManager>();
-        var spellId = spellManager.GetSpellId(spellsEvent.School, (byte)spellsEvent.SpellNumber);
+        var spellId = spellManager.GetSpellId(spellsEvent.School, (byte)(spellsEvent.SpellNumber - 1)); // The first one has number 1
         var known = sheet.Magic.KnownSpells.Contains(spellId);
 
         switch (known)
@@ -132,14 +148,7 @@ public class SheetApplier : Component
                 sheet.Magic.KnownSpells.Remove(spellId);
                 break;
             case false when spellsEvent.Operation is NumericOperation.SetToMaximum or NumericOperation.Toggle:
-                sheet.Magic.KnownSpells.Add(spellId);
-                // Learning seeds the spell's mastery at 4 × MagicTalent (RE batch 4,
-                // the LearnSpells service handler) when no strength exists yet.
-                if (!sheet.Magic.SpellStrengths.ContainsKey(spellId))
-                {
-                    int talent = sheet.Attributes?.MagicTalent?.Current ?? 0;
-                    sheet.Magic.SpellStrengths[spellId] = (ushort)Math.Min(ushort.MaxValue, 4 * talent);
-                }
+                sheet.Magic.KnownSpells.Add(spellId); // How well he does it stands in his data already
                 break;
         }
     }
@@ -153,31 +162,36 @@ public class SheetApplier : Component
         if (invManager == null)
             return;
 
-        var amount = RollAmount(itemEvent.IsRandom, itemEvent.Amount);
-        if (amount == 0) amount = 1;
-
         var inventoryId = new InventoryId(sheet.Id);
-        switch (itemEvent.Operation)
+        int current = invManager.GetItemCount(inventoryId, itemEvent.ItemId);
+        var amount = RollAmount(itemEvent.IsRandom, itemEvent.Amount);
+
+        // It's all or nothing: whoever doesn't have enough keeps what he has.
+        if (itemEvent.Operation is NumericOperation.SubtractAmount && amount > current)
         {
-            case NumericOperation.AddAmount:
-            case NumericOperation.AddPercentage:
-            {
-                // Seed the template charge count (same fix as PartyInventory.GiveToParty):
-                // a bare ItemSlot arrives with 0 charges, so event-granted wands/rings
-                // could never cast until manually recharged.
-                byte charges = 0;
-                if (itemEvent.ItemId.Type == AssetType.Item)
-                    charges = TryResolve<IAssetManager>()?.LoadItem(itemEvent.ItemId)?.Charges ?? 0;
-                invManager.TryGiveItems(inventoryId, new ItemSlot(default) { Item = itemEvent.ItemId, Amount = amount, Charges = charges }, amount);
-                break;
-            }
-            case NumericOperation.SubtractAmount:
-            case NumericOperation.SubtractPercentage:
-                invManager.TryTakeItems(inventoryId, null, itemEvent.ItemId, amount);
-                break;
-            default:
-                Info($"ChangeItemEvent {itemEvent.Operation} on {itemEvent.ItemId} not yet handled");
-                break;
+            SetLastResult(false);
+            return;
+        }
+
+        int wanted = itemEvent.Operation.Apply(current, amount, 0, int.MaxValue);
+        if (wanted > current)
+        {
+            // Seed the template charge count (same fix as PartyInventory.GiveToParty):
+            // a bare ItemSlot arrives with 0 charges, so event-granted wands/rings
+            // could never cast until manually recharged.
+            byte charges = 0;
+            if (itemEvent.ItemId.Type == AssetType.Item)
+                charges = TryResolve<IAssetManager>()?.LoadItem(itemEvent.ItemId)?.Charges ?? 0;
+
+            var extra = (ushort)Math.Min(wanted - current, ushort.MaxValue);
+            var gift = new ItemSlot(default) { Item = itemEvent.ItemId, Amount = extra, Charges = charges };
+            var given = TryResolve<IGiftManager>()?.Give(inventoryId, gift) ?? invManager.TryGiveItems(inventoryId, gift, extra);
+            SetLastResult(given == extra);
+        }
+        else if (wanted < current)
+        {
+            var taken = invManager.TryTakeItems(inventoryId, null, itemEvent.ItemId, (ushort)Math.Min(current - wanted, ushort.MaxValue));
+            SetLastResult(taken == current - wanted);
         }
     }
 
@@ -221,8 +235,10 @@ public class SheetApplier : Component
     {
         static void Penalise(CharacterAttribute attr, int num, int den)
         {
-            if (attr == null || attr.Backup != 0)
-                return; // already penalised — don't stack
+            if (attr == null)
+                return;
+
+            // There may be an old value from the last time, the original never deletes it
             attr.Backup = attr.Current;
             attr.Current = (ushort)(attr.Current * num / den);
         }
@@ -316,81 +332,89 @@ public class SheetApplier : Component
         var amount = RollAmount(skillEvent.IsRandom, skillEvent.Amount);
 
         skill.Apply(skillEvent.Operation, amount);
+
+        // Somebody who is exhausted gets his old values back when he sleeps. In the original he forgets what he learned.
+        if (skill.Backup > 0 && skillEvent.Operation == NumericOperation.AddAmount && !ReadVar(V.User.Debug.OriginalFaults))
+            skill.Backup = (ushort)Math.Min(skill.Max, skill.Backup + amount);
+
         Raise(new SkillChangedEvent(sheet.Id, skillEvent.Skill));
     }
 
-    void LifeChecks(CharacterSheet sheet)
+    // What the things on somebody's body add to his maximum, of which at least 1 is left
+    int GetBonus(CharacterSheet sheet, CharacterAttribute attribute, Func<ItemData, int> getBonus)
+    {
+        var assets = TryResolve<IAssetManager>();
+        if (assets == null || sheet.Inventory == null)
+            return 0;
+
+        int bonus = sheet.Inventory
+            .EnumerateBodyParts()
+            .Where(x => x.Item.Type == AssetType.Item)
+            .Sum(x => assets.LoadItem(x.Item) is { } item ? EffectiveSheetCalculator.GetBonus(x, getBonus(item)) : 0);
+
+        return bonus < 0 ? Math.Max(bonus, 1 - attribute.Max) : bonus;
+    }
+
+    void LifeChecks(CharacterSheet sheet, int before)
     {
         var lp = sheet.Combat.LifePoints;
         // Clamp Current down when Max has been reduced (level-down, curse, etc).
         // The previous condition was inverted (Max > Current → set Current = Max)
         // which silently undid every Health-loss event by restoring full HP.
-        if (lp.Current > lp.Max)
-            lp.Current = lp.Max;
+        int max = lp.Max + GetBonus(sheet, lp, x => x.LpMaxBonus);
+        if (lp.Current > max)
+            lp.Current = (ushort)max;
 
         if (lp.Current > 0)
-        {
-            // Healing above zero wakes an unconscious character — without this, members
-            // knocked out in combat would stay down forever after being healed.
-            if ((sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0)
-            {
-                sheet.Combat.Conditions &= ~PlayerConditions.Unconscious;
-                Info($"{sheet.Id} regains consciousness ({lp.Current}/{lp.Max} LP)");
-            }
             return;
-        }
 
         // At zero HP the original game considers the character Unconscious — a recoverable
         // state distinct from PermanentlyDead. UnconsciousMask in PlayerConditions is what
         // the rest of the game (e.g. Querier line 42, party-effective checks) reads to decide
         // whether a member can act, so flipping that bit is the load-bearing change.
-        if ((sheet.Combat.Conditions & PlayerConditions.Unconscious) == 0)
-            sheet.Combat.Conditions |= PlayerConditions.Unconscious;
+        bool wasUnconscious = (sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0;
+        sheet.Combat.Conditions |= PlayerConditions.Unconscious;
 
-        Raise(new DeathEvent(sheet.Id));
-
-        // If the dead member was the party leader, hand the torch to the first conscious
-        // walk-order member so the camera/status bar don't end up tied to an unconscious body.
-        // PartyMemberId → SheetId must go through ToSheet() (PartyMember.N → PartySheet.N);
-        // the raw AssetId cast throws ArgumentOutOfRange (SheetId rejects PartyMember ids).
-        var party = TryResolve<IParty>();
-        if (party?.Leader != null && party.Leader.Id.ToSheet() == sheet.Id)
+        if (!wasUnconscious || before > 0)
         {
-            foreach (var candidate in party.WalkOrder)
-            {
-                if (candidate.Id.ToSheet() == sheet.Id)
-                    continue;
-                if ((candidate.Apparent?.Combat?.Conditions & PlayerConditions.UnconsciousMask) != 0)
-                    continue;
-                Raise(new SetPartyLeaderEvent(candidate.Id, 0, 0));
-                return;
-            }
+            Raise(new DeathEvent(sheet.Id));
+            Raise(new PartyChangedEvent()); // The unconscious aren't shown on the map
         }
     }
+
+    const int MaxLevel = 50;
+    const int IntelligencePerSpellPoint = 30;
 
     /// <summary>
-    /// Level-up check, fired after any XP change. Walks the level curve while the
-    /// accumulated XP exceeds the threshold for the next level, applying per-level stat
-    /// gains for each step (so a multi-level XP grant levels the character up multiple
-    /// times in one shot — matches the original engine's behaviour at hand-in NPCs).
+    /// Whoever has got enough experience rises to a new level, or to several at once. Nothing but the maxima changes: he gets
+    /// neither life nor spell points from it. Attributes and skills only grow by training.
     /// </summary>
-    /// <remarks>
-    /// RE'd XP curve (see docs/re/RE_COMBAT.md "Placeholder formulas"): XP required to reach
-    /// level N+1 = max(1, ⌊1.25·N²⌋ + N − 14) × classMultiplier, level cap 50. Class
-    /// multipliers: Pilot 25, Scientist 35, IskaiWarrior 30, DjiKasMage 25, Druid 25,
-    /// EnlightenedOne 20, Technician 40, (class 7 unused: 0), OquloKamulos 25, Warrior 35.
-    /// </remarks>
-    void ExperienceChecks(CharacterSheet sheet)
+    /// <param name="sheet">His own data</param>
+    /// <param name="intelligence">With everything he wears</param>
+    /// <returns>The additional training points, or null if he stays where he is</returns>
+    internal static int? TryRaiseLevel(CharacterSheet sheet, int intelligence)
     {
-        const int MaxLevel = 50; // the original's level cap
-        while (sheet.Level < MaxLevel && sheet.Combat.ExperiencePoints >= XpForNextLevel(sheet.Level, sheet.PlayerClass))
-        {
-            sheet.Level++;
-            ApplyPerLevelGains(sheet);
-            Raise(new SheetChangedEvent(sheet.Id));
-            Info($"{sheet.Id} levelled up to {sheet.Level} (XP {sheet.Combat.ExperiencePoints})");
-        }
+        int level = 1;
+        while (level < MaxLevel && sheet.Combat.ExperiencePoints >= XpForNextLevel(level, sheet.PlayerClass))
+            level++;
+
+        int levels = level - sheet.Level;
+        if (levels <= 0)
+            return null;
+
+        sheet.Level = (byte)level;
+        sheet.Combat.LifePoints.Max = (ushort)Math.Min(short.MaxValue, level * sheet.LifePointsPerLevel);
+        if (sheet.Magic.SpellClasses != 0)
+            sheet.Magic.SpellPoints.Max = (ushort)Math.Min(short.MaxValue, level * (sheet.SpellPointsPerLevel + intelligence / IntelligencePerSpellPoint));
+
+        int training = levels * sheet.TrainingPointsPerLevel;
+        sheet.Combat.TrainingPoints = (ushort)Math.Min(short.MaxValue, sheet.Combat.TrainingPoints + training);
+        sheet.Combat.ActionPoints = (byte)Combat.CombatFormulas.ActionPointsForLevel(level, sheet.LevelsPerActionPoint);
+        return training;
     }
+
+    /// <summary>The highest one there is</summary>
+    internal static bool IsAtTheTop(CharacterSheet sheet) => sheet.Level >= MaxLevel;
 
     static readonly int[] ClassXpMultipliers = [25, 35, 30, 25, 25, 20, 40, 0, 25, 35];
 
@@ -401,54 +425,5 @@ public class SheetApplier : Component
             classMul = 25; // defensive: unused class slot / monsters
         int baseXp = Math.Max(1, (int)(1.25 * currentLevel * currentLevel) + currentLevel - 14);
         return baseXp * classMul;
-    }
-
-    static void ApplyPerLevelGains(CharacterSheet sheet)
-    {
-        // LifePointsPerLevel / SpellPointsPerLevel / TrainingPointsPerLevel are encoded
-        // in the sheet binary at fixed offsets — see CharacterSheet.cs:105-107. Read them
-        // and apply to current and max. These ARE engine-encoded so trustworthy.
-        // Null guards: non-caster members have no SpellPoints attribute, and malformed
-        // sheets can lack LifePoints — a level-up must never crash the round resolution.
-        var hpGain = sheet.LifePointsPerLevel;
-        if (hpGain > 0 && sheet.Combat?.LifePoints != null)
-        {
-            sheet.Combat.LifePoints.ApplyToMax(NumericOperation.AddAmount, hpGain);
-            sheet.Combat.LifePoints.Apply(NumericOperation.AddAmount, hpGain);
-        }
-
-        // MaxSP per level = INT/30 + SpellPointsPerLevel (RE ApplyLevelUp: MaxSP =
-        // level·(EffStat(INT)/30 + w[0xE6]); additive-per-level here is equivalent). The
-        // INT/30 term was previously omitted. CASTERS ONLY — the original gates on
-        // `if (IsSpellcaster)` = spell-class byte (sheet+4) != 0 (docs/re/RE_COMBAT.md:1926, 1390).
-        // A non-null SpellPoints attribute is NOT that gate (every sheet allocates one):
-        // without the SpellClasses check the INT/30 term gave Tom the Pilot (INT 50, no
-        // magic) +1 SP per level-up.
-        if (sheet.Magic?.SpellPoints != null && sheet.Magic.SpellClasses != 0)
-        {
-            int intBonus = (sheet.Attributes?.Intelligence?.Current ?? 0) / 30;
-            int spGain = sheet.SpellPointsPerLevel + intBonus;
-            if (spGain > 0)
-            {
-                sheet.Magic.SpellPoints.ApplyToMax(NumericOperation.AddAmount, (ushort)spGain);
-                sheet.Magic.SpellPoints.Apply(NumericOperation.AddAmount, (ushort)spGain);
-            }
-        }
-
-        // Action points (strikes/round) are recomputed from the level on every level-up:
-        // clamp(level / LevelsPerActionPoint, 1, 4). Previously never granted — AP stayed at
-        // the sheet's starting value, so multi-strike never scaled (RE fcn.00037c22, +0x11).
-        if (sheet.Combat != null)
-            sheet.Combat.ActionPoints =
-                (byte)UAlbion.Game.Combat.CombatFormulas.ActionPointsForLevel(sheet.Level, sheet.LevelsPerActionPoint);
-
-        // Training-point grant per level (this IS 1:1, not an approximation — RE'd in
-        // docs/re/RE_FIDELITY2.md). The original has NO separate "spell-learning point" pool: the single
-        // pool at sheet+0x16 (= Combat.TrainingPoints here) is fed by w[+0xEA] per level
-        // (TrainingPointsPerLevel) and is spent ONLY on skill training; spell-learning costs GOLD
-        // only. The +0xE8 SpellLearningPointsPerLevel field is dead data the engine never reads.
-        var tpGain = sheet.TrainingPointsPerLevel;
-        if (tpGain > 0)
-            sheet.Combat.TrainingPoints = (ushort)System.Math.Min(ushort.MaxValue, sheet.Combat.TrainingPoints + tpGain);
     }
 }

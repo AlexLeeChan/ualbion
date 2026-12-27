@@ -62,6 +62,7 @@
     "amorphous":         "UAlbion.Formats.Parsers.AmorphousSpriteLoader, UAlbion.Formats",
     "automap":           "UAlbion.Formats.Parsers.AutomapLoader, UAlbion.Formats",
     "block":             "UAlbion.Formats.Parsers.BlockListLoader, UAlbion.Formats",
+    "characterNames":    "UAlbion.Formats.Parsers.CharacterNamesLoader, UAlbion.Formats",
     "chest":             "UAlbion.Formats.Parsers.ChestLoader, UAlbion.Formats",
     "dummy":             "UAlbion.Formats.Parsers.DummyLoader, UAlbion.Formats",
     "eset":              "UAlbion.Formats.Parsers.EventSetLoader, UAlbion.Formats",
@@ -91,6 +92,7 @@
     "jsonTileset":       "UAlbion.Formats.Parsers.JsonLoader`1[[UAlbion.Formats.Assets.Maps.TilesetData, UAlbion.Formats]], UAlbion.Formats",
     "lab":               "UAlbion.Formats.Parsers.LabyrinthDataLoader, UAlbion.Formats",
     "map":               "UAlbion.Formats.Parsers.MapLoader, UAlbion.Formats",
+    "mapmusic":          "UAlbion.Formats.Parsers.MapMusicLoader, UAlbion.Formats",
     "merchant":          "UAlbion.Formats.Parsers.MerchantLoader, UAlbion.Formats",
     "mongrp":            "UAlbion.Formats.Parsers.MonsterGroupLoader, UAlbion.Formats",
     "multiheader":       "UAlbion.Formats.Parsers.MultiHeaderSpriteLoader, UAlbion.Formats",
@@ -100,12 +102,14 @@
     "script":            "UAlbion.Formats.Parsers.ScriptLoader, UAlbion.Formats",
     "sheet":             "UAlbion.Formats.Parsers.CharacterSheetLoader, UAlbion.Formats",
     "slab":              "UAlbion.Formats.Parsers.SlabLoader, UAlbion.Formats",
+    "smacker":           "UAlbion.Formats.Parsers.SmackerLoader, UAlbion.Formats",
     "song":              "UAlbion.Formats.Parsers.SongLoader, UAlbion.Formats",
     "spell":             "UAlbion.Formats.Parsers.SpellLoader, UAlbion.Formats",
     "stext":             "UAlbion.Formats.Parsers.SystemTextLoader, UAlbion.Formats",
     "stringset":         "UAlbion.Formats.Parsers.StringSetStringLoader, UAlbion.Formats",
     "stringcollector":   "UAlbion.Formats.Parsers.StringSetCollectorLoader, UAlbion.Formats",
     "stringtable":       "UAlbion.Formats.Parsers.AlbionStringTableLoader, UAlbion.Formats",
+    "textPatch":         "UAlbion.Formats.Parsers.TextPatchLoader, UAlbion.Formats",
     "tiledMap":          "UAlbion.Formats.Exporters.Tiled.TiledMapLoader, UAlbion.Formats",
     "tiledStamp":        "UAlbion.Formats.Exporters.Tiled.StampLoader, UAlbion.Formats",
     "tiledTileset":      "UAlbion.Formats.Exporters.Tiled.TiledTilesetLoader, UAlbion.Formats",
@@ -163,9 +167,10 @@
   ],
 
   "Languages": {
-    "ENGLISH": { "DisplayName": "English",  "ShortName": "EN" },
-    "GERMAN":  { "DisplayName": "Deutsch",  "ShortName": "DE" },
-    "FRENCH":  { "DisplayName": "Français", "ShortName": "FR" }
+    // The numbers of the texts are those of the English edition, whose maps and events belong to all languages. So it has to be the last fallback
+    "ENGLISH": { "DisplayName": "English",  "ShortName": "EN", "IsOriginal": true, "Culture": "en-GB" },
+    "GERMAN":  { "DisplayName": "Deutsch",  "ShortName": "DE", "IsOriginal": true, "Culture": "de-DE", "Fallback": "ENGLISH" },
+    "FRENCH":  { "DisplayName": "Français", "ShortName": "FR", "IsOriginal": true, "Culture": "fr-FR", "Fallback": "ENGLISH" }
   }
 }
 // vim: tabstop=2 shiftwidth=2 expandtab

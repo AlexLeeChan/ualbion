@@ -2,13 +2,13 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using SerdesNet;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.PixelFormats;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Core.Veldrid.Textures;
 using UAlbion.Formats;
 using UAlbion.Formats.Parsers;
@@ -53,7 +53,11 @@ public class Png8Loader : GameComponent, IAssetLoader<IReadOnlyTexture<byte>>
                 images.Add(PngDecoder.Instance.Decode<Rgba32>(pngOptions, stream));
             }
 
-            return Read(context.AssetId, unambiguousPalette, images);
+            var texture = Read(context.AssetId, unambiguousPalette, images);
+            int logicalScale = context.GetProperty(AssetProps.LogicalScale);
+            if (logicalScale > 1)
+                TextureScale.Set(texture, logicalScale);
+            return texture;
         }
         finally { foreach (var image in images) image.Dispose(); }
     }
@@ -87,12 +91,8 @@ public class Png8Loader : GameComponent, IAssetLoader<IReadOnlyTexture<byte>>
         for (int i = 0; i < images.Count; i++)
         {
             Image<Rgba32> image = images[i];
-            if (!image.DangerousTryGetSinglePixelMemory(out var rgbaMemory))
-                throw new InvalidOperationException("Could not retrieve single span from Image");
-
             frames.Add(new Region(0, currentY, image.Width, image.Height, totalWidth, totalHeight, 0));
-            var uintSpan = MemoryMarshal.Cast<Rgba32, uint>(rgbaMemory.Span);
-            var from = new ReadOnlyImageBuffer<uint>(image.Width, image.Height, image.Width, uintSpan);
+            var from = new ReadOnlyImageBuffer<uint>(image.Width, image.Height, image.Width, ImageSharpUtil.GetPixels(image));
             var byteSpan = pixels.AsSpan(currentY * totalWidth, totalWidth * (image.Height - 1) + image.Width);
             var to = new ImageBuffer<byte>(image.Width, image.Height, totalWidth, byteSpan);
             BlitUtil.Blit32To8(from, to, palette, quantizeCache);

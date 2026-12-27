@@ -15,8 +15,9 @@ public class AssetProperties
 
     public IAssetProperty GetGlobalProperty(string name)
     {
-        _globalProperties.TryGetValue(name, out var globalProperty);
-        return globalProperty;
+        return _globalProperties.TryGetValue(name, out var globalProperty)
+            ? globalProperty
+            : _parent?.GetGlobalProperty(name);
     }
 
     public IAssetProperty GetProperty(string name, Type context)
@@ -24,12 +25,9 @@ public class AssetProperties
         if (context == null)
             return null;
 
-        _properties.TryGetValue(context, out var dict);
-        if (dict == null)
-            return null;
-
-        dict.TryGetValue(name, out var assetProperty);
-        return assetProperty;
+        return _properties.TryGetValue(context, out var dict) && dict.TryGetValue(name, out var assetProperty)
+            ? assetProperty
+            : _parent?.GetProperty(name, context);
     }
 
     public void LoadAssetPropertiesFromType(bool loadGlobal, Type type)

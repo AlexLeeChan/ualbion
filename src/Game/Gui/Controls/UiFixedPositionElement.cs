@@ -14,18 +14,26 @@ public class UiFixedPositionElement : UiElement
     readonly Rectangle _extents;
     readonly DrawLayer _layer;
     readonly SpriteKeyFlags _extraKeyFlags;
+    readonly bool _goesOn;
     BatchLease<SpriteKey, SpriteInfo> _sprite;
 
     public UiFixedPositionElement(SpriteId id, Rectangle extents) : this(id, extents, DrawLayer.Interface) { }
 
-    public UiFixedPositionElement(SpriteId id, Rectangle extents, DrawLayer layer, SpriteKeyFlags extraKeyFlags = 0)
+    /// <param name="goesOn">Also beside the screen of the original, see <see cref="PictureSides"/></param>
+    public UiFixedPositionElement(SpriteId id, Rectangle extents, DrawLayer layer, SpriteKeyFlags extraKeyFlags = 0, bool goesOn = false)
     {
         On<BackendChangedEvent>(_ => Rebuild());
+        On<PicturesChangedEvent>(_ =>
+        {
+            Unsubscribed();
+            Subscribed();
+        });
         On<GameWindowResizedEvent>(_ => Rebuild());
         _id = id;
         _extents = extents;
         _layer = layer;
         _extraKeyFlags = extraKeyFlags;
+        _goesOn = goesOn;
     }
 
     public override string ToString() => $"{_id} @ {_extents}";
@@ -46,7 +54,7 @@ public class UiFixedPositionElement : UiElement
             }
             Info($"UiFixedPositionElement: {_id} loaded {texture.Width}x{texture.Height} ({texture.GetType().Name})");
             var key = new SpriteKey(texture, SpriteSampler.Point, _layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest | _extraKeyFlags);
-            _sprite = sm.Borrow(key, 1, this);
+            _sprite = sm.Borrow(key, _goesOn ? 3 : 1, this);
         }
 
         Rebuild();
@@ -64,14 +72,13 @@ public class UiFixedPositionElement : UiElement
             return;
 
         var window = Resolve<IGameWindow>();
-        var position = new Vector3(window.UiToNorm(_extents.X, _extents.Y), 0);
-        var size = window.UiToNormRelative(_extents.Width, _extents.Height);
-
+        Rectangle[] places = _goesOn ? [_extents, .. PictureSides.Mirror(_extents)] : [_extents];
         bool lockWasTaken = false;
         var instances = _sprite.Lock(ref lockWasTaken);
         try
         {
-            instances[0] = new SpriteInfo(SpriteFlags.TopLeft, position, size, _sprite.Key.Texture.Regions[0]);
+            for (int i = 0; i < places.Length; i++)
+                instances[i] = new SpriteInfo(SpriteFlags.TopLeft, new Vector3(window.UiToNorm(places[i].X, places[i].Y), 0), window.UiToNormRelative(places[i].Width, places[i].Height), _sprite.Key.Texture.Regions[0]);
         }
         finally { _sprite.Unlock(lockWasTaken); }
     }

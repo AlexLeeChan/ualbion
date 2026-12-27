@@ -38,13 +38,9 @@ public class StreamingAudioSource : AudioSource
 
     public void CycleBuffers() // Must be called periodically if streaming
     {
-        if (State == SourceState.Playing != _playing)
-        {
-            if (_playing) Play();
-            else Pause();
-        }
-
-        while (BuffersProcessed > BufferCount / 2)
+        // If all of them have been played before we got here the source has stopped, and then buffers that have just been filled count
+        // as played too. So each one is only filled once.
+        for (int count = BuffersProcessed; count > 0; count--)
         {
             AL.SourceUnqueueBuffers(Source, _tempBufferIds);
 
@@ -52,6 +48,12 @@ public class StreamingAudioSource : AudioSource
             _buffers.First(x => x.Buffer == _tempBufferIds[0]).Update(_tempBuffer);
 
             AL.SourceQueueBuffers(Source, _tempBufferIds);
+        }
+
+        if (State == SourceState.Playing != _playing)
+        {
+            if (_playing) Play();
+            else Pause();
         }
     }
 

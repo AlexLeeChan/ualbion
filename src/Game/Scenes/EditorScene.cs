@@ -18,6 +18,6 @@ public class EditorScene : Container, IEditorScene
         AttachChild(new CameraMotion2D(Camera));
     }
 
-    protected override void Subscribed() => Raise(new PushInputModeEvent(InputMode.Editor));
+    protected override void Subscribing() => Raise(new PushInputModeEvent(InputMode.Editor));
     protected override void Unsubscribed() => Raise(new PopInputModeEvent());
 }

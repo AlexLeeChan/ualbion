@@ -57,6 +57,11 @@ public class MapNpc // 0xA = 10 bytes
 
     public TriggerTypes Triggers { get; set; }
     public NpcWaypoint[] Waypoints { get; set; }
+    /// <summary>
+    /// Where the walk of this person begins in the file of the map, 0 if it has none. The original writes that into its saved
+    /// games, and trusts it when it loads them.
+    /// </summary>
+    [JsonIgnore] public uint WaypointOffset { get; set; }
     public ushort Chain { get; set; }
     [JsonIgnore] public IEventNode Node { get; set; }
 

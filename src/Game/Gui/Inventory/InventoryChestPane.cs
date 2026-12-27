@@ -13,9 +13,13 @@ public class InventoryChestPane : UiElement
     const int InventoryHeight = 4;
 
     readonly ChestId _id;
+    readonly bool _isJunkPile;
+    bool _wasSeen;
     readonly UiSpriteElement _background;
+    readonly LogicalInventorySlot _gold;
+    readonly LogicalInventorySlot _food;
 
-    public InventoryChestPane(ChestId id)
+    public InventoryChestPane(ChestId id, bool isJunkPile = false)
     {
         On<InventoryChangedEvent>(e =>
         {
@@ -26,6 +30,7 @@ public class InventoryChestPane : UiElement
         });
 
         _id = id;
+        _isJunkPile = isJunkPile;
         _background = new UiSpriteElement(Base.Picture.OpenChestWithGold);
 
         var backgroundStack = new FixedPositionStacker();
@@ -39,23 +44,23 @@ public class InventoryChestPane : UiElement
             for (int i = 0; i < InventoryWidth; i++)
             {
                 int index = j * InventoryWidth + i;
-                slotsInRow[i] = new LogicalInventorySlot(new InventorySlotId(_id, (ItemSlotId)((int)ItemSlotId.Slot0 + index)));
+                slotsInRow[i] = new LogicalInventorySlot(new InventorySlotId(_id, (ItemSlotId)((int)ItemSlotId.Slot0 + index))) { IsJunkPile = isJunkPile };
             }
             slotSpans[j] = new HorizontalStacker(slotsInRow);
         }
 
         var slotStack = new VerticalStacker(slotSpans);
         var slotHalfFrame = new ButtonFrame(slotStack) {Theme = ButtonTheme.InventoryOuterFrame, Padding = -1 };
-        var goldButton = new LogicalInventorySlot(new InventorySlotId(_id, ItemSlotId.Gold));
-        var foodButton = new LogicalInventorySlot(new InventorySlotId(_id, ItemSlotId.Rations));
+        _gold = new LogicalInventorySlot(new InventorySlotId(_id, ItemSlotId.Gold)) { IsJunkPile = isJunkPile };
+        _food = new LogicalInventorySlot(new InventorySlotId(_id, ItemSlotId.Rations)) { IsJunkPile = isJunkPile };
 
         var takeAllButton =
             new Button(
                 (UiElement)new UiTextBuilder(TextId.From(Base.UAlbionString.TakeAll)).Center()
-            ).OnClick(() => Raise(new InventoryTakeAllEvent(_id)));
+            ).OnClick(() => Raise(new InventoryTakeAllEvent(new InventoryId(_id))));
 
         var header = new Header(Base.SystemText.Chest_Chest);
-        var moneyAndFoodStack = new HorizontalStacker(goldButton, takeAllButton, foodButton);
+        var moneyAndFoodStack = new HorizontalStacker(_gold, takeAllButton, _food);
 
         var stack = new VerticalStacker(
             header,
@@ -70,10 +75,21 @@ public class InventoryChestPane : UiElement
     void UpdateBackground()
     {
         var inv = Resolve<IGameState>().GetInventory(new InventoryId(_id));
-        _background.Id = inv == null || inv.IsEmpty 
+        _background.Id = _isJunkPile ? Base.Picture.LootPile : inv == null || inv.IsEmpty
             ? Base.Picture.OpenChest 
             : Base.Picture.OpenChestWithGold;
     }
 
-    protected override void Subscribed() => UpdateBackground();
+    protected override void Subscribed()
+    {
+        UpdateBackground();
+        if (!_isJunkPile || _wasSeen)
+            return;
+
+        // In a junk pile there is only a place for money and food when there is some at first
+        _wasSeen = true;
+        var inv = Resolve<IGameState>().GetInventory(new InventoryId(_id));
+        _gold.IsActive = inv?.Gold.Amount > 0;
+        _food.IsActive = inv?.Rations.Amount > 0;
+    }
 }

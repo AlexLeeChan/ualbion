@@ -16,6 +16,11 @@
 #define EF_SUPPRESS_LAYOUT 0x100U
 #define EF_FIXED_TIME_STEP 0x200U
 
+// SkyboxColourMode
+#define SKY_PALETTE 0x0U
+#define SKY_SHADE_PALETTE 0x1U
+#define SKY_TRUE_COLOUR 0x2U
+
 layout(set = 0, binding = 0) uniform _Shared {
     float uTime;
     uint uEngineFlags;
@@ -33,10 +38,25 @@ layout(set = 1, binding = 0) uniform _Camera {
     uint _globalInfo_pad1;
     vec2 uCameraLookDirection;
     vec2 uResolution;
+    vec4 uShade;
+    vec4 uShadeColor;
+    vec4 uShadeWalls;
 };
 
-layout(set = 2, binding = 0) uniform sampler uSampler; //!
-layout(set = 2, binding = 1) uniform texture2D uTexture; //!
+layout(set = 2, binding = 0) uniform texture2D uTexture; //!
+layout(set = 2, binding = 1) uniform sampler uSampler; //!
+layout(set = 2, binding = 2) uniform _Uniform {
+    float uYaw;
+    float uPicturesPerRadian;
+    float uHorizonRow;
+    float uPicturesPerSlope;
+    vec4 uFrame;
+    vec4 uOutside;
+    uint uColourMode;
+    uint _pad1;
+    uint _pad2;
+    uint _pad3;
+};
 
 // UAlbion.Core.Veldrid.Skybox.SkyboxIntermediate
 layout(location = 0) in vec2 iTexPosition;

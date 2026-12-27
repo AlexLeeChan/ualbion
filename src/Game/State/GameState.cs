@@ -6,13 +6,17 @@ using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Inv;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Assets.Save;
 using UAlbion.Formats.Assets.Sheets;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.MapEvents;
 using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game.Combat;
 using UAlbion.Game.Events;
+using UAlbion.Game.Events.Inventory;
 using UAlbion.Game.State.Player;
 using UAlbion.Game.Text;
 
@@ -24,6 +28,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     const int HoursPerDay = 24;
 
     readonly SheetApplier _sheetApplier;
+    readonly StatusConditionTicker _ticker;
     SavedGame _game;
     Party _party;
     CharacterSheet _leader;
@@ -42,6 +47,12 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     public DateTime Time => SavedGame.Epoch + (_game?.ElapsedTime ?? TimeSpan.Zero);
     public int HoursSinceResting => _game?.HoursSinceResting ?? 0;
+
+    const int PauseAfterFlight = 4;
+    long _pauseEnd; // In steps
+    long Step => Time.Ticks / (GameTime.SecondsPerStep * TimeSpan.TicksPerSecond);
+    public int MonsterPause => (int)Math.Clamp(_pauseEnd - Step, 0, PauseAfterFlight); // Scripts can also turn the clock back
+    public bool IsWaiting => _isSkippingTime;
     public IParty Party => _party;
     // Null-safe pre-load: UI events (portrait menus etc.) can fire before any game is loaded.
     public ICharacterSheet GetSheet(SheetId id) => _game != null && _game.Sheets.TryGetValue(id, out var sheet) ? sheet : null;
@@ -81,45 +92,42 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     public bool IsAutomapMarkerFound(int markerId) => _game?.IsAutomapMarkerFound(markerId) ?? false;
     public void SetAutomapMarkerFound(int markerId) => _game?.SetAutomapMarkerFound(markerId, true);
 
-    int PartySlotOf(PartyMemberId member)
-    {
-        var order = _party?.StatusBarOrder;
-        if (order == null)
-            return -1;
-        for (int i = 0; i < order.Count; i++)
-            if (order[i]?.Id == member)
-                return i;
-        return -1;
-    }
-
     public int GetActiveSpellPct(PartyMemberId member, int type)
-        => _game?.GetActiveSpellPct(PartySlotOf(member), type) ?? 0;
+        => _game?.GetActiveSpellPct(member.Id, type) ?? 0;
 
     public int GetActiveSpellHours(PartyMemberId member, int type)
-        => _game?.GetActiveSpellHours(PartySlotOf(member), type) ?? 0;
+        => _game?.GetActiveSpellHours(member.Id, type) ?? 0;
 
     public int AmbientLightSpellPct => _game?.GetAmbientLightPct() ?? 0;
-    public bool IsEventUsed(AssetId eventSetId, ActionEvent action) => _game.IsEventUsed(eventSetId, action);
+    public bool IsEventUsed(VisitedEvent visited) => _game.IsEventUsed(visited);
 
     public MapId MapId => _game.MapId;
+    public MapLightingMode MapLight => _game?.Light ?? MapLightingMode.AlwaysLight;
     public MapId MapIdForNpcs
     {
         get => _game.MapIdForNpcs;
         set => _game.MapIdForNpcs = value;
     }
 
+    readonly MapSounds _sounds;
+
     public GameState()
     {
         OnAsync<NewGameEvent>(e => NewGame(e.MapId, e.X, e.Y));
         OnAsync<SyntheticScenarioEvent>(e => BuildSyntheticScenario(e.Name));
         OnAsync<LoadGameEvent>(e => LoadGame(e.Id));
-        On<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
+        On<GameOverEvent>(_ => _isOver = true);
+        On<StoryEndedEvent>(_ => _isOver = true);
+        OnAsync<SaveGameEvent>(e => SaveGame(e.Id, e.Name, e.IsAutomatic));
         On<FastClockEvent>(e => TickCount += e.Frames);
+        On<MonstersPauseEvent>(_ => _pauseEnd = Step + PauseAfterFlight);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
         On<SetTimeEvent>(e => _game.ElapsedTime = e.Time - SavedGame.Epoch);
-        On<EventVisitedEvent>(e => _game?.UseEvent(e.Id, e.Action));
+        On<EventVisitedEvent>(e => _game?.UseEvent(e.Visited));
         On<LoadMapEvent>(OnLoadMap);
+        On<MapLightingEvent>(OnMapLighting);
         On<SwitchEvent>(OnSwitch);
+        On<ClearQuestBitEvent>(e => _game.SetSwitch(e.QuestId, false));
         On<TickerEvent>(OnTicker);
         // word_known map event: mark a keyword discovered so it carries to other NPCs.
         On<WordKnownEvent>(e =>
@@ -137,14 +145,12 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                     break;
             }
         });
-        On<ModifyDaysEvent>(OnModifyDays);
-        On<ModifyHoursEvent>(OnModifyHours);
+        OnAsync<ModifyDaysEvent>(OnModifyDays);
+        OnAsync<ModifyHoursEvent>(OnModifyHours);
         On<ModifyMTicksEvent>(OnModifyMTicks);
-        On<TrapEvent>(OnTrap);
-        On<RestEvent>(OnRest);
-        // pause (map opcode 0x1A, RE docs/re/RE_MISC7.md §C): block the chain for Length/60 seconds
-        // (the byte is 1/60 s system-timer ticks; 0 = wait for input, approximated as a beat).
-        OnAsync<PauseEvent>(e => RaiseA(new WallClockTimerEvent(e.Length == 0 ? 0.5f : e.Length / 60.0f)));
+        OnAsync<TrapEvent>(OnTrap);
+        // In 1/60 s, 0 = until the player clicks or presses a key (Pause_event)
+        OnAsync<PauseEvent>(e => e.Length == 0 ? RaiseA(new WaitForClickEvent()) : RaiseA(new WallClockTimerEvent(e.Length / 60.0f)));
         // clone_automap (0x10): copy one map's automap discovery bytes onto another — used
         // when a map has pre/post-event variants so exploration carries across the swap.
         On<CloneAutomapEvent>(e =>
@@ -155,14 +161,36 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 _game.Automaps[new AutomapId(e.To.Id)] = (byte[])bytes.Clone();
             else
                 Info($"[CloneAutomap] no discovery data for {e.From}, nothing to copy to {e.To}");
+
+            // What has been changed for good, and the points one can travel to. The original also copies who is absent and which chains
+            // are off, but from and to the wrong maps, see MapFlagRepair. So nothing of that has ever been seen, and we leave it.
+            // It also copies the first events of changed chains as they are, but on the other map they have other numbers.
+            var (before, afterwards) = (Assets.LoadMap(e.From) as BaseMapData, Assets.LoadMap(e.To) as BaseMapData);
+            foreach (var change in _game.PermanentMapChanges.Where(x => x.MapId == e.From).ToList())
+            {
+                var value = change.ChangeType == IconChangeType.Chain && before != null && afterwards != null && !ReadVar(V.User.Debug.OriginalFaults)
+                    ? ChainChangeRepair.GetSameChain(before, afterwards, change.Value)
+                    : change.Value;
+                _game.PermanentMapChanges.Update(e.To, change.X, change.Y, change.ChangeType, change.Layers, value);
+            }
+
+            if (Assets.LoadMap(e.From) is MapData3D from && Assets.LoadMap(e.To) is MapData3D to)
+                foreach (var point in from.Automap)
+                    if (to.Automap.Find(p => p.X == point.X && p.Y == point.Y) is { } same)
+                        _game.SetAutomapMarkerFound(same.MarkerId, _game.IsAutomapMarkerFound(point.MarkerId));
         });
         OnAsync<PartyWaitEvent>(OnWait);
+        OnAsync<RestEvent>(OnRest);
+        OnAsync<SleepAtInnEvent>(e => MakeCamp(0, e.Percent));
         On<HourElapsedEvent>(_ => ProcessHourElapsed());
+        On<SetCombatLootEvent>(e => _loot = e.Loot);
+        On<HealEvent>(Heal);
+        On<RecuperateEvent>(e => Recuperate(e.MemberId, e.Percent));
         On<ResetFatigueEvent>(_ => { if (_game != null) _game.HoursSinceResting = 0; }); // Recuperation = magical full rest
         On<AddActiveSpellEvent>(e =>
         {
             // Write-once while empty (fcn.000607da) — re-casts on an active entry do nothing.
-            _game?.TryAddActiveSpell(PartySlotOf(e.MemberId), e.EntryType, e.Hours, e.Percent);
+            _game?.TryAddActiveSpell(e.MemberId.Id, e.EntryType, e.Hours, e.Percent);
         });
         On<AddAmbientLightSpellEvent>(e =>
         {
@@ -175,18 +203,22 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<ModifyNpcOffEvent>(e => _game.SetNpcDisabled(e.Map, e.NpcNum, SetFlag(e.Operation, _game.IsNpcDisabled(e.Map, e.NpcNum))));
         On<NpcOffEvent>(e => _game.SetNpcDisabled(MapId.None, e.NpcNum, true));
         On<NpcOnEvent>(e => _game.SetNpcDisabled(MapId.None, e.NpcNum, false));
-        // execute (RE docs/re/RE_OPCODES_FLAGS.md, 0x3b78f): enable/disable the active NPC — Unk1!=0
-        // enables, ==0 disables. Best-effort: resolve the NPC index from the event source's
-        // AssetId (the chain's NPC). Direct call (not Raise) since Raise skips our own handler.
-        On<ExecuteEvent>(OnExecute);
         On<SetChestOpenEvent>(e => _game.SetChestOpen(e.Chest, SetFlag(e.Operation, _game.IsChestOpen(e.Chest))));
         On<SetDoorOpenEvent>(e => _game.SetDoorOpen(e.Door, SetFlag(e.Operation, _game.IsDoorOpen(e.Door))));
         // The data-change family is a set of sibling classes (one per ChangeProperty kind),
         // not subclasses of DataChangeEvent — each needs its own subscription or script
         // events like change_status / change_attribute silently do nothing.
-        On<DataChangeEvent>(OnDataChange);
+        OnAsync<DataChangeEvent>(e =>
+        {
+            OnDataChange(e);
+            return e.ChangeProperty == ChangeProperty.Experience ? CheckLevels() : AlbionTask.CompletedTask;
+        });
         On<ChangeStatusEvent>(OnDataChange);
-        On<ChangeItemEvent>(OnDataChange);
+        OnAsync<ChangeItemEvent>(e =>
+        {
+            OnDataChange(e);
+            return Resolve<IGiftManager>().Tell();
+        });
         On<ChangeAttributeEvent>(OnDataChange);
         On<ChangeSkillEvent>(OnDataChange);
         On<ChangeLanguageEvent>(OnDataChange);
@@ -196,28 +228,33 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<SetContextEvent>(OnSetContext);
 
         AttachChild(new InventoryManager(GetWriteableInventory, GetItem));
+        AttachChild(new GiftManager(GetWriteableInventory, GetItem));
         _sheetApplier = AttachChild(new SheetApplier());
-        AttachChild(new StatusConditionTicker());
-        AttachChild(new LeaderIncapacityWatcher());
-        AttachChild(new UAlbion.Game.Audio.AmbientSoundManager());
-
-        // Populate the spell-effect registry. Currently only Dji-Kas heal-status spells (16..19)
-        // are implemented — every other spell still falls through to the registry's "Failed"
-        // default which makes the caster spend AP without an effect (matches the original
-        // engine's no-op behaviour better than crashing). Add new schools here as they're
-        // reverse-engineered (see docs/re/RE_COMBAT.md → Phase 3.x).
-        UAlbion.Game.Combat.SpellEffectRegistry.Clear();
-        UAlbion.Game.Combat.Spells.DjiKasSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.DjiKantosSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.DruidSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.OquloKamulosSpells.RegisterAll();
-        UAlbion.Game.Combat.Spells.ZombieMagicSpells.RegisterAll();
+        _ticker = AttachChild(new StatusConditionTicker(() => GrowsTired));
+        AttachChild(new LeaderSelector());
+        _sounds = AttachChild(new MapSounds());
     }
 
     void OnLoadMap(LoadMapEvent e)
     {
-        if (_game != null)
-            _game.MapId = e.MapId;
+        if (_game == null)
+            return;
+
+        SetMap(e.MapId);
+        _pauseEnd = 0; // The monsters of another map know nothing of it
+    }
+
+    void SetMap(MapId mapId)
+    {
+        _game.MapId = mapId;
+        _game.Light = Assets.LoadMap(mapId)?.LightingMode ?? MapLightingMode.AlwaysLight;
+    }
+
+    // Stays in force until the party leaves the map
+    void OnMapLighting(MapLightingEvent e)
+    {
+        _game.Light = (MapLightingMode)e.LightLevel;
+        Raise(new DungeonLightChangedEvent());
     }
 
     void OnSwitch(SwitchEvent e)
@@ -237,64 +274,79 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         _game.Tickers[e.TickerId] = (byte)e.Operation.Apply(curValue, e.Amount, 0, 255);
     }
 
-    // World trap tile (RE docs/re/RE_OPCODES_WORLD.md, handler 0x3aa35). Per affected member: a gender
-    // filter (Unk2 bitmask), a Luck save that avoids the trap entirely, then on failure inflict
-    // condition Unk1 (bit index, >=12 = none) and RandomVary(Unk6) LP damage. Unconscious skipped.
-    void OnExecute(ExecuteEvent e)
-    {
-        if (Context is not EventContext c || c.Source == null || _game?.Npcs == null)
-            return;
-        var npcId = c.Source.AssetId;
-        int index = -1;
-        for (int i = 0; i < _game.Npcs.Length; i++)
-            if (_game.Npcs[i] != null && _game.Npcs[i].Id == npcId) { index = i; break; }
-        if (index < 0)
-            return; // not NPC-sourced (e.g. tile-triggered) — can't resolve the active NPC
-        _game.SetNpcDisabled(MapId.None, (byte)index, e.Unk1 == 0); // Unk1==0 → disable, else enable
-    }
-
-    void OnTrap(TrapEvent e)
-    {
-        var party = TryResolve<IParty>();
-        var rng = TryResolve<IRandom>();
-        if (party == null || rng == null)
-            return;
-
-        IEnumerable<IPlayer> targets = e.Unk3 switch
+    /// <summary>
+    /// The members of the party that a trap is aimed at, before looking at their gender and state.
+    /// </summary>
+    internal static IEnumerable<PartyMemberId> GetTrapTargets(TrapEvent e, IEnumerable<PartyMemberId> party, PartyMemberId leader) =>
+        e.Target switch
         {
-            1 => party.StatusBarOrder,                                       // whole party
-            2 => party.StatusBarOrder.Where((_, i) => i == e.Unk5),          // specific slot
-            _ => party.Leader == null ? [] : new[] { party.Leader }          // leader / active
+            TrapTarget.Leader => leader.IsNone ? [] : [leader],
+            TrapTarget.Party => party,
+            TrapTarget.Member => party.Where(x => x.Id == e.MemberNumber), // Not the place in the status bar
+            _ => []
         };
 
-        foreach (var member in targets)
+    // Everyone the trap is meant for tries his luck, those who fail get the condition and the damage.
+    // The result for the following events is whether the trap found a victim at all, lucky or not.
+    async AlbionTask OnTrap(TrapEvent e)
+    {
+        var context = Context as EventContext;
+        if (context != null)
+            context.LastEventResult = false;
+
+        if (_party == null)
+            return;
+
+        var rng = Resolve<IRandom>();
+        var ids = _party.StatusBarOrder.Select(x => x.Id).ToList();
+        foreach (var id in GetTrapTargets(e, ids, _party.Leader.Id).ToList())
         {
-            var combat = member?.Effective?.Combat;
-            if (combat == null)
+            var member = _party[id];
+            var sheet = GetSheet(id.ToSheet());
+            if (member == null || sheet == null)
                 continue;
-            if ((e.Unk2 & (1 << (int)member.Effective.Gender)) == 0)         // gender filter
+
+            if ((e.GenderMask & (1 << (int)sheet.Gender)) == 0)
                 continue;
-            if ((combat.Conditions & PlayerConditions.Unconscious) != 0)     // already down
+
+            if ((sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0)
                 continue;
+
+            if (context != null)
+                context.LastEventResult = true;
 
             int luck = member.Effective.Attributes?.Luck?.Current ?? 0;
             if (UAlbion.Game.Combat.DamageCalculator.PercentRoll(luck, rng.Generate(100)))
-                continue; // lucky escape
-
-            var target = new TargetId(AssetType.PartyMember, member.Id.Id);
-            if (e.Unk1 < 12)
-                Raise(new ChangeStatusEvent(target, (PlayerCondition)e.Unk1, NumericOperation.SetToMaximum));
-            if (e.Unk6 > 0)
             {
-                int dmg = UAlbion.Game.Combat.DamageCalculator.VaryDamage(e.Unk6, rng.Generate(51));
-                if (dmg > 0)
-                    Raise(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)Math.Min(ushort.MaxValue, dmg)));
+                OnSetContext(new SetContextEvent(ContextType.Subject, id));
+                await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_XWasLuckyAndEscapedTheTrap));
+                continue;
             }
+
+            // Note: Raise doesn't reach our own handlers, so these have to be called directly
+            var target = (TargetId)id;
+            if (e.Condition <= (byte)PlayerCondition.Irritated)
+                OnDataChange(new ChangeStatusEvent(target, (PlayerCondition)e.Condition, NumericOperation.SetToMaximum));
+
+            if (e.Damage > 0)
+            {
+                int damage = UAlbion.Game.Combat.DamageCalculator.VaryDamage(e.Damage, rng.Generate(51));
+                if (damage > 0)
+                    OnDataChange(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)Math.Min(ushort.MaxValue, damage)));
+            }
+
+            // Changing the data clears the result
+            if (context != null)
+                context.LastEventResult = true;
         }
     }
 
-    void OnModifyDays(ModifyDaysEvent e) // Only SetAmount + AddAmount
+    // Whoever changes the time makes everybody forget how tired he was
+    void ForgetTiredness() => _game.HoursSinceResting = 0;
+
+    async AlbionTask OnModifyDays(ModifyDaysEvent e) // Only SetAmount + AddAmount
     {
+        ForgetTiredness();
         switch (e.Operation)
         {
             case NumericOperation.SetAmount:
@@ -309,13 +361,14 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             case NumericOperation.AddAmount:
                 // Was `for (i < Amount) AdvanceTimeInHours(Amount * HoursPerDay)` — advanced
                 // Amount² days instead of Amount.
-                AdvanceTimeInHours(e.Amount * HoursPerDay);
+                await AdvanceTimeInHours(e.Amount * HoursPerDay);
                 break;
         }
     }
 
-    void OnModifyHours(ModifyHoursEvent e) // Only SetAmount + AddAmount
+    async AlbionTask OnModifyHours(ModifyHoursEvent e) // Only SetAmount + AddAmount
     {
+        ForgetTiredness();
         switch (e.Operation)
         {
             case NumericOperation.SetAmount:
@@ -327,13 +380,14 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             case NumericOperation.AddAmount:
                 // AdvanceTimeInHours already adds the hours — the extra ElapsedTime add here
                 // doubled every time advance (rest for 8h moved the clock 16h).
-                AdvanceTimeInHours(e.Amount);
+                await AdvanceTimeInHours(e.Amount);
                 break;
         }
     }
 
     void OnModifyMTicks(ModifyMTicksEvent e) // Only SetAmount + AddAmount
     {
+        ForgetTiredness();
         switch (e.Operation)
         {
             case NumericOperation.SetAmount:
@@ -390,37 +444,46 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
     }
 
-    void AdvanceTimeInHours(int hours)
+    bool _isSkippingTime;
+
+    /// <summary>Nobody gets tired while he sleeps or waits, nor in the spaceship.</summary>
+    bool GrowsTired => !_isSkippingTime && ((TryResolve<IMapManager>()?.Current?.MapData as BaseMapData)?.Flags & MapFlags.TorontoAutomap) is not > 0;
+
+    async AlbionTask AdvanceTimeInHours(int hours)
     {
+        var game = _game;
+        var map = MapId;
+        _isSkippingTime = true;
         // The original advances bulk time (rest, wait, inn stays) through the normal
         // hour tick (fcn.000439b3), so the per-hour processing — EveryHour map event
         // chains, the poison drain, the fatigue counter, dungeon light decay — runs for
         // every hour skipped. GameClock only detects hour crossings from incremental
         // frame time, so we fire the events here. (No double-fire: GameClock re-reads
         // state.Time each frame, so it never sees the jump as a crossing.)
-        for (int i = 0; i < hours; i++)
+        // What an hour brings is over before the next one begins. If it leads the party to another map,
+        // e.g. to the feast in the town hall, then nobody waits or sleeps any longer.
+        for (int i = 0; i < hours && _game == game && MapId == map && !_isOver; i++)
         {
             var before = Time;
             _game.ElapsedTime += TimeSpan.FromHours(1);
-            // STATE-01: EventExchange.Raise skips the sender's OWN subscriptions, so GameState's
-            // per-hour handler (fatigue + spell-duration decay) never ran for bulk-advanced hours.
-            // Invoke it directly, and BEFORE the Raise: in the natural GameClock path the parent's
-            // handler runs before child subscribers (StatusConditionTicker), so the fatigue counter
-            // must already be incremented when the ticker reads it — raising first made the 48h
-            // exhaustion check permanently one hour late on bulk advances.
-            ProcessHourElapsed();
-            Raise(HourElapsedEvent.Instance);
-            if (Time.Date != before.Date)
-                Raise(DayElapsedEvent.Instance);
+            ProcessHourElapsed(); // RaiseA skips the handlers of the sender
+            await RaiseA(HourElapsedEvent.Instance);
+            if (_game == game && Time.Date != before.Date)
+                await RaiseA(DayElapsedEvent.Instance);
         }
+
+        if (_game == game) // Otherwise somebody has loaded another game meanwhile, and it may be waiting as well
+            _isSkippingTime = false;
     }
 
     void ProcessHourElapsed()
     {
         if (_game == null) return;
-        if (_game.HoursSinceResting < ushort.MaxValue) _game.HoursSinceResting++; // fatigue clock (rest resets it)
-        _game.TickActiveSpells(); // shield/light entries decay hourly (fcn.000605ed)
         BurnTorches();
+        _game.TickActiveSpells();
+        if (GrowsTired && _game.HoursSinceResting < ushort.MaxValue)
+            _game.HoursSinceResting++;
+        _ticker.OnHour();
     }
 
     // Torch burn (RE docs/re/RE_MISC7.md §D, fcn.00049584): once per hour, decrement the charge byte
@@ -510,8 +573,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     {
         if (e.Target == Base.Target.Everyone)
         {
-            foreach (var member in _party.StatusBarOrder.Select(x => _game.Sheets[x.Id.ToSheet()]))
-                _sheetApplier.Apply(e, member);
+            foreach (var member in _party.StatusBarOrder.Select(x => _game.Sheets[x.Id.ToSheet()]).ToList())
+                Apply(e, member);
             return;
         }
 
@@ -519,10 +582,76 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (target == null)
         {
             Warn($"Could not resolve target {e.Target} when executing \"{e}\"");
+            if (Context is EventContext context)
+                context.LastEventResult = false;
             return;
         }
 
-        _sheetApplier.Apply(e, target);
+        Apply(e, target);
+    }
+
+    // Everything that happens to somebody of the party can be seen: the points in a number on his portrait, a new condition
+    // as a text
+    void Apply(IDataChangeEvent e, CharacterSheet sheet, int? number = null)
+    {
+        int life = sheet.Combat.LifePoints.Current;
+        var conditions = sheet.Combat.Conditions;
+        _sheetApplier.Apply(e, sheet);
+
+        var member = _party?.StatusBarOrder.FirstOrDefault(x => x.Id.ToSheet() == sheet.Id);
+        if (member == null)
+            return;
+
+        bool hasFallenOrRisen = ((conditions ^ sheet.Combat.Conditions) & PlayerConditions.Unconscious) != 0;
+        int change = number ?? sheet.Combat.LifePoints.Current - life;
+        if (change != 0 && !hasFallenOrRisen)
+            Raise(new LifePointsChangedEvent(member.Id, change));
+
+        var news = sheet.Combat.Conditions & ~conditions;
+        if (news == 0 || TryResolve<ICombatManager>()?.IsFighting == true) // A fight tells everything itself
+            return;
+
+        OnSetContext(new SetContextEvent(ContextType.Subject, member.Id));
+        foreach (var condition in Enum.GetValues<PlayerCondition>().Where(x => (news & x.ToFlag()) != 0))
+            Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((Base.SystemText)((int)Base.SystemText.Condition_XIsUnconscious + (int)condition))));
+    }
+
+    /// <summary>As soon as anybody gets experience everybody is looked at. Whoever is unconscious has to wait for the next time.</summary>
+    async AlbionTask CheckLevels()
+    {
+        var tf = Resolve<ITextFormatter>();
+        foreach (var member in _party.StatusBarOrder.Where(x => (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0).ToList())
+        {
+            if (!_game.Sheets.TryGetValue(member.Id.ToSheet(), out var sheet) || SheetApplier.TryRaiseLevel(sheet, member.Effective.Attributes.Intelligence.Current) is not { } training)
+                continue;
+
+            Raise(new InventoryChangedEvent(new InventoryId(sheet.Id)));
+            Raise(new SheetChangedEvent(sheet.Id));
+            Info($"{sheet.Id} is on level {sheet.Level} now");
+
+            var name = Assets.LoadCharacterName(sheet);
+            var (life, attacks) = (sheet.Combat.LifePoints.Max, sheet.Combat.ActionPoints);
+            await Tell(sheet.Magic.SpellClasses != 0
+                ? tf.Format(Base.SystemText.Misc_XHasReachedLevelNLifePointsNSpellPointsNAdditionalTrainingPointsNAttacksPerRoundN, name, sheet.Level, life, sheet.Magic.SpellPoints.Max, training, attacks)
+                : tf.Format(Base.SystemText.Misc_XHasReachedLevelNLifePointsNAdditionalTrainingPointsNAttacksPerRoundN, name, sheet.Level, life, training, attacks));
+
+            if (SheetApplier.IsAtTheTop(sheet))
+                await Tell(tf.Format(Base.SystemText.Misc_XHasReachedTheMaximumCharacterLevel, name));
+        }
+    }
+
+    AlbionTask Tell(IText text) => WithFrozenClock(this, x => x.RaiseA(new ShowMessageEvent(text)));
+
+    void Heal(HealEvent e)
+    {
+        if (e.Amount == 0 || !_game.Sheets.TryGetValue(e.MemberId.ToSheet(), out var sheet))
+            return;
+
+        // This wakes also somebody who has all of his life. No number is shown then
+        bool wasDown = (sheet.Combat.Conditions & PlayerConditions.Unconscious) != 0;
+        Apply(new DataChangeEvent(e.MemberId, ChangeProperty.Health, NumericOperation.AddAmount, e.Amount), sheet, wasDown ? 0 : e.Amount);
+        if (wasDown)
+            Apply(new ChangeStatusEvent(e.MemberId, PlayerCondition.Unconscious, NumericOperation.SetToMinimum), sheet);
     }
 
 
@@ -548,6 +677,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 break;
             case InventoryType.Chest: _game.Inventories.TryGetValue(id.ToAssetId(), out inventory); break;
             case InventoryType.Merchant: _game.Inventories.TryGetValue(id.ToAssetId(), out inventory); break;
+            case InventoryType.CombatLoot: return _loot;
             default:
                 throw new InvalidOperationException($"Unexpected inventory type requested: \"{id.Type}\"");
         }
@@ -558,10 +688,27 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     ItemData GetItem(ItemId id) => Assets.LoadItemStrict(id);
 
     public int TickCount { get; private set; }
-    public bool Loaded => _game != null;
+    public bool Loaded => _game != null && !_isOver;
+    bool _isOver; // The party was defeated
+
+    public int Session { get; private set; }
+    Inventory _loot;
+    void EndSession()
+    {
+        _loot = null;
+        Session++;
+        _isSkippingTime = false; // Whoever was waiting never finishes it
+        Raise(new SessionEndingEvent());
+    }
+
+    public bool CanSave =>
+        Loaded
+        && TryResolve<ICombatManager>()?.IsFighting != true
+        && TryResolve<IEventManager>() is not { Contexts.Count: > 0 };
 
     AlbionTask NewGame(MapId mapId, ushort x, ushort y)
     {
+        EndSession();
         Raise(new ReloadAssetsEvent()); // Make sure we don't end up with cached assets from the last game.
         _game = new SavedGame
         {
@@ -573,6 +720,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             ActiveMembers = { [0] = Base.PartyMember.Tom },
             CombatPositions = { [0] = 1 } // Tom starts off in the second position
         };
+        SetMap(mapId);
 
         LoadAllSheetsAndInventories(_game);
         return InitialiseGame();
@@ -613,6 +761,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
     async AlbionTask BuildSyntheticScenarioCore(SyntheticScenario spec)
     {
+        EndSession();
         Raise(new ReloadAssetsEvent());
         _game = new SavedGame
         {
@@ -622,6 +771,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             PartyX = spec.X ?? 1,
             PartyY = spec.Y ?? 1,
         };
+        SetMap(spec.Map);
 
         if (spec.Party == null || spec.Party.Count == 0)
         {
@@ -686,6 +836,15 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         return pathResolver.ResolvePath($"$(SAVES)/SAVE.{id:D3}");
     }
 
+    static int GetFormat(string path)
+    {
+        if (!File.Exists(path))
+            return 0;
+
+        using var file = File.OpenRead(path);
+        return SavedGame.ReadMark(file);
+    }
+
     AlbionTask LoadGame(ushort id)
     {
         // A corrupt / truncated save must not take the whole game down (serdes throws on
@@ -694,22 +853,45 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         SavedGame loaded;
         try
         {
-            loaded = Assets.LoadSavedGame(IdToPath(id));
+            var path = SavedGameInfo.Mend(Resolve<IFileSystem>(), Assets, IdToPath(id), x => Warn(x));
+            if (GetFormat(path) is var format && format > SavedGame.CurrentMark) // Before anything of it is read
+                return RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.NewerSavedGame, $"{format}", $"{SavedGame.CurrentMark}")));
+
+            loaded = Assets.LoadSavedGame(path);
+            if (loaded == null && Resolve<IFileSystem>().FileExists(IdToPath(id)))
+                throw new FormatException("see above");
         }
         catch (Exception ex)
         {
-            // No dedicated SYSTEXTS entry exists for this (the original never guarded it);
-            // the log line is the surface. The current game state is left untouched.
+            // The original never guarded it. The current game state is left untouched
             Error($"Failed to load save {id}: corrupt or unreadable save file ({ex.Message})");
-            return AlbionTask.CompletedTask;
+            return RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.DamagedSavedGame, $"{id}")));
         }
 
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
+        if (ChainChangeRepair.Repair(loaded, Assets) is { } chains) // First, as all of them look at the mark
+            Info(chains);
+        if (SpellNumberRepair.Repair(loaded, Assets, Resolve<ISpellManager>()) is { } spells)
+            Info(spells);
+        if (MapFlagRepair.Repair(loaded, Assets) is { } report)
+            Info(report);
+        if (HiddenTailRepair.Repair(loaded) is { } tails)
+            Info(tails);
+
+        EndSession();
         _game = loaded;
+        bool isComplete = _game.ActiveMember != 0;
+        _game.CloseGapsInParty();
+        if (!isComplete) // See SavedGame.ActiveMember
+        {
+            SetMap(_game.MapId);
+            Array.Clear(_game.ActiveSpells);
+        }
+
         LoadDiscoveredWords(IdToPath(id));
-        return InitialiseGame();
+        return InitialiseGame(true);
     }
 
     // Discovered conversation words are runtime-only in the original (the savegame has no field for
@@ -746,27 +928,10 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         catch (Exception ex) { Error($"[words] sidecar write failed: {ex.Message}"); }
     }
 
-    /// <summary>
-    /// Any active hostile monster party on the current map blocks resting and waiting
-    /// (the original's global 0x15cc5a, "It's too dangerous here", SYSTEXTS 601).
-    /// </summary>
-    bool HostileMonstersOnMap()
-    {
-        if (_game?.Npcs == null)
-            return false;
-        for (int i = 0; i < _game.Npcs.Length; i++)
-        {
-            var npc = _game.Npcs[i];
-            if (npc == null || npc.Id.Type != AssetType.MonsterGroup)
-                continue;
-            if (_game.IsNpcDisabled(MapId.None, (byte)i))
-                continue;
-            return true;
-        }
-        return false;
-    }
+    /// <summary>Whoever is being watched by a monster can neither rest nor wait. Those that are somewhere else on the map don't matter (Monster_is_watching)</summary>
+    bool IsPartyWatched => TryResolve<IMapManager>()?.Current?.IsPartyWatched == true;
 
-    void OnRest(RestEvent e)
+    async AlbionTask OnRest(RestEvent e)
     {
         if (_game == null || _party == null)
             return;
@@ -775,7 +940,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
         // RE'd rest gating (docs/re/RE_COMBAT.md "Placeholder formulas" item 3): ALL the gates
         // live in the map-menu popup builder (0x2204e), not the executor — map RestMode
-        // (mapFlags & 0xC), active hostile monsters ("too dangerous", 601) and the
+        // (mapFlags & 0xC), a monster that sees the party ("too dangerous", 601) and the
         // 3-hour fatigue check ("nobody is tired", 603) only apply to the map-menu rest
         // (hours == 0). Explicit-hour rests (inn SleepInRoom, scripts) run the executor
         // directly like the original's 0x68b05.
@@ -791,7 +956,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 return;
             }
 
-            if (HostileMonstersOnMap())
+            if (IsPartyWatched)
             {
                 Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.MapPopup_ItsTooDangerousHere)));
                 return;
@@ -802,123 +967,110 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
                 Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_NobodyInThePartyIsTired)));
                 return;
             }
+
+            if (!await RaiseQueryA(new YesNoPromptEvent((TextId)Base.SystemText.MapPopup_ReallyRest)))
+                return;
         }
 
-        // Duration (executor 0x68b05): dungeons — and daytime hours [4, 19) anywhere —
-        // rest a flat 8 hours (msg 605); otherwise rest till dawn, landing on 07:00
-        // (msg 604). An explicit hour count (inn) is used as-is.
-        int hours = e.Hours;
-        bool tillDawn = false;
-        if (!explicitHours)
+        await MakeCamp(e.Hours, null);
+    }
+
+    // Some people have plans of their own for the night, e.g. Sira and Mellthas
+    AlbionTask MakeCamp(int hours, int? innPercent) =>
+        Resolve<IEventActionManager>().Perform(new EventAction(ActionType.PartySleeps)
         {
-            int hour = Time.Hour;
-            if (restMode == UAlbion.Formats.Assets.Maps.RestMode.RestEightHours || (hour >= 4 && hour < 19))
+            Deed = async () =>
             {
-                hours = 8;
-                Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_ThePartyRestsForEightHours)));
+                await SpendNight(hours, innPercent);
+                return true;
             }
-            else
-            {
-                hours = hour < 4 ? 7 - hour : 31 - hour;
-                tillDawn = true; // lands ON 07:00 — the whole-hour advance alone keeps the minute offset
-                Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_ThePartyRestsTillDawn)));
-            }
-        }
+        }).AsUntyped;
 
-        // Recovery is applied BEFORE the clock advance (RE 5C: the executor heals first,
-        // then fcn.000439b3 ticks the hours — poison etc drain from the healed totals).
-        // NOTE: handler methods are called directly rather than Raise() — the exchange
-        // skips a sender's own subscriptions, and GameState owns all of them.
+    // The quality of the bed is only given at an inn. There nobody needs his rations.
+    async AlbionTask SpendNight(int hours, int? innPercent)
+    {
+        if (_game == null || _party == null)
+            return;
+
+        var picture = AttachChild(new Gui.RestingScreen());
+        try { await Sleep(hours, innPercent); }
+        finally { picture.Remove(); }
+    }
+
+    async AlbionTask Sleep(int hours, int? innPercent)
+    {
+        // Nobody is exhausted any more, so the illness and the recovery work with the old values
         foreach (var member in _party.StatusBarOrder)
+            OnDataChange(new ChangeStatusEvent(member.Id, PlayerCondition.Exhausted, NumericOperation.SetToMinimum));
+
+        if (hours <= 0) // Scripts can say how long
         {
-            if (member == null) continue;
-            var target = member.Id;
-            var sheet = GetSheet(member.Id.ToSheet());
-            if (sheet == null) continue;
+            var restMode = TryResolve<IMapManager>()?.Current?.MapData?.RestMode ?? RestMode.RestEightHours;
+            hours = ServiceRules.SleepingTime(Time.Hour, restMode == RestMode.RestEightHours, out bool tillDawn);
+            await RaiseA(new ShowMessageEvent(tillDawn ? Base.SystemText.Rest_ThePartyRestsTillDawn : Base.SystemText.Rest_ThePartyRestsForEightHours));
+        }
 
-            // Exhaustion cured FIRST (executor order) so the recovery below uses the
-            // restored Stamina/MagicTalent values, like the original.
-            OnDataChange(new ChangeStatusEvent(target, PlayerCondition.Exhausted, NumericOperation.SetToMinimum));
+        foreach (var member in _party.StatusBarOrder.ToList())
+            await SufferFromIllness(member.Id);
 
-            // 2 rations per member; a member with no food doesn't recover.
-            if (sheet.Inventory?.Rations == null || sheet.Inventory.Rations.Amount < 2)
+        // They eat what they have together. If it isn't enough, the last ones get nothing and don't recover.
+        int food = _party.StatusBarOrder.Sum(x => x.Effective.Inventory.Rations.Amount), eaten = 0;
+        foreach (var member in _party.StatusBarOrder.ToList())
+        {
+            if (innPercent == null && food - eaten < ServiceRules.RationsPerNight)
             {
-                Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Rest_XCannotRecuperateHeHasNoFoodLeft, sheet.GetName(ReadVar(V.User.Gameplay.Language)))));
+                OnSetContext(new SetContextEvent(ContextType.Subject, member.Id));
+                var text = Resolve<ITextFormatter>().Format(Base.SystemText.Rest_XCannotRecuperateHeHasNoFoodLeft, Assets.LoadCharacterName(member.Effective));
+                await RaiseA(new ShowMessageEvent(text));
                 continue;
             }
-            OnDataChange(new DataChangeEvent(target, ChangeProperty.Food, NumericOperation.SubtractAmount, 2));
 
-            // RestoreSlot fcn.00068d2f (pct=50): LP += max(1, MaxLP*pct/100) + Stamina/15;
-            // the SP line only runs `if spellcaster` (spell-class byte != 0) — same gate as
-            // level-up SP (docs/re/RE_COMBAT.md:1978). Clamping makes the gate invisible for MaxSP=0
-            // members, but keep it byte-exact.
-            int lpGain = Math.Max(1, (sheet.Combat?.LifePoints?.Max ?? 0) / 2) + (sheet.Attributes?.Stamina?.Current ?? 0) / 15;
-            int spGain = sheet.Magic?.SpellClasses != 0 && sheet.Magic?.SpellPoints != null
-                ? Math.Max(1, sheet.Magic.SpellPoints.Max / 2) + (sheet.Attributes?.MagicTalent?.Current ?? 0) / 15
-                : 0;
-
-            if (lpGain > 0)
-                OnDataChange(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.AddAmount, (ushort)Math.Min(ushort.MaxValue, lpGain)));
-            if (spGain > 0)
-                OnDataChange(new DataChangeEvent(target, ChangeProperty.Mana, NumericOperation.AddAmount, (ushort)Math.Min(ushort.MaxValue, spGain)));
+            if (innPercent == null)
+                eaten += ServiceRules.RationsPerNight;
+            Recuperate(member.Id, innPercent ?? ServiceRules.CampRecoveryPercent);
         }
 
-        // STATE-01: zero the fatigue counter BEFORE advancing the clock. AdvanceTimeInHours
-        // raises HourElapsedEvent per hour, and StatusConditionTicker reads HoursSinceResting;
-        // if the stale pre-rest value (>48) is still set during the rest's own hour ticks it
-        // re-applies Exhausted and drains LP, undoing the cure/heal above. The original zeroes
-        // on both sides, so we keep the post-advance reset too (counter ends at 0).
-        _game.HoursSinceResting = 0;
-        OnModifyHours(new ModifyHoursEvent(NumericOperation.AddAmount, (ushort)hours));
-        _game.HoursSinceResting = 0;
+        if (eaten > 0)
+            Raise(new SharePartyFoodEvent(-eaten));
 
-        // Till-dawn rests land ON 07:00 (msg 604, executor 0x68b05) — drop the sub-hour
-        // remainder after the whole-hour advance, else the party wakes at 07:MM.
-        if (tillDawn)
-        {
-            var t = _game.ElapsedTime;
-            _game.ElapsedTime = new TimeSpan(t.Days, t.Hours, 0, 0);
-        }
-
-        // PartySleeps (action 0x3D): the original fires each active party member's PartySleeps
-        // chain on every rest — e.g. Sira2 (NPC 984) heals Sira+Mellthas, runs do_script
-        // Script.60, and drives the Sira/Mellthas romance + Triifalai-seed beats (B1′). Only
-        // members whose event set actually has the chain react.
-        foreach (var member in _party.StatusBarOrder)
-        {
-            var setId = member == null ? default : GetSheet(member.Id.ToSheet())?.EventSetId ?? default;
-            if (setId.IsNone) continue;
-            var set = Assets.LoadEventSet(setId);
-            var chain = FindActionChainIndex(set, ActionType.PartySleeps);
-            if (chain != null)
-                Raise(new TriggerChainEvent(set, chain.Value, new EventSource(set.Id, UAlbion.Formats.Assets.Maps.TriggerType.Action)));
-        }
-
+        // Whole hours, also until dawn: whoever goes to sleep at 22:23 gets up at 7:23
+        await OnModifyHours(new ModifyHoursEvent(NumericOperation.AddAmount, (ushort)hours));
+        ForgetTiredness();
         Info($"The party rests for {hours} hours.");
     }
 
-    // First chain in an event set headed by the given action type (block 0, no argument).
-    static ushort? FindActionChainIndex(UAlbion.Formats.Assets.EventSet set, ActionType type)
+    /// <summary>What a night gives back. A bad bed only gives a part of it.</summary>
+    void Recuperate(PartyMemberId id, int percent)
     {
-        if (set?.Chains == null) return null;
-        foreach (var idx in set.Chains)
-            if (idx < set.Events.Count && set.Events[idx].Event is ActionEvent a
-                && a.ActionType == type && a.Block == 0 && a.Argument.IsNone)
-                return idx;
-        return null;
+        if (_party[id] is not { } member)
+            return;
+
+        var sheet = member.Effective;
+        Heal(new HealEvent(id, (ushort)ServiceRules.Recovery(sheet.Combat.LifePoints.Max, percent, sheet.Attributes.Stamina.Current)));
+        if (sheet.Magic.SpellClasses != 0)
+            OnDataChange(new DataChangeEvent(id, ChangeProperty.Mana, NumericOperation.AddAmount, (ushort)ServiceRules.Recovery(sheet.Magic.SpellPoints.Max, percent, sheet.Attributes.MagicTalent.Current)));
     }
 
-    /// <summary>
-    /// City "Wait" (RestMode 0): prompt for an hour count (SYSTEXTS 724) and advance the
-    /// clock — no recovery, no ration cost. Blocked by active hostile monsters, the same
-    /// flag that gates Rest (popup builder 0x2204e).
-    /// </summary>
+    // Every night an illness takes away a little of what makes up a person, for good
+    async AlbionTask SufferFromIllness(PartyMemberId id)
+    {
+        var conditions = GetSheet(id.ToSheet()).Combat.Conditions;
+        if ((conditions & PlayerConditions.Ill) == 0 || (conditions & PlayerConditions.Unconscious) != 0)
+            return;
+
+        var attribute = (PhysicalAttribute)Resolve<IRandom>().Generate(Enum.GetValues<PhysicalAttribute>().Length);
+        OnDataChange(new ChangeAttributeEvent(id, attribute, NumericOperation.SubtractAmount, 1));
+        OnSetContext(new SetContextEvent(ContextType.Subject, id));
+        await RaiseA(new ShowMessageEvent(Base.SystemText.Misc_XIsSickAndHeFeelsHisBodyBeingPermanentlyDamaged));
+    }
+
+    /// <summary>In towns one can only wait. It makes nobody tired, and nobody recovers.</summary>
     async AlbionTask OnWait(PartyWaitEvent _)
     {
         if (_game == null)
             return;
 
-        if (HostileMonstersOnMap())
+        if (IsPartyWatched)
         {
             var tf = Resolve<ITextFormatter>();
             Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.MapPopup_ItsTooDangerousHere)));
@@ -929,14 +1081,73 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (hours <= 0 || _game == null)
             return;
 
-        OnModifyHours(new ModifyHoursEvent(NumericOperation.AddAmount, (ushort)hours));
+        await AdvanceTimeInHours(hours);
         Info($"The party waits for {hours} hours.");
     }
 
-    void SaveGame(ushort id, string name)
+    // Things we work out again after loading, but which the original expects to find in the file
+    void FillInOriginalFields()
+    {
+        var members = _party.StatusBarOrder.Select(x => x.Id).ToList();
+        for (int i = 0; i < SavedGame.MaxPartySize; i++)
+            _game.WalkingOrder[i] = (byte)(i < _party.WalkOrder.Count ? members.IndexOf(_party.WalkOrder[i].Id) + 1 : 0);
+
+        _game.ActiveMember = (ushort)(_party.Leader == null ? 0 : members.IndexOf(_party.Leader.Id) + 1);
+        _game.SaveExactTime();
+
+        var map = TryResolve<IMapManager>()?.Current?.MapData;
+        if (map == null)
+            return;
+
+        int music = TryResolve<UAlbion.Game.Audio.ISoundSystem>()?.MapMusic ?? map.SongId.Id; // Events may have changed it
+        _game.SongId = music == 0 ? SongId.None : new SongId(AssetType.Song, music);
+        _sounds.Save(_game, map);
+        if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
+        {
+            _game.View3D = (TryResolve<IMapManager>()?.Current as Entities.Map3D.DungeonMap)?.SaveView() ?? View3DState.Build(
+                _game.PartyX, _game.PartyY,
+                map3d.Height - 1, // The first row is made up, see BaseMapData.OffsetY
+                labyrinth.EffectiveWallWidth,
+                _game.PartyDirection,
+                labyrinth.CameraHeight);
+        }
+
+        // The original insists that the files inside of a saved game are as long as those it started with. When one is
+        // missing, it reads everything behind it from the wrong place. That goes for the unused ones as well.
+        for (int id = 1; id < 300; id++)
+        {
+            var sheetId = new SheetId(AssetType.PartySheet, id);
+            if (!_game.Sheets.ContainsKey(sheetId) && Assets.LoadSheet(sheetId) is { } sheet)
+                _game.Sheets[sheetId] = sheet;
+        }
+
+        for (int id = 100; id < 400; id++)
+        {
+            var automapId = new AutomapId(id);
+            if (_game.Automaps.TryGetValue(automapId, out var bytes) && bytes.Length > 0)
+                continue;
+
+            if (Assets.LoadAutomap(automapId) is { } automap)
+                _game.Automaps[automapId] = automap.AsBytes;
+        }
+    }
+
+    bool _isFailureKnown; // Of the automatic saves
+
+    async AlbionTask SaveGame(ushort id, string name, bool isAutomatic)
     {
         if (_game == null)
             return;
+
+        if (CanSave)
+            await RaiseA(new InventoryReturnItemInHandEvent()); // There is no place for it in the file
+
+        // If there is no room for it, it would be missing in the file
+        if (!CanSave || TryResolve<IInventoryManager>() is { } inventoryManager && !inventoryManager.ItemInHand.Item.IsNone)
+        {
+            Raise(new DescriptionTextEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.CannotSaveNow)));
+            return;
+        }
 
         var disk = Resolve<IFileSystem>();
         var spellManager = Resolve<ISpellManager>();
@@ -958,26 +1169,64 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             // 2D maps put the tile Y in pos.Y; 3D maps use pos.Z (Y is the camera height).
             _game.PartyY = (ushort)(map?.MapType == UAlbion.Formats.Assets.Maps.MapType.ThreeD ? pos.Z : pos.Y);
 
-            // 3D facing wasn't being persisted (always saved the default), so reloading a dungeon
-            // restored the wrong direction. Derive it from the camera's quantised yaw (the
-            // grid-step model keeps it on a quadrant): N=0 E=90 S=180 W=270 → Direction 0..3.
-            if (map?.MapType == UAlbion.Formats.Assets.Maps.MapType.ThreeD)
-            {
-                var cam = TryResolve<UAlbion.Core.Visual.ICamera>();
-                if (cam != null)
-                {
-                    int q = ((int)MathF.Round(cam.Yaw / (MathF.PI / 2f)) % 4 + 4) % 4;
-                    _game.PartyDirection = (UAlbion.Formats.Direction)q;
-                }
-            }
+            if (map != null)
+                _game.PartyDirection = map.PartyDirection;
         }
+
+        _game.MonsterMoveDelay = (ushort)MonsterPause;
+        FillInOriginalFields();
 
         // var key = new AssetId(AssetType.SavedGame, id);
         // Serialize NPC sprites with the LIVE map's gfx type — 3D NPCs are ObjectGroup and must NOT
         // go through the SpriteId path (which throws). Defaults to TwoD if no map is loaded.
         var npcMapType = TryResolve<IMapManager>()?.Current?.MapType ?? UAlbion.Formats.Assets.Maps.MapType.TwoD;
-        using var stream = disk.OpenWriteTruncate(IdToPath(id));
-        using var aw = AlbionSerdes.CreateWriter(stream);
+        var path = IdToPath(id);
+        SafeWriting how;
+        try { how = WriteSave(disk, path, spellManager, npcMapType); }
+        catch (Exception ex) when (!UAlbion.Core.CoreUtil.IsCriticalException(ex)) // What was there before still is, or a copy of this one
+        {
+            Error($"The game could not be saved in place {id}: {ex.Message}");
+            var fault = Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SaveFailed, $"{id}");
+            if (isAutomatic && _isFailureKnown) // It may be so on every map. The first time a window, then a line
+            {
+                Raise(new DescriptionTextEvent(fault));
+                return;
+            }
+
+            _isFailureKnown |= isAutomatic;
+            await RaiseA(new ShowMessageEvent(fault));
+            return;
+        }
+
+        _isFailureKnown &= !isAutomatic;
+        SaveDiscoveredWords(disk, path);
+        try { SavedGameInfo.WriteTime(disk, path, DateTimeOffset.Now); }
+        catch (Exception ex) { Error($"The time of the saved game could not be written: {ex.Message}"); } // It has its own
+        Raise(new GameSavedEvent());
+        if (how != SafeWriting.Direct)
+            return;
+
+        Warn($"The saved game in place {id} was in use all the time, it has been written over");
+        var text = Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SavedWhileInUse);
+        if (isAutomatic) Raise(new DescriptionTextEvent(text));
+        else await RaiseA(new ShowMessageEvent(text));
+    }
+
+    SafeWriting WriteSave(IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
+    {
+        // First all of it into the memory: the saved game that is there may be the only one, and whatever goes wrong here mustn't cost it
+        using var stream = new System.IO.MemoryStream();
+        using (var aw = AlbionSerdes.CreateWriter(stream))
+            Serialise(aw, disk, path, spellManager, npcMapType);
+
+        // The next copy gets the name of the one that is there, and that may be all that is left of this place
+        if (SavedGameInfo.Mend(disk, Assets, path, x => Warn(x)) != path)
+            throw new System.IO.IOException("the only whole one is a copy beside it, and that can't take its place now");
+        return disk.WriteSafely(path, stream.ToArray());
+    }
+
+    void Serialise(SerdesNet.ISerdes aw, IFileSystem disk, string path, ISpellManager spellManager, UAlbion.Formats.Assets.Maps.MapType npcMapType)
+    {
         // Must use the same mapping the loader uses (ModApplier loads saves with
         // AssetMapping.Global) — an empty mapping throws "Type X is not currently mapped"
         // on the first id conversion and leaves a truncated save file behind.
@@ -985,7 +1234,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         {
             // Debug aid: write a field-by-field annotation alongside the save so writer-side
             // offsets can be diffed against the reader's annotation (DumpSave 'a' command).
-            using var annotationStream = disk.OpenWriteTruncate(IdToPath(id) + ".write.txt");
+            using var annotationStream = disk.OpenWriteTruncate(path + ".write.txt");
             using var annotationWriter = new System.IO.StreamWriter(annotationStream);
             using var annotated = new SerdesNet.AnnotationProxySerdes(aw, annotationWriter);
             SavedGame.Serdes(_game, AssetMapping.Global, annotated, spellManager, npcMapType);
@@ -994,11 +1243,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         {
             SavedGame.Serdes(_game, AssetMapping.Global, aw, spellManager, npcMapType);
         }
-
-        SaveDiscoveredWords(disk, IdToPath(id));
     }
 
-    async AlbionTask InitialiseGame()
+    async AlbionTask InitialiseGame(bool isSavedGame = false)
     {
         // Defensive: never dereference a null _game (a failed/abandoned load). LoadGame already
         // guards the null return, but other entry points (synthetic scenarios) call us too.
@@ -1008,6 +1255,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return;
         }
 
+        _isOver = false;
+        _pauseEnd = isSavedGame ? Step + _game.MonsterMoveDelay : 0;
+
         _party?.Remove();
         _party = AttachChild(new Party(_game.Sheets, GetWriteableInventory, _game.CombatPositions));
 
@@ -1015,15 +1265,30 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             if (!member.IsNone)
                 _party.AddMember(member);
 
-        await RaiseA(new LoadMapEvent(_game.MapId));
+        await RaiseA(new LoadMapEvent(_game.MapId) { IsSavedGame = isSavedGame });
 
         Raise(new StartClockEvent());
-        Raise(new SetPartyLeaderEvent(_party.Leader.Id, 0, 0));
+        var members = _party.StatusBarOrder;
+        var leader = _game.ActiveMember >= 1 && _game.ActiveMember <= members.Count ? members[_game.ActiveMember - 1] : _party.Leader;
+        Raise(new SetPartyLeaderEvent(leader.Id, 0, 0));
         Raise(new PartyChangedEvent());
         Raise(new PartyJumpEvent(_game.PartyX, _game.PartyY));
         Raise(new CameraJumpEvent(_game.PartyX, _game.PartyY));
         Raise(new PartyTurnEvent(_game.PartyDirection));
-        Raise(new PlayerEnteredTileEvent(_game.PartyX, _game.PartyY));
+
+        if (isSavedGame) // The party has been standing there all along
+        {
+            if (TryResolve<IMapManager>()?.Current is Entities.Map3D.DungeonMap dungeon)
+                dungeon.RestoreView(_game.View3D);
+
+            if (TryResolve<IMapManager>()?.Current?.MapData is { } map)
+            {
+                _sounds.Restore(_game, map);
+                Raise(new UAlbion.Game.Audio.SetMapMusicEvent(_game.SongId.Id));
+                Raise(new UAlbion.Game.Audio.PlayMapMusicEvent());
+            }
+        }
+        else Raise(new PlayerEnteredTileEvent(_game.PartyX, _game.PartyY));
     }
 
     void ActivateItem(SetSpecialItemActiveEvent e)

@@ -1,7 +1,9 @@
-using System.Collections.Generic;
 using System.Linq;
 using UAlbion.Api.Settings;
+using UAlbion.Core.Events;
 using UAlbion.Formats;
+using UAlbion.Game.Entities;
+using UAlbion.Game.Entities.Map3D;
 using UAlbion.Game.Events;
 
 namespace UAlbion.Game.Gui.Menus;
@@ -10,50 +12,58 @@ namespace UAlbion.Game.Gui.Menus;
 /// applied live and persisted on OK. Mirrors the classic OptionsMenu in the high-res UI.</summary>
 public class ModernOptionsMenu : NativeMenuDialog
 {
-    readonly List<(string code, string name)> _languages = [];
-    int _langIndex;
+    protected override string Title => Text(Base.SystemText.MainMenu_Options);
 
-    protected override string Title => "Options";
+    public ModernOptionsMenu()
+    {
+        DisappearWithScreen(Close);
+        On<FullscreenChangedEvent>(_ => Rebuild()); // Also by the keys
+    }
 
     protected override void BuildWidgets()
     {
-        if (_languages.Count == 0)
+        bool isFullscreen = ReadVar(V.Core.Ui.Fullscreen);
+        AddHeader(Heading(Base.UAlbionString.Display));
+        AddButton($"{Text(Base.UAlbionString.DisplayMode)}: {Text(isFullscreen ? Base.UAlbionString.Fullscreen : Base.UAlbionString.Windowed)}", () => Raise(new SetFullscreenEvent(!isFullscreen)));
+        if (Resolve<IModApplier>().HasHd)
+            AddToggle(Text(Base.UAlbionString.HdGraphics), () => ReadVar(V.User.Gameplay.HdGraphics), _ => Raise(new ToggleHdGraphicsEvent()));
+        var mapSize = MapSizes.Read(ReadVar(V.User.Gameplay.MapSize));
+        AddButton($"{Text(Base.UAlbionString.MapSize)}: {Text(Base.UAlbionString.MapSizeSmall + (int)mapSize)}", () =>
         {
-            var modApplier = TryResolve<IModApplier>();
-            if (modApplier != null)
-            {
-                foreach (var kvp in modApplier.Languages.OrderBy(x => x.Value.ShortName))
-                    if (Assets.IsStringDefined(Base.SystemText.MainMenu_MainMenu, kvp.Key))
-                        _languages.Add((kvp.Key, kvp.Value.ShortName));
-            }
-            var cur = ReadVar(V.User.Gameplay.Language);
-            _langIndex = System.Math.Max(0, _languages.FindIndex(l => l.code == cur));
-        }
-
-        AddHeader("AUDIO");
-        AddSlider("Music volume", () => ReadVar(V.User.Audio.MusicVolume), x => Raise(new SetMusicVolumeEvent(x)), 0, 127);
-        AddSlider("FX volume", () => ReadVar(V.User.Audio.FxVolume), x => Raise(new SetFxVolumeEvent(x)), 0, 127);
-
-        AddHeader("GAMEPLAY");
-        AddSlider("Combat text delay", () => ReadVar(V.User.Gameplay.CombatDelay), x => Raise(new SetCombatDelayEvent(x)), 1, 50);
-
-        if (_languages.Count > 0)
+            V.User.Gameplay.MapSize.Write(Resolve<ISettings>(), (int)MapSizes.Next(mapSize));
+            Rebuild();
+        });
+        var peopleSize = PeopleSizes.Read(ReadVar(V.User.Gameplay.PeopleSize));
+        AddButton($"{Text(Base.UAlbionString.PeopleSize)}: {Text(Base.UAlbionString.PeopleSizeOriginal + (int)peopleSize)}", () =>
         {
-            AddHeader("LANGUAGE");
-            AddButton($"Language:  {_languages[_langIndex].name}", CycleLanguage);
+            V.User.Gameplay.PeopleSize.Write(Resolve<ISettings>(), (int)PeopleSizes.Next(peopleSize));
+            Rebuild();
+        });
+        var turnSpeed = TurnSpeeds.Read(ReadVar(V.User.Gameplay.TurnSpeed));
+        AddButton($"{Text(Base.UAlbionString.TurnSpeed)}: {Text(Base.UAlbionString.TurnSpeedNormal + (int)turnSpeed)}", () =>
+        {
+            V.User.Gameplay.TurnSpeed.Write(Resolve<ISettings>(), (int)TurnSpeeds.Next(turnSpeed));
+            Rebuild();
+        });
+
+        AddHeader(Heading(Base.UAlbionString.Audio));
+        AddSlider(Text(Base.SystemText.Options_MusicVolume), () => ReadVar(V.User.Audio.MusicVolume), x => Raise(new SetMusicVolumeEvent(x)), 0, 127);
+        AddSlider(Text(Base.SystemText.Options_FXVolume), () => ReadVar(V.User.Audio.FxVolume), x => Raise(new SetFxVolumeEvent(x)), 0, 127);
+
+        AddHeader(Heading(Base.UAlbionString.Gameplay));
+        AddSlider(Text(Base.SystemText.Options_CombatTextDelay), () => ReadVar(V.User.Gameplay.CombatDelay), x => Raise(new SetCombatDelayEvent(x)), 1, 50);
+        AddSlider(Text(Base.SystemText.Options_CombatDetailLevel), () => ReadVar(V.User.Gameplay.CombatDetail), x => V.User.Gameplay.CombatDetail.Write(Resolve<ISettings>(), x), 1, 5);
+
+        // Only those whose texts are there. With one of them there is nothing to choose
+        var languages = Resolve<IModApplier>().AvailableLanguages.ToList();
+        if (languages.Count > 1)
+        {
+            var current = languages.FindIndex(x => x.Id == ReadVar(V.User.Gameplay.Language));
+            AddHeader(Heading(Base.UAlbionString.LanguageLabel));
+            AddButton(current < 0 ? "?" : languages[current].DisplayName, () => Raise(new SetLanguageEvent(languages[(current + 1) % languages.Count].Id)));
         }
 
         AddSpacer();
-        AddButton("Done", () => { Resolve<ISettings>().Save(); Close(); }, primary: true);
-    }
-
-    void CycleLanguage()
-    {
-        if (_languages.Count == 0) return;
-        _langIndex = (_langIndex + 1) % _languages.Count;
-        Raise(new SetLanguageEvent(_languages[_langIndex].code));
-        Widgets.Clear();
-        BuildWidgets(); // rebuild to refresh the language label
-        MarkDirty();
+        AddButton(Text(Base.UAlbionString.Done), () => { Resolve<ISettings>().Save(); Close(); }, primary: true);
     }
 }

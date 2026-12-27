@@ -75,17 +75,35 @@ public abstract class LogicalMap : Component
         return zone;
     }
 
-    public void Modify(byte x, byte y, IconChangeType changeType, bool isTemporary, ChangeIconLayers layers, ushort value)
+    /// <param name="mapId">The change can be meant for another map. There it is seen when the party arrives.</param>
+    public void Modify(byte x, byte y, IconChangeType changeType, bool isTemporary, ChangeIconLayers layers, ushort value, MapId mapId = default)
     {
-        ApplyChange(x, y, changeType, layers, value);
+        if (mapId.IsNone)
+            mapId = Id;
+
+        // The event names the chain, but in the list and in the file stands its first event. As in the original it is always one of this map
+        if (changeType == IconChangeType.Chain)
+            value = _mapData.GetFirstNode(value);
+
+        if (mapId == Id)
+            ApplyChange(x, y, changeType, layers, value);
+
         var collection = isTemporary ? TempChanges : PermChanges;
-        collection.Update(Id, x, y, changeType, layers, value);
+        collection.Update(mapId, x, y, changeType, layers, value);
     }
 
     public void GetZonesOfType(List<MapEventZone> result, TriggerTypes triggerType) => _mapData.GetZonesOfType(result, triggerType);
 
+    /// <summary>Row and column 0 only exist so that the coordinates can start at 1</summary>
+    protected bool IsInside(int x, int y) => x >= 1 && y >= 1 && x < Width && y < Height;
+
+    // What lies outside of the map is left out, e.g. the ground behind a door at the edge (Do_change_icon). Of a block every square counts
+    // for itself, and the changes of people have their number instead of a place.
     void ApplyChange(byte x, byte y, IconChangeType changeType, ChangeIconLayers layers, ushort value)
     {
+        if (!IsInside(x, y) && changeType is not (IconChangeType.BlockHard or IconChangeType.BlockSoft or IconChangeType.NpcMovement or IconChangeType.NpcSprite))
+            return;
+
         switch (changeType)
         {
             case IconChangeType.Underlay: ChangeUnderlay(x, y, value); break;
@@ -105,7 +123,7 @@ public abstract class LogicalMap : Component
                 // its init pass is done (NpcManager2D.Subscribed).
                 _npcChanges.Add((x, changeType, value));
                 break;
-            case IconChangeType.Chain: _mapData.SetZoneChain(x, y, value); break;
+            case IconChangeType.Chain: _mapData.SetZoneNode(x, y, value); break;
             case IconChangeType.BlockHard: PlaceBlock(x, y, true, layers, value); break;
             case IconChangeType.BlockSoft: PlaceBlock(x, y, false, layers, value); break;
             case IconChangeType.Trigger: _mapData.SetZoneTrigger(x, y, (TriggerTypes)value); break;

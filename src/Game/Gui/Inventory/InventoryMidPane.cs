@@ -59,7 +59,7 @@ public class InventoryMidPane : UiElement
                 if (member == null)
                     return Array.Empty<TextBlock>();
 
-                var name = member.Apparent.GetName(ReadVar(V.User.Gameplay.Language));
+                var name = Assets.LoadCharacterName(member.Apparent);
                 return [new TextBlock(name) { Alignment = TextAlignment.Center }];
             }), 18),
             new HorizontalStacker(

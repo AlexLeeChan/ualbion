@@ -38,7 +38,7 @@ public sealed class FenceHolder : Component, IFenceHolder
         if (Fence != null)
             Dispose();
 
-        Fence = e.Device.ResourceFactory.CreateFence(false);
+        Fence = CardObjects.Track(e.Device.ResourceFactory, e.Device.ResourceFactory.CreateFence(false));
         Fence.Name = Name;
         Off<PrepareDeviceObjectsEvent>();
     }

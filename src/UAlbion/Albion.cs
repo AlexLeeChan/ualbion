@@ -73,7 +73,8 @@ static class Albion
         }
         else
         {
-            global.Raise(new SetSceneEvent(SceneId.MainMenu), null);
+            // Whoever drives the game from outside doesn't want to wait for a film
+            global.Raise(new UAlbion.Game.Gui.Menus.ProgramStartEvent(!commandLine.HarnessHttpPort.HasValue), null);
         }
 
         var engine = (Engine)global.Resolve<IEngine>();
@@ -85,6 +86,8 @@ static class Albion
     static void RegisterComponents(EventExchange global, CommandLineOptions commandLine)
     {
         PerfTracker.StartupEvent("Creating main components");
+        global.Attach(new HoverKeeper());
+        global.Attach(new HdGraphics());
         global.Register<ICommonColors>(new CommonColors());
 
 #if DEBUG
@@ -99,6 +102,7 @@ static class Albion
                 .Add(new PaletteManager()))
 
             .Add(new AutomapScene()
+                .Add(new AutomapScreen())
                 .Add(new StatusBar())
                 .Add(new DialogManager())
                 .Add(new PaletteManager()))
@@ -138,6 +142,7 @@ static class Albion
             .Add(new CombatScene()
                 .Add(new StatusBar())
                 .Add(new DialogManager())
+                .Add(new ConversationManager()) // For texts of event chains that react to the fight
                 .Add(new PaletteManager())
                 .Add(new MonsterFactory())
             )
@@ -175,8 +180,10 @@ static class Albion
             new MeshManager(LoadMesh),
             new GameState(),
             new Autosaver(),
-            new UAlbion.Game.Magic.PartyMagicMenu(),
+            new UAlbion.Game.Magic.FieldMagic(),
             new PlaceActionManager(),
+            new UAlbion.Game.Audio.SoundSystem(),
+            new UAlbion.Game.Gui.Menus.MainMenuLogic(),
             new GameClock(),
             new IdleClock(),
             new SlowClock(),
@@ -185,6 +192,7 @@ static class Albion
             new VideoManager(),
             new ScreenFadeManager(),
             new EventChainManager(),
+            new EventActionManager(),
             new Querier(),
             new MapManager(),
             new CollisionManager(),
@@ -211,7 +219,8 @@ static class Albion
                 .RegisterMouseMode(MouseMode.Normal3D, new Normal3DMouseMode())
                 .RegisterMouseMode(MouseMode.MouseLook, new MouseLookMouseMode())
                 .RegisterMouseMode(MouseMode.RightButtonHeld, new RightButtonHeldMouseMode())
-                .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode()),
+                .RegisterMouseMode(MouseMode.ContextMenu, new ContextMenuMouseMode())
+                .RegisterMouseMode(MouseMode.Film, new FilmMouseMode()),
             new SelectionManager(),
             new InputBinder(),
             new ItemTransitionManager())
@@ -222,7 +231,7 @@ static class Albion
             // A missing/busy audio device must not kill the game — run silent instead
             // (OpenAL throws AudioException when no device can be opened, e.g. headless
             // sessions, RDP, or a device wedged by force-killed processes).
-            try { gameServices.Add(new AudioManager(false)); }
+            try { gameServices.Add(new AudioManager()); }
             catch (Exception ex) { Console.WriteLine($"Audio device unavailable, running muted: {ex.Message}"); }
         }
 

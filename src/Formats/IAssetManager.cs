@@ -4,8 +4,10 @@ using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
 using UAlbion.Api.Visual;
 using UAlbion.Config;
+using UAlbion.Config.Properties;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Flic;
+using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Assets.Inv;
 using UAlbion.Formats.Assets.Labyrinth;
 using UAlbion.Formats.Assets.Maps;
@@ -19,6 +21,11 @@ namespace UAlbion.Formats;
 public interface IAssetManager : ITextureLoader
 {
     AssetNode GetAssetInfo(AssetId id, string language = null);
+    /// <summary>
+    /// A property of an asset, taken from the highest mod that sets it. A mod that only replaces
+    /// a picture does not have to repeat what the original asset says about it (e.g. its palette).
+    /// </summary>
+    T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty);
     ITexture LoadTexture(SpriteId id);
     ITileGraphics LoadTileGraphics(TilesetGfxId id);
     object LoadMapObject(MapObjectId id); // Might be an ITexture or a Mesh
@@ -34,14 +41,21 @@ public interface IAssetManager : ITextureLoader
     string LoadStringRaw(TextId id, string language = null); // can return null
     string LoadStringRaw(StringId id, string language = null); // can return null
     IStringSet LoadStringSet(StringSetId id, string language);
+    IStringSet LoadWordCorrections(); // How words of the conversations are shown if not as published, then other ways to type them, separated by '|'. Null for a language without any
+    IStringSet LoadWordForms(); // Other forms of the words of conversations, separated by '|'. Only in translations, otherwise null
     ISample LoadSample(SampleId id);
     WaveLib LoadWaveLib(WaveLibraryId waveLibraryId);
     FlicFile LoadVideo(VideoId id);
+    SmackerFile LoadFilm(VideoId id); // Null if the file isn't there
+    MapMusicTable LoadMapMusic();
     AlbionPalette LoadPalette(PaletteId id);
     IMapData LoadMap(MapId id);
     ItemData LoadItem(ItemId id);
     PartyMemberInfo LoadPartyMember(PartyMemberId id);
     CharacterSheet LoadSheet(SheetId id);
+
+    /// <summary>The name of somebody in the current language. The sheets only know those in the languages of the original</summary>
+    string LoadCharacterName(ICharacterSheet sheet);
     Inventory LoadInventory(AssetId id); // TODO: Use InventoryId?
     IList<Block> LoadBlockList(BlockListId id);
     EventSet LoadEventSet(EventSetId id);

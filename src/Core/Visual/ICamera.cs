@@ -17,7 +17,7 @@ public interface ICamera : IComponent
     float FarDistance { get; }
     float FieldOfView { get; }
     float AspectRatio { get; }
-    float Magnification { get; }
+    float Magnification { get; } // Pixels of the picture for one of the map
     Vector3 ProjectWorldToNorm(Vector3 worldPosition);
     Vector3 UnprojectNormToWorld(Vector3 normPosition);
 }

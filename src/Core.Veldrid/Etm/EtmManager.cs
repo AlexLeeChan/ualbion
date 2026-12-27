@@ -32,8 +32,21 @@ public class EtmManager : ServiceComponent<IEtmManager>, IEtmManager, IRenderabl
             RendererId = request.Pipeline
         };
 
-        AttachChild(result);
+        if (!request.IsHidden)
+            AttachChild(result);
         return result;
+    }
+
+    public void HideTilemap(IExtrudedTilemap tilemap)
+    {
+        ArgumentNullException.ThrowIfNull(tilemap);
+        tilemap.Dispose();
+    }
+
+    public void ShowTilemap(IExtrudedTilemap tilemap)
+    {
+        ArgumentNullException.ThrowIfNull(tilemap);
+        AttachChild((ExtrudedTilemap)tilemap);
     }
 
     public void DisposeTilemap(ExtrudedTilemap tilemap)

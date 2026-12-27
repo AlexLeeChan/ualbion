@@ -265,7 +265,7 @@ if (verb Examine) {
 !85?86:!: is_conscious PartyMember.Mellthas
  86=>87: do_script Script.60
  87=>!: switch Set Switch.SiraAndMellthasTogether
- 88=>89: action Unk2D 255
+ 88=>89: action CastSpell 255
  89=>90: change_item PartyMember.Sira Item.TriifalaiSeed SubtractAmount 1
 !90?!:91: result
  91=>92: execute 1 65535
@@ -277,7 +277,7 @@ if (verb Examine) {
  97=>98: text 24 PortraitLeft PartySheet.Tom
  98=>99: text 25 PortraitLeft PartySheet.Sira
  99=>!: switch Set Switch.SiraAndTomDiscussedSeedSignificance
- 100=>101: action Unk17 255
+ 100=>101: action CombatSpell 255
  101=>102: change_item PartyMember.Sira Item.TriifalaiSeed SubtractAmount 1
 !102?!:103: result
  103=>104: execute 1 65535

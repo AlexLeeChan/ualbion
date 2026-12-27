@@ -4,17 +4,14 @@ using UAlbion.Formats.Ids;
 namespace UAlbion.Game.Combat;
 
 /// <summary>
-/// Records a single character's choice for the next combat round. Raised by the per-tile
-/// context menu (<c>LogicalCombatTile</c>) when the player picks an action. <c>Battle</c>
-/// listens, stores the choice keyed by <see cref="Actor"/>, and applies it when the round
-/// begins. Characters who haven't chosen by round-start fall through to the auto-attack
-/// default — matches Albion's original "leave defaults" behaviour.
+/// An order for the next round. It replaces the one the member has now, and stays for the following rounds as long as
+/// it makes sense. An order that isn't possible is refused.
 /// </summary>
-/// <param name="Actor">The combatant whose turn this records.</param>
-/// <param name="Action">Which action kind to perform (Melee/Cast/Move/Retreat/etc.).</param>
-/// <param name="TargetTile">Target tile index 0..29 in the 5×6 combat grid, or
-/// <c>-1</c> for actions that don't require an explicit target (Retreat, Defend).</param>
+/// <param name="Actor">The member of the party</param>
+/// <param name="Action">What to do. With a long-range weapon in the hand an attack is always a shot.</param>
+/// <param name="TargetTile">The square, 0..29. With -1 it is the first one that is possible.</param>
 /// <param name="Spell">The spell to cast for <see cref="CombatAction.CastSpell"/>.</param>
+/// <param name="Destination">Where a spell teleports somebody to, with -1 it is the first square that is possible.</param>
 /// <param name="Item">The magic item to use for <see cref="CombatAction.UseItem"/>.</param>
 [Event("queue_combat_action")]
 public record QueueCombatActionEvent(
@@ -22,4 +19,5 @@ public record QueueCombatActionEvent(
     [property: EventPart("action")] CombatAction Action,
     [property: EventPart("target", true, -1)] int TargetTile,
     [property: EventPart("spell", true)] SpellId Spell = default,
-    [property: EventPart("item", true)] ItemId Item = default) : EventRecord;
+    [property: EventPart("item", true)] ItemId Item = default,
+    [property: EventPart("destination", true, -1)] int Destination = -1) : EventRecord;

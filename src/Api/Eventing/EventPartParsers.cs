@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -20,7 +21,7 @@ public class EventPartParsers
         _parsers[typeof(short)]   =  typeof(short).GetMethod("Parse", [typeof(string)]);
         _parsers[typeof(int)]     =    typeof(int).GetMethod("Parse", [typeof(string)]);
         _parsers[typeof(uint)]    =   typeof(uint).GetMethod("Parse", [typeof(string)]);
-        _parsers[typeof(float)]   =  typeof(float).GetMethod("Parse", [typeof(string)]);
+        _parsers[typeof(float)]   = GetType().GetMethod(nameof(ParseFloat), BindingFlags.NonPublic | BindingFlags.Static);
     }
 
     public void AddParser(Type type, MethodInfo method)
@@ -79,6 +80,9 @@ public class EventPartParsers
     // Methods called via reflection
     // ReSharper disable UnusedMember.Local
 #pragma warning disable IDE0051 // Remove unused private members
+    // Event text is a file format, so it must not depend on the number format of the user's country.
+    static float ParseFloat(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+
     static T ParseEnum<T>(string s)
     {
         if (!Enum.TryParse(typeof(T), s, true, out var result))
