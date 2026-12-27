@@ -770,9 +770,12 @@ public sealed class HdGraphicsTests : IDisposable
         {
             var program = new Program(HdMods, isHd, "Map.Jirinaar 45 54");
             program.Prepare();
+            var before = string.Join(' ', program.Etm.Maps.Single().Tiles.OrderBy(x => x.Key));
             if (toggles) program.Toggle();
-            program.Do("change_icon 44 54 AbsTemp Wall 0");
-            program.Do("change_icon 46 54 AbsTemp Wall 3");
+            program.Do("change_icon 44 54 AbsTemp Wall 101");
+            program.Do("change_icon 46 53 AbsTemp Floor 2");
+            program.Game.Frames(3);
+            Assert.NotEqual(before, string.Join(' ', program.Etm.Maps.Single().Tiles.OrderBy(x => x.Key)));
             if (toggles) program.Toggle();
             Settle(program);
             return program.Look();
@@ -802,17 +805,23 @@ public sealed class HdGraphicsTests : IDisposable
 
     static readonly string[] Tour = ["Jirinaar", "TorontoBegin", "HunterClanCellar", "Nakiridaani", "JirinaarTownHall"];
 
-    static (int Maps, bool HasFirst) Travel(Program program)
+    /// <returns>Behind each map: the numbers of those whose pictures are there</returns>
+    static List<List<int>> Travel(Program program)
     {
+        var result = new List<List<int>>();
         foreach (var map in Tour)
         {
             program.Do($"load_map Map.{map}");
             for (int i = 0; i < 3; i++) { program.Game.Raise(new DismissMessageEvent()); program.Game.Frame(); }
             program.Prepare();
+            result.Add(PicturesOf(program).Select(x => (int)x.GetType().GetField("Visit")!.GetValue(x)!).Distinct().Order().ToList());
         }
 
-        return (program.Store.MapCount, program.Store.HasTilemap(new TilemapKey(Base.Map.Jirinaar, true, false)));
+        return result;
     }
+
+    static IEnumerable<object> PicturesOf(Program program) =>
+        ((System.Collections.IDictionary)typeof(PictureStore).GetField("_pictures", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(program.Store)!).Values.Cast<object>();
 
     /// <summary>Former maps stay as long as there is room, then the oldest one goes first. The map that is there stays in both sets</summary>
     [HdFact]
@@ -820,17 +829,18 @@ public sealed class HdGraphicsTests : IDisposable
     {
         var program = new Program(HdMods, true);
         PictureStore.MemoryOfProgram = () => (500L << 20) + BytesOf(program); // The program without its pictures, and the pictures
-        var (maps, hasFirst) = Travel(program);
-        Assert.True(maps > Tour.Length, $"{maps}");
-        Assert.True(hasFirst);
+        var all = Travel(program);
+        Assert.True(all[^1].Count > 3, string.Join(" ", all[^1]));
 
-        int half = (int)(BytesOf(program) >> 21); // Room for half of them
-        Assert.True(half > 20, $"{half} MB");
-        program = new Program(HdMods, true, memory: 500 + half);
-        (maps, hasFirst) = Travel(program);
-        Assert.InRange(maps, 1, Tour.Length - 1);
-        Assert.False(hasFirst);
-        Assert.True((500L << 20) + BytesOf(program) <= (500L + half) << 20, $"{BytesOf(program) >> 20} MB of {half}");
+        int most = (int)((BytesOf(program) >> 20) * 3 / 4); // Not enough for all of them
+        Assert.True(most > 20, $"{most} MB");
+        program = new Program(HdMods, true, memory: 500 + most);
+        var some = Travel(program);
+        for (int i = 0; i < Tour.Length; i++)
+            Assert.Equal(all[i].Where(x => x >= some[i][0]), some[i]); // The newest ones, without a gap
+        Assert.Contains(some, x => x.Count > 1); // Not only the one that is there
+        Assert.True(some[^1].Count < all[^1].Count);
+        Assert.True((500L << 20) + BytesOf(program) <= (500L + most) << 20, $"{BytesOf(program) >> 20} MB of {most}");
         Assert.Equal(1, program.Toggle()); // At once here as well
         Assert.False(program.Mods.IsHd);
     }
@@ -882,9 +892,7 @@ public sealed class HdGraphicsTests : IDisposable
 
     static long BytesOf(Program program)
     {
-        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var pictures = (System.Collections.IDictionary)typeof(PictureStore).GetField("_pictures", all)!.GetValue(program.Store)!;
-        return pictures.Values.Cast<object>().Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
+        return PicturesOf(program).Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
     }
 
     /// <summary>Not even the pictures of one map fit: only one set is kept, and F11 works as it did, with a moment of reading</summary>
@@ -985,6 +993,23 @@ public sealed class HdGraphicsTests : IDisposable
                 Assert.Equal(program.Game.Game.Observer.Errors.Distinct(), program.Game.Game.Observer.Errors); // Once for each picture
                 Assert.All(program.Game.Game.Observer.Errors, x => Assert.Contains("HD picture", x, StringComparison.Ordinal));
             }
+        }
+        finally { HidingFileSystem.IsDamaged = null; }
+    }
+
+    /// <summary>Whoever keeps nothing reads them again with every switch, and is told only once</summary>
+    [HdFact]
+    public void ADamagedPictureIsToldOnce()
+    {
+        HidingFileSystem.IsDamaged = x => x.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && x.Contains("HD_", StringComparison.Ordinal);
+        try
+        {
+            var program = new Program(HdMods, false, "Map.Jirinaar 45 54", 0);
+            for (int i = 0; i < 4; i++) program.Toggle();
+            program.Game.Frames(5);
+            var errors = program.Game.Game.Observer.Errors;
+            Assert.True(errors.Count > 10, $"{errors.Count}");
+            Assert.Equal(errors.Distinct(), errors);
         }
         finally { HidingFileSystem.IsDamaged = null; }
     }
