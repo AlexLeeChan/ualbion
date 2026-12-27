@@ -9,6 +9,7 @@ using UAlbion.Api;
 using UAlbion.Config;
 using UAlbion.Config.Properties;
 using UAlbion.Core;
+using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Save;
@@ -32,6 +33,7 @@ public class ModApplier : GameComponent, IModApplier
     {
         AttachChild(_mods);
         AttachChild(_assetCache);
+        On<EngineUpdateEvent>(_ => TellFaults());
         On<SetLanguageEvent>(_ => // The settings have handled it already
         {
             // TODO: Different languages could have different sub-id ranges in their
@@ -105,6 +107,7 @@ public class ModApplier : GameComponent, IModApplier
     ModInfo[] _hdMods = [];
     ModInfo[] _originalMods = [];
     readonly HashSet<AssetId> _damaged = []; // HD pictures that the original one stands in for
+    readonly ConcurrentQueue<string> _faults = new();
     IReadOnlyList<ModInfo> Mods(bool isHd) => isHd || !HasHd ? _mods.ModsInReverseDependencyOrder : _originalMods;
 
     public bool HasHd => _hdMods.Length > 0;
@@ -143,6 +146,7 @@ public class ModApplier : GameComponent, IModApplier
         IsHd = isHd;
         foreach (var (id, picture) in pictures ?? new Dictionary<AssetId, AssetLoadResult>())
             _assetCache.Add(id, null, picture.Asset, picture.Node);
+        TellFaults();
     }
 
     public object LoadOriginal(AssetId id) => LoadAssetInternal(id, null, isHd: false) is { Asset: not Exception } result ? result.Asset : null;
@@ -319,13 +323,18 @@ public class ModApplier : GameComponent, IModApplier
         return own.Apply(rest);
     }
 
-    void TellDamaged(AssetId id, string fault)
+    /// <summary>Once for each of them. Perhaps this is not the thread of the game, so it isn't told yet</summary>
+    void NoteDamaged(AssetId id, string fault)
     {
         lock (_damaged)
-            if (!_damaged.Add(id))
-                return;
+            if (_damaged.Add(id))
+                _faults.Enqueue($"The HD picture {id} {fault}, that of the original is shown instead");
+    }
 
-        Error($"The HD picture {id} {fault}, that of the original is shown instead");
+    void TellFaults()
+    {
+        while (_faults.TryDequeue(out var fault))
+            Error(fault);
     }
 
     /// <summary>A picture of which parts are missing would stop the game as soon as somebody asks for one of them</summary>
@@ -413,13 +422,13 @@ public class ModApplier : GameComponent, IModApplier
                 }
                 catch (Exception e) when (mod.IsHd && !CoreUtil.IsCriticalException(e))
                 {
-                    TellDamaged(id, $"can't be read ({e.Message})");
+                    NoteDamaged(id, $"can't be read ({e.Message})");
                     continue;
                 }
 
                 if (mod.IsHd && GetFault(id, modAsset, language) is { } fault)
                 {
-                    TellDamaged(id, fault);
+                    NoteDamaged(id, fault);
                     continue;
                 }
 

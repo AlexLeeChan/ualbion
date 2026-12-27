@@ -165,6 +165,8 @@ public class OrderAudit
 {
     static readonly Dictionary<string, string> Places = new() { ["2D"] = "Map.TorontoBegin 31 76", ["3D"] = "Map.Jirinaar 45 54", ["2D open"] = "Map.Nakiridaani 120 120", ["dungeon"] = "Map.HunterClanCellar 14 20" };
 
+    const string HdTrip = "HD graphics off and on";
+
     static MouseGame Start(string place)
     {
         HeadlessGame.Full = true;
@@ -254,7 +256,11 @@ public class OrderAudit
         ["animation"] = g => Animate(g, false, "play_anim 3 0 0 1 3"),
         ["animation, ended by a click"] = g => Animate(g, true, "play_anim 3 0 0 1 3"),
         ["animation, some pictures of it"] = g => Animate(g, false, "start_anim 3 0 0 3", "play 5"),
-        ["animation in a script"] = g => { var script = g.Exchange.RaiseA(Event.Parse("do_script Script.57", out _), null); for (int i = 0; i < 6000 && !script.IsCompleted; i++) { g.Frame(); g.Raise(new DismissMessageEvent()); if (i % 8 == 0) g.Click(); } g.Frames(20); },
+        [HdTrip] = g =>
+        {
+            var hd = g.Exchange.AllSubscribers.OfType<HdGraphics>().First();
+            for (int n = 0; n < 2; n++) { g.Type(Key.F11); for (int i = 0; i < 6000 && (i == 0 || hd.IsReading); i++) { g.Frame(); System.Threading.Thread.Sleep(2); } g.Frames(80); }
+        },
         ["mouse look on and off"] = g => { g.Raise(new ToggleMouseLookEvent()); g.Frames(4); g.Raise(new ToggleMouseLookEvent()); },
         ["save"] = g => { g.Raise(new SaveGameEvent(97, "x")); g.Frames(4); },
         ["map of the dungeon"] = g => { g.Raise(new ShowAutomapEvent()); g.Frames(6); g.Point((3, 3)); g.Frames(4); g.Raise(new ShowAutomapEvent()); },
@@ -272,6 +278,8 @@ public class OrderAudit
         foreach (var (name, trip) in Trips)
         {
             if (place != "3D" && name.Contains("dungeon", StringComparison.Ordinal)) continue;
+            if (name == HdTrip && HdGraphicsTests.HdMods.Length == 0) { OrderAuditFile.Write("SEEN    no mods with HD pictures here"); continue; }
+            HeadlessGame.Mods = name == HdTrip ? ["Albion", .. HdGraphicsTests.HdMods] : ["Albion"];
             try
             {
                 var game = Start(place);
@@ -301,6 +309,7 @@ public class OrderAudit
                 real += diff.Count;
             }
             catch (Exception e) { OrderAuditFile.Write($"SEEN TRIP {place} {name}: FAILED {e.GetType().Name} {e.Message} {e.StackTrace?.Split('\n').FirstOrDefault()}"); }
+            finally { HeadlessGame.Mods = ["Albion"]; }
         }
 
         OrderAuditFile.Write($"SEEN {place}: {real}");

@@ -46,6 +46,9 @@ sealed class HeadlessGame
     /// </summary>
     public static string SettingsDir { get; } = Path.Combine(Path.GetTempPath(), "ualbion-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>Makes the random numbers of the next games. Null for real ones</summary>
+    public static Func<IComponent> Random { get; set; }
+
     /// <summary>The mods of the next game</summary>
     public static string[] Mods { get; set; } = ["Albion"];
 
@@ -89,7 +92,7 @@ sealed class HeadlessGame
         State = new GameState();
         Observer = new TestObserver(!isComplete);
         Maps = isComplete ? null : new TestMapManager();
-        if (Full) Exchange.Attach(new HoverKeeper());
+        if (Full) Exchange.Attach(new HoverKeeper()).Attach(new HdGraphics());
         Exchange
             .Register<ICommonColors>(new CommonColors())
             .Register<IBatchManager<SpriteKey, SpriteInfo>>(new BatchManager<SpriteKey, SpriteInfo>(static (key, f) => f.CreateSpriteBatch(key)))
@@ -102,7 +105,7 @@ sealed class HeadlessGame
             .Attach(State)
             .Attach(Full ? new UAlbion.Game.State.Autosaver() : new Container("none"))
             .Attach(new UAlbion.Game.Magic.FieldMagic())
-            .Attach(random ?? new RandomNumberGenerator())
+            .Attach(random ?? Random?.Invoke() ?? new RandomNumberGenerator())
             .Attach(new VideoManager());
 
         if (isComplete)

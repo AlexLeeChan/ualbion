@@ -25,7 +25,11 @@ public sealed class HdGraphics : GameComponent, IDisposable
     const float SecondsOfResult = 2;
     const int PicturesUntilTidy = 3; // Until everybody has drawn once with the new ones, and the lists of what is drawn have forgotten the old ones
     readonly HdSign _sign = new();
+    const int MostRounds = 3;
+    readonly HashSet<AssetId> _asked = [];
+    readonly Dictionary<AssetId, AssetLoadResult> _pictures = [];
     Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> _reading;
+    int _rounds;
     CancellationTokenSource _cancel;
     float _remaining; // Of the result
     int _untilTidy;
@@ -72,27 +76,46 @@ public sealed class HdGraphics : GameComponent, IDisposable
             ShowResult(mods.IsHd);
         }
         else if (_reading.IsCompleted && TryResolve<IVideoManager>()?.IsFilmRunning != true)
-            Exchange(mods, isWanted);
+            Continue(mods, isWanted);
     }
 
     void Begin(IModApplier mods, bool isHd)
     {
-        var e = new PicturesInUseEvent();
-        Raise(e);
         _cancel = new CancellationTokenSource();
-        _reading = mods.ReadPictures(isHd, e.Ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).ToList(), _cancel.Token);
+        Read(mods, isHd, FindNew());
         _remaining = 0;
         _sign.Show(Assets.LoadStringSafe(Base.UAlbionString.HdGraphicsWorking));
     }
 
-    void Exchange(IModApplier mods, bool isHd)
+    List<AssetId> FindNew()
+    {
+        var e = new PicturesInUseEvent();
+        Raise(e);
+        return e.Ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(_asked.Add).ToList();
+    }
+
+    void Read(IModApplier mods, bool isHd, List<AssetId> ids)
+    {
+        _rounds++;
+        _reading = mods.ReadPictures(isHd, ids, _cancel.Token);
+    }
+
+    void Continue(IModApplier mods, bool isHd)
     {
         if (_reading.IsFaulted)
             Error($"Reading the pictures failed, they are read as they are needed: {_reading.Exception?.GetBaseException().Message}");
+        else foreach (var (id, picture) in _reading.Result)
+            _pictures[id] = picture;
 
-        var pictures = _reading.IsCompletedSuccessfully ? _reading.Result : null;
+        // Perhaps the party has gone somewhere else meanwhile
+        if (_rounds < MostRounds && FindNew() is { Count: > 0 } more)
+        {
+            Read(mods, isHd, more);
+            return;
+        }
+
+        mods.SwitchHd(isHd, _pictures);
         Stop();
-        mods.SwitchHd(isHd, pictures);
         Raise(new PicturesChangedEvent());
         _untilTidy = PicturesUntilTidy;
         ShowResult(isHd);
@@ -108,7 +131,9 @@ public sealed class HdGraphics : GameComponent, IDisposable
     {
         _cancel?.Cancel();
         _cancel?.Dispose();
-        (_cancel, _reading) = (null, null);
+        (_cancel, _reading, _rounds) = (null, null, 0);
+        _asked.Clear();
+        _pictures.Clear();
     }
 
     protected override void Unsubscribed() => Stop();
