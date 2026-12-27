@@ -68,8 +68,9 @@ public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? Elap
     }
 
     /// <summary>
-    /// Has the writing of this game not come to its end, e.g. as the program was gone? Then there is a copy beside it (<see cref="IFileSystem.WriteSafely"/>). If the saved game itself can't be read, a whole
-    /// copy takes its place, otherwise nobody needs it any more. Costs nothing if there is none
+    /// Has the writing of this game not come to its end, e.g. as the program was gone? Then there is a copy beside it (<see cref="IFileSystem.WriteSafely"/>), and its name tells which of them counts: beside
+    /// <see cref="SafeFile.WholeOf"/> the saved game may be a mix of two, so the copy is the good one. Beside <see cref="SafeFile.CopiesOf"/> nobody has touched the saved game, so it counts if it can be read.
+    /// The good one gets its place, and what nobody needs any more goes. Costs nothing if there is no copy
     /// </summary>
     /// <param name="tell">What has been done</param>
     /// <returns>What is to be read: the saved game, or the copy if it can't take its place</returns>
@@ -77,36 +78,38 @@ public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? Elap
     {
         ArgumentNullException.ThrowIfNull(disk);
         ArgumentNullException.ThrowIfNull(tell);
+        var whole = SafeFile.WholeOf(savePath);
+        bool isWrittenOver = disk.FileExists(whole);
         var copies = SafeFile.CopiesOf(savePath).Where(disk.FileExists).ToList();
-        if (copies.Count == 0)
+        if (!isWrittenOver && copies.Count == 0)
             return savePath;
 
-        try
+        string good = isWrittenOver && IsReadable(disk, assets, whole) ? whole : null;
+        if (good == null && disk.FileExists(savePath) && IsReadable(disk, assets, savePath))
+            good = savePath;
+        good ??= copies.Where(x => IsReadable(disk, assets, x)).OrderByDescending(x => disk.GetLastWriteTime(x)).FirstOrDefault();
+        if (good == null)
+            return savePath; // Nobody knows better, so nothing is thrown away
+
+        if (good != savePath)
         {
-            if (disk.FileExists(savePath) && IsReadable(disk, assets, savePath))
+            try { disk.Exchange(good, savePath); }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
             {
-                foreach (var x in copies)
-                    disk.DeleteFile(x);
-                return savePath;
+                tell($"The writing of {savePath} had been interrupted, {good} is read instead. It can't take its place: {e.Message}");
+                return good;
             }
-        }
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return savePath; } // It doesn't hurt anybody
 
-        var copy = copies.Where(x => IsReadable(disk, assets, x)).OrderByDescending(x => disk.GetLastWriteTime(x)).FirstOrDefault();
-        if (copy == null)
-            return savePath;
+            tell($"The writing of {savePath} had been interrupted, {System.IO.Path.GetFileName(good)} has taken its place");
+        }
 
-        try
+        foreach (var x in copies.Append(whole).Where(x => x != good && disk.FileExists(x)))
         {
-            disk.Exchange(copy, savePath);
-            tell($"{savePath} could not be read, its writing had been interrupted. The copy that was beside it has taken its place");
-            return savePath;
+            try { disk.DeleteFile(x); }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { tell($"{x} is of no use any more, but can't be deleted: {e.Message}"); }
         }
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
-        {
-            tell($"{savePath} can't be read, the copy beside it is read instead. It can't take its place: {e.Message}");
-            return copy;
-        }
+
+        return savePath;
     }
 
     /// <summary>All of them, before they are listed</summary>

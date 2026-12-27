@@ -35,7 +35,7 @@ public interface IMainMenuLogic
 public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogic
 {
     int _savedSteps = -1; // When the game that is running was saved
-    bool _isTold; // It couldn't be saved, and he knows it
+    int _toldAt = -1; // It couldn't be saved at this moment of the game, and he knows it
     bool _hasSeenIntro;
 
     public MainMenuLogic()
@@ -165,12 +165,12 @@ public class MainMenuLogic : GameServiceComponent<IMainMenuLogic>, IMainMenuLogi
             return true;
 
         // The original keeps a game that hasn't been saved in a place of its own. Here that is the place of the automatic saves.
-        if (TryResolve<IGameState>() is { CanSave: true } && _savedSteps != CurrentStep && !_isTold)
+        if (TryResolve<IGameState>() is { CanSave: true } && _savedSteps != CurrentStep)
         {
             await RaiseA(new SaveGameEvent(Autosaver.AutosaveSlot, Assets.LoadStringSafe(Base.UAlbionString.Autosave)));
-            if (_savedSteps != CurrentStep) // He has just been told. Perhaps another place works, or he ends it all the same
+            if (_savedSteps != CurrentStep && _toldAt != CurrentStep) // He has just been told. Perhaps another place works. If nothing has been played since then, he ends it all the same
             {
-                _isTold = true;
+                _toldAt = CurrentStep;
                 return true;
             }
         }

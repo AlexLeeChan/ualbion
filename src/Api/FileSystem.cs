@@ -41,26 +41,31 @@ public class FileSystem : IFileSystem
     public SafeWriting WriteSafely(string path, ReadOnlySpan<byte> bytes)
     {
         path = ToAbsolutePath(path);
-        var copy = WriteCopy(path, bytes);
-        for (int i = 0; i < 16; i++) // One second, as Windows takes more than 60 ms for these 50. The picture stands still meanwhile
-        {
-            try
-            {
-                File.Move(copy, path, true);
-                return SafeWriting.Exchanged;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); } // A scanner or a backup has it for a moment
-        }
+        var whole = SafeFile.WholeOf(path);
+        if (File.Exists(whole) && !TryMove(whole, path)) // From the last time, and perhaps all there is. Nothing else is done before it is safe
+            throw new IOException($"{whole} can't take its place");
 
-        FileStream file;
-        try { file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); }
+        var copy = WriteCopy(path, bytes);
+        if (TryMove(copy, path))
+            return SafeWriting.Exchanged;
+
+        FileStream file = null;
+        try
+        {
+            file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); // Not emptied
+            File.Move(copy, whole, true);
+            using var handle = File.OpenHandle(whole, FileMode.Open, FileAccess.Write);
+            RandomAccess.FlushToDisk(handle); // Its name has to be there before the first byte of the other one, also if the power goes
+        }
         catch
         {
-            File.Delete(copy); // Nobody has touched the old one
+            file?.Dispose();
+            foreach (var x in new[] { copy, whole }) // Nobody has touched the old one
+                File.Delete(x);
             throw;
         }
 
-        // From here on until the end the copy may be the only whole one, so it stays if anything goes wrong. It isn't emptied first either
+        // From here on the copy may be the only whole one, so it stays if anything goes wrong
         using (file)
         {
             file.Write(bytes);
@@ -68,8 +73,25 @@ public class FileSystem : IFileSystem
             file.Flush(true);
         }
 
-        File.Delete(copy);
+        try { File.Delete(whole); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // Both are the same now
         return SafeWriting.Direct;
+    }
+
+    /// <summary>In one step. Tries it for one second, as Windows takes more than 60 ms for these 50. The picture stands still meanwhile</summary>
+    static bool TryMove(string source, string target)
+    {
+        for (int i = 0; i < 16; i++)
+        {
+            try
+            {
+                File.Move(source, target, true);
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); } // A scanner or a backup has it for a moment
+        }
+
+        return false;
     }
 
     /// <summary>In the same folder, there Windows exchanges it in one step. On the disk, not only in the memory of Windows</summary>

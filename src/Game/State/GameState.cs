@@ -118,7 +118,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         OnAsync<LoadGameEvent>(e => LoadGame(e.Id));
         On<GameOverEvent>(_ => _isOver = true);
         On<StoryEndedEvent>(_ => _isOver = true);
-        OnAsync<SaveGameEvent>(e => SaveGame(e.Id, e.Name));
+        OnAsync<SaveGameEvent>(e => SaveGame(e.Id, e.Name, e.IsAutomatic));
         On<FastClockEvent>(e => TickCount += e.Frames);
         On<MonstersPauseEvent>(_ => _pauseEnd = Step + PauseAfterFlight);
         On<GetTimeEvent>(_ => Info(Time.ToString("O")));
@@ -1132,7 +1132,9 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
     }
 
-    async AlbionTask SaveGame(ushort id, string name)
+    bool _isFailureKnown; // Of the automatic saves
+
+    async AlbionTask SaveGame(ushort id, string name, bool isAutomatic)
     {
         if (_game == null)
             return;
@@ -1184,10 +1186,19 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         catch (Exception ex) when (!UAlbion.Core.CoreUtil.IsCriticalException(ex)) // What was there before still is, or a copy of this one
         {
             Error($"The game could not be saved in place {id}: {ex.Message}");
-            await RaiseA(new ShowMessageEvent(Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SaveFailed, $"{id}")));
+            var fault = Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SaveFailed, $"{id}");
+            if (isAutomatic && _isFailureKnown) // It may be so on every map. The first time a window, then a line
+            {
+                Raise(new DescriptionTextEvent(fault));
+                return;
+            }
+
+            _isFailureKnown |= isAutomatic;
+            await RaiseA(new ShowMessageEvent(fault));
             return;
         }
 
+        _isFailureKnown &= !isAutomatic;
         SaveDiscoveredWords(disk, path);
         try { SavedGameInfo.WriteTime(disk, path, DateTimeOffset.Now); }
         catch (Exception ex) { Error($"The time of the saved game could not be written: {ex.Message}"); } // It has its own
@@ -1197,7 +1208,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
 
         Warn($"The saved game in place {id} was in use all the time, it has been written over");
         var text = Resolve<ITextFormatter>().Format((TextId)Base.UAlbionString.SavedWhileInUse);
-        if (id == Autosaver.AutosaveSlot) Raise(new DescriptionTextEvent(text)); // Nobody has asked for it, and it may be so on every map
+        if (isAutomatic) Raise(new DescriptionTextEvent(text));
         else await RaiseA(new ShowMessageEvent(text));
     }
 

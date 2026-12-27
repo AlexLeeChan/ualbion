@@ -32,7 +32,7 @@ public class Autosaver : Component
             _isDue = false;
             if (state == null || !state.Loaded)
                 return;
-            Enqueue(new SaveGameEvent(Slot, "Autosave"));
+            Enqueue(new SaveGameEvent(Slot, "Autosave") { IsAutomatic = true });
         });
     }
 }

@@ -112,7 +112,7 @@ public sealed class SafeWritingTests : IDisposable
             Assert.ThrowsAny<IOException>(() => _disk.WriteSafely("SAVE.001", New));
         }
 
-        Assert.Contains(SafeFile.CopiesOf(File_).Prepend(File_), IsWhole);
+        Assert.True(IsWhole(File_ + ".whole") || !File.Exists(File_ + ".whole") && IsWhole(File_));
         _disk.WriteSafely("SAVE.001", New); // Later
         Assert.True(IsWhole(File_));
         Assert.Single(Directory.GetFiles(_folder));
@@ -128,9 +128,16 @@ public sealed class SafeWritingTests : IDisposable
         using (map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read))
             Assert.ThrowsAny<IOException>(() => _disk.WriteSafely("SAVE.001", Old)); // A shorter one
         Assert.False(IsWhole(File_));
-        Assert.Equal(Old, File.ReadAllBytes(File_ + ".new"));
-        _disk.Exchange("SAVE.001.new", "SAVE.001"); // As SavedGameInfo.Mend does it
-        Assert.Equal(Old, File.ReadAllBytes(File_));
+        Assert.Equal(Old, File.ReadAllBytes(File_ + ".whole")); // Its name says what has happened
+        Assert.False(File.Exists(File_ + ".new"));
+
+        // The next writing brings it to safety before it does anything else. As long as that can't be done it does nothing
+        var before = File.ReadAllBytes(File_);
+        using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) Assert.ThrowsAny<IOException>(() => _disk.WriteSafely("SAVE.001", New));
+        Assert.Equal(before, File.ReadAllBytes(File_));
+        Assert.Equal(Old, File.ReadAllBytes(File_ + ".whole"));
+        Assert.Equal(SafeWriting.Exchanged, _disk.WriteSafely("SAVE.001", New));
+        Assert.Equal(New, File.ReadAllBytes(File_));
         Assert.Single(Directory.GetFiles(_folder));
     }
 
@@ -188,10 +195,10 @@ public sealed class SafeWritingTests : IDisposable
 
     // ---------------------------------------------------------------------------------------------------------------- The copy that is left
 
-    MouseGame Start()
+    MouseGame Start(string map = "Map.TorontoBegin 31 76")
     {
         File.Delete(File_);
-        var game = new MouseGame("Map.TorontoBegin 31 76");
+        var game = new MouseGame(map);
         game.Exchange.Resolve<IPathResolver>().RegisterPath("SAVES", _folder);
         return game;
     }
@@ -296,6 +303,7 @@ public sealed class SafeWritingTests : IDisposable
     /// <summary>It had to be written over: the player hears of it. With the automatic saves only a line in the bar, that may be so on every map</summary>
     [GameDataTheory]
     [InlineData(1, true)]
+    [InlineData(98, true)] // Quit in the menu
     [InlineData(98, false)]
     public void ThePlayerHearsThatSomebodyUsesTheFile(ushort place, bool isWindow)
     {
@@ -304,60 +312,239 @@ public sealed class SafeWritingTests : IDisposable
         Save(game, "Before", place);
         var lines = new List<string>();
         game.Exchange.Attach(new UAlbion.Api.Eventing.AdHocComponent("lines", x => x.On<UAlbion.Game.Events.DescriptionTextEvent>(e => lines.Add(string.Concat(e.Source.GetBlocks().Select(y => y.Text))))));
-        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) Save(game, "After", place);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            game.Exchange.Raise(new UAlbion.Game.Events.SaveGameEvent(place, "After") { IsAutomatic = !isWindow }, null);
+        game.Frames(2);
         Assert.Equal("After", NameOf(file));
         Assert.Equal(isWindow ? 1 : 0, game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>().Distinct().Count());
         Assert.Equal(isWindow ? 0 : 1, lines.Count(x => x.Contains("Another program", StringComparison.Ordinal)));
     }
 
-    /// <summary>Whoever ends the program from the menu is told if the last moment couldn't be saved, and is still there. If he wants to go all the same, he can</summary>
-    [GameDataFact]
-    public void NobodyLeavesWithoutKnowing()
+    /// <summary>Whoever ends the program from the menu is told if the last moment couldn't be saved, each time, and is still there. If he wants to go all the same without playing on, he can</summary>
+    [GameDataTheory]
+    [InlineData("at once again")]
+    [InlineData("plays on, it still fails")]
+    [InlineData("plays on, it works again")]
+    public void NobodyLeavesWithoutKnowing(string then)
     {
         var game = Start();
         bool hasQuit = false;
         game.Exchange.Attach(new UAlbion.Game.Gui.Menus.MainMenuLogic()).Attach(new UAlbion.Api.Eventing.AdHocComponent("quit", x => x.On<UAlbion.Core.Events.QuitEvent>(_ => hasQuit = true)));
         var logic = game.Exchange.Resolve<UAlbion.Game.Gui.Menus.IMainMenuLogic>();
+        var state = game.Exchange.Resolve<UAlbion.Game.State.IGameState>();
         var file = Path.Combine(_folder, "SAVE.098");
         Save(game, "Before", 98);
         game.Frames(200); // The game has gone on
-        void quit()
+        int windows() => game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>().Distinct().Count();
+        void quit() // As he does it: the menu, the question, yes
         {
+            game.Raise(new UAlbion.Game.Events.PushSceneEvent(UAlbion.Game.Scenes.SceneId.MainMenu));
+            game.Frames(10);
             _ = logic.Quit();
-            game.Frames(2);
+            game.Frames(30);
             game.Raise(new UAlbion.Game.Events.RespondEvent(1));
             game.Frames(3);
         }
 
-        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        void close() { game.Raise(new UAlbion.Game.Events.DismissMessageEvent()); game.Frames(30); }
+        var user = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
         {
             quit();
-            Assert.False(hasQuit);
-            Assert.Single(game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>().Distinct());
-            game.Raise(new UAlbion.Game.Events.DismissMessageEvent());
-            game.Frames(3);
-            Assert.False(hasQuit);
+            Assert.Equal((false, 1), (hasQuit, windows()));
+            close();
+            Assert.Equal((false, 0), (hasQuit, windows()));
+            int step = state.TickCount;
+            if (then != "at once again")
+            {
+                game.Raise(new UAlbion.Game.Events.PopSceneEvent());
+                game.Frames(200);
+                Assert.True(state.TickCount > step);
+            }
+            else game.Frames(200); // The menu stands there for a while. That isn't playing
+            if (then == "plays on, it works again") user.Dispose();
+
             quit();
-            Assert.True(hasQuit);
+            if (then == "plays on, it works again")
+            {
+                Assert.Equal((true, 0), (hasQuit, windows()));
+                Assert.NotEqual("Before", NameOf(file));
+                return;
+            }
+
+            Assert.Equal((false, 1), (hasQuit, windows())); // Told again
+            close();
+            Assert.Equal(then == "at once again", hasQuit);
+            Assert.Equal("Before", NameOf(file));
+        }
+        finally { user.Dispose(); }
+    }
+
+    /// <summary>The automatic save fails on every map: a window the first time, then a line. When one has worked, it begins anew</summary>
+    [GameDataFact]
+    public void AutomaticSavesTellOnceInAWindow()
+    {
+        var game = Start();
+        var file = Path.Combine(_folder, "SAVE.098");
+        var lines = new List<string>();
+        game.Exchange.Attach(new UAlbion.Api.Eventing.AdHocComponent("lines", x => x.On<UAlbion.Game.Events.DescriptionTextEvent>(e => lines.Add(string.Concat(e.Source?.GetBlocks().Select(y => y.Text) ?? [])))));
+        (int, int) save()
+        {
+            lines.Clear();
+            game.Exchange.Raise(new UAlbion.Game.Events.SaveGameEvent(98, "Autosave") { IsAutomatic = true }, null);
+            game.Frames(2);
+            var result = (game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>().Distinct().Count(), lines.Count(x => x.Contains("could not be saved", StringComparison.Ordinal)));
+            game.Raise(new UAlbion.Game.Events.DismissMessageEvent());
+            game.Frames(2);
+            return result;
         }
 
-        Assert.Equal("Before", NameOf(file));
+        Assert.Equal((0, 0), save());
+        for (int i = 0; i < 2; i++)
+        {
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.Equal((1, 0), save());
+                Assert.Equal((0, 1), save());
+                Assert.Equal((0, 1), save());
+            }
+
+            Assert.Equal((0, 0), save());
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- Every state of a saved game and its copies
+
+    static byte[][] _games; // Three whole ones, each with its own name
+
+    byte[][] Games()
+    {
+        if (_games != null) return _games;
+        var game = Start();
+        return _games = new[] { "Saved", "New", "Whole" }.Select(x => { Save(game, x); game.Frames(30); return File.ReadAllBytes(File_); }).ToArray();
+    }
+
+    public static TheoryData<string, string, string, string> States
+    {
+        get
+        {
+            var result = new TheoryData<string, string, string, string>();
+            foreach (var (saved, beside, over, counts) in new[]
+            {   // S         N         W         what counts
+                ("whole",  "none",   "none",   "S"), ("whole",  "whole",  "none",   "S"), ("whole",  "broken", "none",   "S"),
+                ("broken", "none",   "none",   "-"), ("broken", "whole",  "none",   "N"), ("broken", "broken", "none",   "-"),
+                ("none",   "none",   "none",   "-"), ("none",   "whole",  "none",   "N"), ("none",   "broken", "none",   "-"),
+                ("whole",  "none",   "whole",  "W"), ("whole",  "whole",  "whole",  "W"), ("whole",  "broken", "whole",  "W"),
+                ("broken", "none",   "whole",  "W"), ("broken", "whole",  "whole",  "W"), ("broken", "broken", "whole",  "W"),
+                ("none",   "none",   "whole",  "W"), ("none",   "whole",  "whole",  "W"), ("none",   "broken", "whole",  "W"),
+                ("whole",  "none",   "broken", "S"), ("whole",  "whole",  "broken", "S"), ("whole",  "broken", "broken", "S"),
+                ("broken", "none",   "broken", "-"), ("broken", "whole",  "broken", "N"), ("broken", "broken", "broken", "-"),
+                ("none",   "none",   "broken", "-"), ("none",   "whole",  "broken", "N"), ("none",   "broken", "broken", "-")
+            }) result.Add(saved, beside, over, counts);
+            return result;
+        }
+    }
+
+    Dictionary<string, byte[]> Everything() => Directory.GetFiles(_folder).ToDictionary(Path.GetFileName, File.ReadAllBytes);
+    void Put(string path, byte[] whole, string state)
+    {
+        File.Delete(path);
+        if (state != "none") File.WriteAllBytes(path, state == "whole" ? whole : whole[..(whole.Length / 3)]);
+    }
+
+    [GameDataTheory]
+    [MemberData(nameof(States))]
+    public void EveryState(string saved, string beside, string over, string counts)
+    {
+        var games = Games();
+        var game = Start();
+        var (disk, assets) = (game.Exchange.Resolve<IFileSystem>(), game.Exchange.Resolve<UAlbion.Formats.IAssetManager>());
+        byte[] good = counts switch { "S" => games[0], "N" => games[1], "W" => games[2], _ => null };
+        void put()
+        {
+            foreach (var x in Directory.GetFiles(_folder)) File.Delete(x);
+            Put(File_, games[0], saved);
+            Put(File_ + ".new", games[1], beside);
+            Put(File_ + ".whole", games[2], over);
+        }
+
+        // Whoever looks for it
+        put();
+        var before = Everything();
+        Assert.Equal(File_, UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, _ => { }));
+        if (good == null) Assert.Equal(before, Everything()); // Nothing is thrown away
+        else Assert.Equal(new Dictionary<string, byte[]> { ["SAVE.001"] = good }, Everything());
+
+        // Somebody holds the saved game
+        if (counts is "N" or "W" && saved != "none")
+        {
+            put();
+            using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                Assert.Equal(good, File.ReadAllBytes(UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, _ => { })));
+                before = Everything();
+                Save(game, "Next"); // Refused, it would cost the good one
+                Assert.Equal(before, Everything());
+                Assert.Single(game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>().Distinct());
+            }
+
+            game.Raise(new UAlbion.Game.Events.DismissMessageEvent());
+            game.Frames(2);
+        }
+
+        // The next saving
+        put();
+        Save(game, "Next");
+        Assert.Equal("Next", NameOf(File_));
+        Assert.Empty(Directory.GetFiles(_folder, "*.new*").Concat(Directory.GetFiles(_folder, "*.whole")));
+        Assert.Empty(game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>());
+    }
+
+    /// <summary>The power went while one game was written over another. 74 of 507 of such mixes can be read, but they are neither of the two</summary>
+    [GameDataFact]
+    public void AMixOfTwoGamesNeverCounts()
+    {
+        var game = Start("Map.Jirinaar 45 54"); // The other way round none of them can be read
+        Save(game, "Old");
+        var old = File.ReadAllBytes(File_);
+        game.Game.Do("load_map Map.TorontoBegin");
+        for (int i = 0; i < 5; i++) { game.Raise(new UAlbion.Game.Events.DismissMessageEvent()); game.Frame(); }
+        game.Frames(200);
+        Save(game, "New"); // As long as the other name, or nothing behind it is where it was
+        var next = File.ReadAllBytes(File_);
+        var (disk, assets) = (game.Exchange.Resolve<IFileSystem>(), game.Exchange.Resolve<UAlbion.Formats.IAssetManager>());
+        int seen = 0, readable = 0;
+        for (int k = 512; k < next.Length; k += 512)
+        {
+            var mix = next[..k].Concat(old.Skip(k)).ToArray();
+            if (mix.AsSpan().SequenceEqual(old) || mix.AsSpan().SequenceEqual(next)) continue;
+            File.WriteAllBytes(File_, mix);
+            File.WriteAllBytes(File_ + ".whole", next);
+            if (UAlbion.Game.State.SavedGameInfo.IsReadable(disk, assets, File_)) readable++;
+            Assert.Equal(File_, UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, _ => { }));
+            Assert.True(File.ReadAllBytes(File_).AsSpan().SequenceEqual(next), $"{k}");
+            Assert.False(File.Exists(File_ + ".whole"));
+            seen++;
+        }
+
+        Assert.True(seen > 200 && readable > 10, $"{seen} mixes, {readable} can be read"); // Otherwise this proves nothing
     }
 
     /// <summary>Settings that can't be read ended the program at each start</summary>
     [GameDataTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BrokenSettingsAreNoReasonNotToStart(bool isCopyThere)
+    [InlineData(null)]
+    [InlineData(".new")]
+    [InlineData(".whole")]
+    public void BrokenSettingsAreNoReasonNotToStart(string copy)
     {
         var disk = new RedirectedSettings(_disk);
         File.WriteAllText(Path.Combine(_folder, "settings.json"), """{ "ConfigVersion": 1, "User.Aud""");
-        if (isCopyThere) File.WriteAllText(Path.Combine(_folder, "settings.json.new"), """{ "ConfigVersion": 1, "User.Audio.MusicVolume": 77 }""");
+        if (copy != null) File.WriteAllText(Path.Combine(_folder, "settings.json" + copy), """{ "ConfigVersion": 1, "User.Audio.MusicVolume": 77 }""");
         var exchange = new UAlbion.Api.Eventing.EventExchange();
         var settings = new UAlbion.Game.Settings.SettingsManager();
         exchange.Register<IFileSystem>(_disk).Register<IPathResolver>(disk).Register<IJsonUtil>(new UAlbion.Formats.FormatJsonUtil()).Attach(settings);
         settings.Reload();
-        Assert.Equal(isCopyThere ? 77 : V.User.Audio.MusicVolume.DefaultValue, V.User.Audio.MusicVolume.Read(settings));
+        Assert.Equal(copy != null ? 77 : V.User.Audio.MusicVolume.DefaultValue, V.User.Audio.MusicVolume.Read(settings));
     }
 
     sealed class RedirectedSettings(FileSystem disk) : IPathResolver
