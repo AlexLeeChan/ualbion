@@ -66,6 +66,23 @@ public class ThreadsTests
         }
     }
 
+    /// <summary>The game begins a picture while other threads count what they do</summary>
+    [Fact]
+    public void Times()
+    {
+        for (int round = 0; round < Rounds; round++)
+            Together(4, thread =>
+            {
+                for (int i = 0; i < 300; i++)
+                {
+                    if (thread == 0) PerfTracker.BeginFrame();
+                    else if (thread == 1) PerfTracker.IncrementFrameCounter($"Test counter {round} {i}");
+                    else using (PerfTracker.FrameEvent($"Test {thread} {round} {i}")) { }
+                }
+            });
+        PerfTracker.Clear();
+    }
+
     [Fact]
     public void Fingerprints()
     {
