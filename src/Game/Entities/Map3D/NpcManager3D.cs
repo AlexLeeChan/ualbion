@@ -46,8 +46,13 @@ class NpcManager3D : Component
 
         var numbers = _npcs.Keys.Order().ToList(); // Their events can change who is there
         foreach (var number in numbers)
-            if (_npcs.TryGetValue(number, out var npc) && npc.IsSubscribed)
-                npc.Move(seconds, isNextStep);
+        {
+            if (!_npcs.TryGetValue(number, out var npc) || !npc.IsSubscribed)
+                continue;
+
+            npc.IsOnNewSquare = false; // Of all of them, before the first one looks who stands where he comes to
+            npc.Move(seconds, isNextStep);
+        }
 
         foreach (var number in numbers)
         {

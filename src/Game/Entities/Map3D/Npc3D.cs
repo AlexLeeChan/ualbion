@@ -76,7 +76,8 @@ public class Npc3D : GameComponent
     bool AreMonstersWaiting => TryResolve<IGameState>()?.MonsterPause > 0; // The party has fled
     internal NpcState State => _state;
     public byte Number => _number;
-    internal bool IsOnNewSquare { get; private set; }
+    /// <summary>He has only just come to this field, so he has already done what he does there. See <see cref="NpcManager3D"/></summary>
+    internal bool IsOnNewSquare { get; set; }
     internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId;
     /// <summary>A monster or the like that sees the party. It is no use to lie down then</summary>
     internal bool IsWatching { get; private set; }
@@ -331,7 +332,6 @@ public class Npc3D : GameComponent
     /// <summary>What happens when he gets near the party or comes to another field</summary>
     internal void React()
     {
-        IsOnNewSquare = false;
         if (PartyPosition is not { } party || !IsPresent)
             return;
 

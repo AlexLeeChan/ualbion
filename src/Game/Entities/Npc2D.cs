@@ -150,7 +150,7 @@ public class Npc2D : GameComponent
     /// <summary>A monster or the like that sees the party. It is no use to lie down then</summary>
     internal bool IsWatching { get; private set; }
     /// <summary>He has only just come to this square, so he has already done what he does there</summary>
-    internal bool IsOnNewSquare { get; private set; }
+    internal bool IsOnNewSquare { get; set; }
 
     /// <summary>Does the picture of this person touch the square? The feet are on the lowest row</summary>
     internal bool Covers(int x, int y)
@@ -550,7 +550,6 @@ public class Npc2D : GameComponent
     /// <summary>What happens when he gets near the party or comes to another square</summary>
     internal void React(int peace)
     {
-        IsOnNewSquare = false;
         if (IsMonster && !_isFighting && peace == 0 && !IsHidden && !IsInScript && TryResolve<IParty>()?.Leader?.GetPosition() is { } position)
         {
             // Two squares with large figures, one with small ones

@@ -96,8 +96,13 @@ class NpcManager2D : Component
 
         float progress = (float)(time.Ticks % TicksPerStep) / TicksPerStep;
         foreach (var npc in _npcs)
-            if (npc is { IsActive: true })
-                npc.Move(progress);
+        {
+            if (npc is not { IsActive: true })
+                continue;
+
+            npc.IsOnNewSquare = false; // Of all of them, before the first one looks who stands where he comes to
+            npc.Move(progress);
+        }
 
         foreach (var npc in _npcs)
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core;
@@ -282,6 +283,163 @@ public class RoundTripTests(ITestOutputHelper output)
         Assert.False(IsOff(game, 21));
         Go(game, 6 * SecondsPerStep);
         Assert.True(IsOff(game, 21));
+    }
+
+    static void Put(Npc3D somebody, float x, float y)
+    {
+        somebody.State.MovementType = NpcMovement.Stationary;
+        typeof(Npc3D).GetField("_position", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(somebody, new Vector2(x + 0.5f, y + 0.5f));
+    }
+
+    static void Put(NpcState somebody, int x, int y)
+    {
+        somebody.MovementType = NpcMovement.Stationary;
+        (somebody.OldX, somebody.OldY) = (somebody.MoveToX, somebody.MoveToY) = ((ushort)x, (ushort)y);
+    }
+
+    static List<TriggerChainEvent> Listen(HeadlessGame game)
+    {
+        var seen = new List<TriggerChainEvent>();
+        game.Exchange.Attach(new AdHocComponent("chains", x => x.On<TriggerChainEvent>(seen.Add)));
+        return seen;
+    }
+
+    static void Tick(HeadlessGame game) => game.Exchange.Raise(new FastClockEvent(1), null);
+
+    /// <summary>
+    /// Somebody who has come one tick before stands there now, whatever his number. Before, a lower number was asked while the mark of the other one
+    /// was still there. If both come at the same time, only the first one finds somebody whose mark isn't there yet
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(18, 0, true)]
+    [InlineData(18, 1, true)]
+    [InlineData(18, 2, true)]
+    [InlineData(24, 0, false)]
+    [InlineData(24, 1, true)]
+    public void WhoeverCameOneTickBeforeStandsThere(int number, int ticks, bool isNoticed)
+    {
+        const int tame = 21;
+        var (game, _) = Play("Map.159 5 8");
+        for (int i = 0; i < 96; i++)
+            game.Do($"npc_{(i == number || i == tame ? "on" : "off")} {i}");
+
+        Put(Person(game, number), 6, 40);
+        Put(Person(game, tame), 8, 40);
+        Go(game, 0.1f);
+        var seen = Listen(game);
+        game.Exchange.Raise(new StartClockEvent(), null);
+        Put(Person(game, tame), 10, 40);
+        for (int i = 0; i <= ticks; i++)
+        {
+            if (i == ticks)
+                Put(Person(game, number), 10, 40);
+            Tick(game);
+        }
+
+        Assert.Equal(isNoticed ? 1 : 0, seen.Count(x => x.Source is { Trigger: TriggerType.Npc, X: 10, Y: 40 } && x.Source.NpcNumber == number));
+    }
+
+    [GameDataTheory]
+    [InlineData(3, 7, 0, true)]
+    [InlineData(3, 7, 1, true)]
+    [InlineData(3, 7, 2, true)]
+    [InlineData(7, 3, 0, false)]
+    [InlineData(7, 3, 1, true)]
+    public void WhoeverCameOneTickBeforeStandsThereIn2D(int number, int standing, int ticks, bool isNoticed)
+    {
+        var (game, _) = Play("Map.216 60 60");
+        for (int i = 0; i < 96; i++)
+            game.Do($"npc_{(i == number || i == standing ? "on" : "off")} {i}");
+
+        var (he, other) = (game.State.Npcs[number], game.State.Npcs[standing]);
+        var data = Data(game);
+        (other.EventSet, other.EventIndex) = (data, FirstChain(data));
+        other.Triggers = TriggerTypes.Npc;
+        Put(he, 20, 20);
+        Put(other, 24, 20);
+        Go(game, 0.1f);
+        var seen = Listen(game);
+        game.Exchange.Raise(new StartClockEvent(), null);
+        Put(other, 28, 20);
+        for (int i = 0; i <= ticks; i++)
+        {
+            if (i == ticks)
+                Put(he, 28, 20);
+            Tick(game);
+        }
+
+        Assert.Equal((28, 20, 28, 20), (he.X, he.Y, other.X, other.Y));
+        Assert.Equal(isNoticed ? 1 : 0, seen.Count(x => x.Source is { Trigger: TriggerType.Npc, X: 28, Y: 20 } && x.Source.NpcNumber == number));
+    }
+
+    // Something harmless that is there
+    static ushort FirstChain(BaseMapData map) => map.Chains.First(x => x != EventNode.UnusedEventId && map.Events[x].Event is TextEvent or QueryEvent);
+
+    /// <summary>Two on one field: the lower number is asked, and only that one</summary>
+    [GameDataTheory]
+    [InlineData(21, 23)]
+    [InlineData(23, 21)]
+    public void TheLowestNumberComesFirst(int first, int second)
+    {
+        var (game, _) = Play("Map.159 5 8");
+        foreach (int i in new[] { first, second }) // In both orders, it doesn't matter who came first
+        {
+            game.Do($"npc_on {i}");
+            Put(Person(game, i), 10, 40);
+            Go(game, 0.1f);
+        }
+
+        ushort others = FirstChain(Data(game));
+        Assert.NotEqual(others, game.State.Npcs[21].EventIndex);
+        game.State.Npcs[23].EventIndex = others;
+        var seen = Listen(game);
+        game.Exchange.Raise(new NpcEnteredTileEvent(18, 10, 40), null);
+        Assert.Equal([game.State.Npcs[21].EventIndex], seen.Select(x => x.EntryPoint));
+    }
+
+    /// <summary>The party comes to a field where somebody is: his event, or that of the field if his has been switched off, never both</summary>
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASwitchedOffEventDoesNotHideTheField(bool isSwitchedOff)
+    {
+        const int ball = 17;
+        var (game, _) = Play("Map.159 5 8");
+        var data = Data(game);
+        var field = data.GetZone(3, 19); // The floor before the hole
+        Assert.True((field.Trigger & TriggerTypes.Normal) != 0);
+        Put(Person(game, ball), 3, 19);
+        Go(game, 0.1f);
+        ushort his = game.State.Npcs[ball].EventIndex;
+        if (isSwitchedOff)
+            game.Do($"chain_off Set {data.GetChainForEvent(his)}");
+
+        var seen = Listen(game);
+        game.Exchange.Raise(new PlayerEnteredTileEvent(3, 19), null);
+        Assert.Equal([isSwitchedOff ? field.EventIndex : his], seen.Select(x => x.EntryPoint));
+    }
+
+    /// <summary>Figure and field never both, in 2D</summary>
+    [GameDataTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FigureAndSquareAreNeverBothIn2D(bool hasMark)
+    {
+        var (game, _) = Play("Map.216 60 60");
+        var data = Data(game);
+        var square = Enumerable.Range(0, data.Width * data.Height).Select(i => data.GetZone(i)).First(z => z?.Node != null && (z.Trigger & TriggerTypes.Npc) != 0 && z.X > 1);
+        const int standing = 5;
+        var somebody = game.State.Npcs[standing];
+        Put(somebody, square.X, square.Y);
+        Go(game, 0.1f);
+        game.Do($"npc_on {standing}"); // His arrival has set off the square, which makes swarms disappear
+        Go(game, 0.1f);
+        Assert.Equal((square.X, square.Y), (somebody.X, somebody.Y));
+        ushort his = data.Chains.First(x => x != EventNode.UnusedEventId && x != square.EventIndex && data.Events[x].Event is TextEvent or QueryEvent);
+        (somebody.EventSet, somebody.EventIndex, somebody.Triggers) = (data, his, hasMark ? TriggerTypes.Npc : TriggerTypes.Normal);
+        var seen = Listen(game);
+        game.Exchange.Raise(new NpcEnteredTileEvent(9, square.X, square.Y), null);
+        Assert.Equal([hasMark ? his : square.EventIndex], seen.Select(x => x.EntryPoint));
     }
 
     /// <summary>The same rule on 2D maps. Nobody in the data needs it there, so somebody gets the mark for this test</summary>
