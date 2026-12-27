@@ -121,7 +121,7 @@ class NpcManager2D : Component
     }
 
     /// <summary>The event of somebody who stands on this square. Those who have just come there have taken care of it themselves</summary>
-    public IEvent GetEventAt(int x, int y, TriggerType type)
+    public TriggerChainEvent GetEventAt(int x, int y, TriggerType type)
     {
         foreach (var npc in _npcs)
             if (npc is { IsActive: true, IsMonster: false, IsOnNewSquare: false } && npc.State.X == x && npc.State.Y == y && npc.BuildEvent(type) is { } e

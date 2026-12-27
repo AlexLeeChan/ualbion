@@ -231,6 +231,12 @@ public class FlatMap : GameComponent, IMap
 
     void OnNpcEnteredTile(NpcEnteredTileEvent e)
     {
+        if (_people?.GetEventAt(e.X, e.Y, TriggerType.Npc) is { } somebody) // People come before the square here as well
+        {
+            Raise(new TriggerChainEvent(somebody.EventSet, somebody.EntryPoint, new EventSource(_mapData.Id, TriggerType.Npc, e.X, e.Y) { NpcNumber = e.NpcNum }));
+            return;
+        }
+
         var zone = _logicalMap.GetOffsetZone(e.X, e.Y);
         if (zone?.Node == null)
             return;

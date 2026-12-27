@@ -158,9 +158,29 @@ public class DungeonMap : GameComponent, IMap
             Raise(new DescriptionTextEvent(formatter.Format(Base.SystemText.Misc_PointHasBeenMarked)));
     }
 
-    // Somebody walks onto a pressure plate or the like
+    /// <summary>
+    /// The event of somebody who stands on this field, he comes before the field itself (Search_triggered_NPC_event). Those who have just
+    /// come there have taken care of it themselves
+    /// </summary>
+    TriggerChainEvent GetEventAt(int x, int y, TriggerType type)
+    {
+        foreach (var npc in _npc3ds.OrderBy(pair => pair.Key).Select(pair => pair.Value))
+            if (!npc.IsOnNewSquare && npc.Tile == (x, y) && npc.FindEvent(type) is { } e
+                && TryResolve<IGameState>()?.IsChainDisabled(MapId, _mapData.GetChainForEvent(e.EntryPoint)) != true)
+                return e;
+
+        return null;
+    }
+
+    // Somebody walks onto a pressure plate or the like, or meets somebody else, e.g. one ball of fire another one
     void OnNpcEnteredTile(NpcEnteredTileEvent e)
     {
+        if (GetEventAt(e.X, e.Y, TriggerType.Npc) is { } somebody)
+        {
+            Raise(new TriggerChainEvent(somebody.EventSet, somebody.EntryPoint, new EventSource(_mapData.Id, TriggerType.Npc, e.X, e.Y) { NpcNumber = e.NpcNum }));
+            return;
+        }
+
         var zone = _logicalMap?.GetOffsetZone(e.X, e.Y);
         if (zone?.Node != null && (zone.Trigger & TriggerTypes.Npc) != 0)
             Raise(new TriggerChainEvent(_mapData, zone.EventIndex, new EventSource(_mapData.Id, TriggerType.Npc, zone.X, zone.Y) { NpcNumber = e.NpcNum }));
@@ -169,9 +189,11 @@ public class DungeonMap : GameComponent, IMap
     // Tile-scoped Normal-trigger event chain. Somebody who stands there comes first
     AlbionTask TriggerField(int x, int y)
     {
-        foreach (var npc in _npc3ds.Values)
-            if (npc.Tile == (x, y) && npc.RaiseNormalEvent())
-                return AlbionTask.CompletedTask;
+        if (GetEventAt(x, y, TriggerType.Normal) is { } somebody)
+        {
+            Raise(somebody);
+            return AlbionTask.CompletedTask;
+        }
 
         var zone = _logicalMap?.GetOffsetZone(x, y);
         if (zone?.Node == null)

@@ -236,6 +236,115 @@ public class RoundTripTests(ITestOutputHelper output)
         Assert.Empty(game.Observer.Errors);
     }
 
+    static bool IsOff(HeadlessGame game, int number) => game.State.IsNpcDisabled(MapId.None, (byte)number);
+    static readonly int[] CrossingBalls = [17, 18, 19, 20];
+
+    /// <summary>
+    /// The hall of map 159: a plate sends a tame ball across the ways of four others. Each one that comes to its field goes out, and no other one.
+    /// Before, balls didn't notice each other, so the plates behind them couldn't be reached without being burnt
+    /// </summary>
+    [GameDataFact]
+    public void BallsPutEachOtherOut()
+    {
+        const int tame = 21;
+        var (game, _) = Play("Map.159 5 8");
+        Assert.All(CrossingBalls, i => Assert.False(IsOff(game, i)));
+        Assert.True(IsOff(game, tame));
+        var met = new List<int>();
+        game.Exchange.Attach(new AdHocComponent("meetings", x => x.On<NpcEnteredTileEvent>(e =>
+        {
+            if (CrossingBalls.Contains(e.NpcNum) && !IsOff(game, tame) && Person(game, tame).Tile == (e.X, e.Y))
+                met.Add(e.NpcNum);
+        })));
+
+        for (int turn = 0; turn < 12 && !CrossingBalls.All(i => IsOff(game, i)); turn++)
+        {
+            game.Do($"npc_on {tame}");
+            Go(game, (6 + turn % 5) * SecondsPerStep, () => Assert.Equal(met.Distinct().Order(), CrossingBalls.Where(i => IsOff(game, i))));
+            game.Do($"npc_off {tame}");
+        }
+
+        output.WriteLine(string.Join(" ", met));
+        Assert.NotEmpty(met);
+        Assert.Empty(game.Observer.Errors);
+    }
+
+    /// <summary>Whoever comes to a field isn't somebody who stands there: the tame ball still sets off the end of its own way, where it goes out</summary>
+    [GameDataFact]
+    public void TheTameBallEndsItsWay()
+    {
+        var (game, _) = Play("Map.159 5 8");
+        foreach (int i in CrossingBalls)
+            game.Do($"npc_off {i}");
+
+        game.Do("npc_on 21");
+        Go(game, 8 * SecondsPerStep);
+        Assert.False(IsOff(game, 21));
+        Go(game, 6 * SecondsPerStep);
+        Assert.True(IsOff(game, 21));
+    }
+
+    /// <summary>The same rule on 2D maps. Nobody in the data needs it there, so somebody gets the mark for this test</summary>
+    [GameDataTheory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public void SomebodyComesBeforeTheSquareIn2D(bool hasMark, bool isSwitchedOff, bool isSetOff)
+    {
+        var (game, _) = Play("Map.233 5 5");
+        var data = Data(game);
+        int number = Enumerable.Range(0, 96).First(i => game.State.Npcs[i] is { EventIndex: not EventNode.UnusedEventId } x && !x.Id.IsNone && x.Type != NpcType.Monster && x.X > 0 && !IsOff(game, i));
+        var somebody = game.State.Npcs[number];
+        if (hasMark)
+            somebody.Triggers |= TriggerTypes.Npc;
+        if (isSwitchedOff)
+            game.Do($"chain_off Set {data.GetChainForEvent(somebody.EventIndex)}");
+
+        Go(game, 0.1f);
+        var seen = new List<TriggerChainEvent>();
+        game.Exchange.Attach(new AdHocComponent("chains", x => x.On<TriggerChainEvent>(seen.Add)));
+        game.Exchange.Raise(new NpcEnteredTileEvent(77, somebody.X, somebody.Y), null);
+        var his = seen.Where(x => x.EntryPoint == somebody.EventIndex && x.Source is { Trigger: TriggerType.Npc, NpcNumber: 77 });
+        Assert.Equal(isSetOff ? 1 : 0, his.Count());
+    }
+
+    /// <summary>All maps: who has an event for those who come to him? Everywhere else only the field counts, as before</summary>
+    [GameDataFact]
+    public void OnlyTheBallsOfKhamulonNoticeEachOther()
+    {
+        var (game, _) = Play("Map.110 45 40");
+        var maps = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => game.Assets.LoadMap(x)).Where(x => x != null).ToList();
+        var found = maps
+            .SelectMany(map => map.Npcs.Select((npc, i) => (Map: map.Id.Id, Number: i, Npc: npc)))
+            .Where(x => !x.Npc.Id.IsNone && x.Npc.Type != NpcType.Monster && (x.Npc.Triggers & TriggerTypes.Npc) != 0 && x.Npc.Node != null)
+            .Select(x => (x.Map, x.Number));
+
+        Assert.True(maps.Count > 100);
+        Assert.Equal([(159, 21), (159, 23), (163, 7)], found); // 163 is a map for tests
+    }
+
+    /// <summary>Somebody who stands on a field comes before the field itself, unless he is a monster, has no event for it or it has been switched off</summary>
+    [GameDataTheory]
+    [InlineData("", 18, true, false)]
+    [InlineData("chain_off Set 43", 18, false, true)]
+    [InlineData("npc_off 23", 18, false, true)]
+    public void SomebodyComesBeforeTheField(string before, int number, bool isOut, bool isFieldUsed)
+    {
+        var (game, _) = Play("Map.159 5 8");
+        game.Do("npc_on 23");
+        Go(game, 0.2f);
+        Assert.Equal((16, 32), Person(game, 23).Tile);
+        game.Do($"change_icon 16 32 AbsTemp Trigger {(int)TriggerTypes.Npc}"); // Its arrival has set off the field, which works only once
+        game.Do("npc_on 21"); // The field switches it off
+        if (before.Length > 0)
+            game.Do(before);
+
+        game.Exchange.Raise(new NpcEnteredTileEvent((byte)number, 16, 32), null);
+        Assert.Equal(isOut, IsOff(game, number));
+        Assert.Equal(isFieldUsed, IsOff(game, 21));
+        Assert.All(CrossingBalls.Where(i => i != number), i => Assert.False(IsOff(game, i)));
+    }
+
     static bool IsBetween(NpcWaypoint a, NpcWaypoint b, Vector2 at)
     {
         var (from, to) = (new Vector2(a.X + 0.5f, a.Y + 0.5f), new Vector2(b.X + 0.5f, b.Y + 0.5f));

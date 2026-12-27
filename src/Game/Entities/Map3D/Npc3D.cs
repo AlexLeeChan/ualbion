@@ -76,6 +76,7 @@ public class Npc3D : GameComponent
     bool AreMonstersWaiting => TryResolve<IGameState>()?.MonsterPause > 0; // The party has fled
     internal NpcState State => _state;
     public byte Number => _number;
+    internal bool IsOnNewSquare { get; private set; }
     internal bool HasEvent => _state.EventIndex != EventNode.UnusedEventId;
     /// <summary>A monster or the like that sees the party. It is no use to lie down then</summary>
     internal bool IsWatching { get; private set; }
@@ -330,6 +331,7 @@ public class Npc3D : GameComponent
     /// <summary>What happens when he gets near the party or comes to another field</summary>
     internal void React()
     {
+        IsOnNewSquare = false;
         if (PartyPosition is not { } party || !IsPresent)
             return;
 
@@ -347,12 +349,13 @@ public class Npc3D : GameComponent
         if (tile == (_state.X2, _state.Y2))
             return;
 
+        IsOnNewSquare = true;
         (_state.X2, _state.Y2) = ((ushort)tile.X, (ushort)tile.Y);
         if ((_mapData.Flags & MapNpcFlags.MoveA2) != 0)
             Raise(new NpcEnteredTileEvent(_number, tile.X, tile.Y));
 
-        if (tile == partyTile)
-            RaiseNormalEvent();
+        if (tile == partyTile && FindEvent(TriggerType.Normal) is { } e)
+            Raise(e);
     }
 
     async AlbionTask Fight()
@@ -367,15 +370,9 @@ public class Npc3D : GameComponent
             Raise(new MonstersPauseEvent());
     }
 
-    /// <summary>What happens when this person and the party meet on a field</summary>
-    internal bool RaiseNormalEvent()
-    {
-        if (IsMonster || !IsPresent || (_state.Triggers & TriggerTypes.Normal) == 0 || !HasEvent)
-            return false;
-
-        Raise(BuildEvent(TriggerType.Normal));
-        return true;
-    }
+    /// <summary>His own event, if he has one for this deed</summary>
+    internal TriggerChainEvent FindEvent(TriggerType type) =>
+        !IsMonster && IsPresent && HasEvent && (_state.Triggers & type.ToBitField()) != 0 ? BuildEvent(type) : null;
 
     internal TriggerChainEvent BuildEvent(TriggerType type) => new(_state.EventSet, _state.EventIndex, new EventSource(_state.Id, type));
 
