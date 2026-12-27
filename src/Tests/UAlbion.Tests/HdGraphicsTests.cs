@@ -279,13 +279,12 @@ public sealed class HdGraphicsTests : IDisposable
         var (map, open) = Screens[screen];
         var program = new Program(mods, isHd, map);
         open(program);
-        program.Game.Frames(200); // A message at the bottom disappears by itself
         Settle(program);
         return program;
     }
 
-    // The sign disappears, the menus and messages stand still, and the clock doesn't move anybody
-    static void Settle(Program program) { program.Game.Raise(new SetCursorPositionEvent(960, 400)); program.Game.Frames(90); }
+    // The sign and a message at the bottom disappear, the menus stand still, and the clock doesn't move anybody. One program may have run longer than the other: until the threads had both sets
+    static void Settle(Program program) { program.Game.Raise(new SetCursorPositionEvent(960, 400)); program.Game.Frames(330); }
 
     static void AssertSame(List<string> expected, List<string> actual, string what)
     {
@@ -894,6 +893,40 @@ public sealed class HdGraphicsTests : IDisposable
     {
         return PicturesOf(program).Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
     }
+
+    /// <summary>F11 and at once F11 again, and only one set is kept: nobody waits for the other one any more, so its reading ends, nothing of it stays, and the memory is cleaned up as always</summary>
+    [HdTheory]
+    [InlineData(0)]
+    [InlineData(3072)]
+    public void WhoeverGivesUpLeavesNothingBehind(int memory)
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Interactive;
+        var program = new Program(HdMods, false, "Map.Jirinaar 45 54", memory);
+        for (int delay = 0; delay < 5; delay++)
+        {
+            program.Game.Type(Key.F11);
+            Assert.NotEqual(System.Runtime.GCLatencyMode.Interactive, System.Runtime.GCSettings.LatencyMode);
+            for (int i = 0; i < delay && program.Switch.IsWaiting; i++) { Thread.Sleep(30 * delay); program.Game.Frame(); }
+            if (!program.Switch.IsWaiting) break; // It was quicker
+            program.Game.Type(Key.F11);
+            program.Wait();
+            Assert.False(program.Mods.IsHd);
+            if (memory > 0) { program.Prepare(); program.Do("load_map Map.TorontoBegin"); program.Do("load_map Map.Jirinaar"); break; }
+
+            program.Game.Frames(3);
+            Assert.Null(typeof(PictureStore).GetField("_reading", all)!.GetValue(program.Store));
+            Assert.Equal(System.Runtime.GCLatencyMode.Interactive, System.Runtime.GCSettings.LatencyMode);
+            Assert.DoesNotContain(HdIds(program), x => program.Mods.GetPicture(x, true) != null);
+        }
+
+        if (memory > 0) program.Prepare();
+        Assert.Equal(System.Runtime.GCLatencyMode.Interactive, System.Runtime.GCSettings.LatencyMode);
+        program.Toggle();
+        Assert.True(program.Mods.IsHd);
+    }
+
+    static List<AssetId> HdIds(Program program) => new[] { AssetType.Wall, AssetType.Floor, AssetType.CoreGfx, AssetType.Portrait }.SelectMany(AssetMapping.Global.EnumerateAssetsOfType).Where(program.Mods.IsInHd).ToList();
 
     /// <summary>Not even the pictures of one map fit: only one set is kept, and F11 works as it did, with a moment of reading</summary>
     [HdFact]

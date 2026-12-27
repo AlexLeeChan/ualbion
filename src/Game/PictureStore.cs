@@ -71,6 +71,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     long _mostPerVisit; // Room for the next map
     bool _hasNoRoom; // Not even for this map alone
     bool _hasCollected; // Once for each map, one could notice it
+    bool _isPreparing; // Something of the other set has been asked for since the last end of it
 
     public PictureStore()
     {
@@ -78,8 +79,16 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             _sinceMap += e.DeltaSeconds;
             _sinceLook += e.DeltaSeconds;
-            if (_sinceMap >= SecondsUntilQuiet && _sinceLook >= SecondsBetweenLooks && Limit > 0 && !_hasNoRoom)
-                Look();
+            if (KeepsBoth)
+            {
+                if (_sinceMap >= SecondsUntilQuiet && _sinceLook >= SecondsBetweenLooks)
+                    Look();
+            }
+            else if (_isPreparing && !IsHurried) // Whoever waited has it, or doesn't want it any more. Nobody else looks for what has been read
+            {
+                StopReading();
+                ForgetOthers();
+            }
         });
         On<UnloadMapEvent>(_ => TryAgain());
         After<LoadMapEvent>(_ =>
@@ -143,6 +152,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         if (_asked.Count > 0)
         {
             State = $"reading {_asked.Count}, e.g. {_asked[0]}";
+            _isPreparing = true;
             GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency; // Large pictures make it collect again and again. Beside the game, please
             _reading = Task.WhenAll(Both.Select(isHd => mods.ReadPictures(isHd, _asked.Where(x => x.IsHd == isHd).Select(x => x.Id), !IsHurried, _cancel.Token)));
             return;
@@ -156,7 +166,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         var onTheirWay = card == null ? 0 : _pictures.Values.Concat(_tilemaps.Values).Where(x => x.IsOnCard && x.Visit == _visit).SelectMany(x => x.Textures).Count(x => !card.IsThere(x));
         State = onTheirWay == 0 ? "" : $"sending {onTheirWay}";
         if (onTheirWay == 0)
-            GCSettings.LatencyMode = GCLatencyMode.Interactive;
+            GCSettings.LatencyMode = GCLatencyMode.Interactive; // Otherwise the memory would only be given back when there is hardly any left
         IsReady = onTheirWay == 0 || IsHurried; // What is shown and not there yet is sent at once then, and that is quicker than the pieces
         if (IsReady && !IsHurried && MakeRoom(0)) // Never what somebody waits for
             IsReady = !_hasNoRoom;
@@ -391,6 +401,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _cancel.Dispose();
         _cancel = new CancellationTokenSource();
         _reading = null;
+        _isPreparing = false;
+        GCSettings.LatencyMode = GCLatencyMode.Interactive;
     }
 
     /// <summary>The set that isn't shown is not needed any more</summary>
