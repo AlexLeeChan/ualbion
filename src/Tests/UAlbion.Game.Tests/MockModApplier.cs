@@ -47,6 +47,8 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
     public void AddPicture(AssetLoadResult picture, bool isHd) { }
     public void ForgetPicture(AssetId id, bool isHd) { }
     public void ForgetOthers() { }
+    public bool HasDamaged => false;
+    public IReadOnlyCollection<AssetId> TryDamagedAgain() => [];
     public object LoadOriginal(AssetId id) => _assets[id];
 
     public MockModApplier Add(AssetId id, object asset)

@@ -52,6 +52,12 @@ public interface IModApplier : IComponent
     /// <summary>All that is left of the set that isn't shown</summary>
     void ForgetOthers();
 
+    /// <summary>Has an HD picture been damaged, or couldn't it be read for a moment, since the last call of <see cref="TryDamagedAgain"/>? That of the original stands in for it</summary>
+    bool HasDamaged { get; }
+
+    /// <summary>Those are forgotten, so whoever needs one of them next reads it again. Told is each of them only once</summary>
+    IReadOnlyCollection<AssetId> TryDamagedAgain();
+
     /// <summary>Without HD, for rules that count on the pixels of the original. Not kept</summary>
     object LoadOriginal(AssetId id);
 

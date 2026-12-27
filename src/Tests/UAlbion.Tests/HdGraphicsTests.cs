@@ -1138,6 +1138,103 @@ public sealed class HdGraphicsTests : IDisposable
         finally { HidingFileSystem.IsDamaged = null; }
     }
 
+    /// <summary>A file that couldn't be read for a moment, e.g. as a scanner had it: on the next map it is tried again. One that is really damaged is read once for each map, and told once</summary>
+    [HdTheory]
+    [InlineData(true, 3072)]
+    [InlineData(false, 3072)]
+    [InlineData(true, 0)]
+    public void ALockedPictureIsTriedAgainOnTheNextMap(bool isHd, int memory)
+    {
+        bool isLocked = false;
+        var tried = new Dictionary<string, int>();
+        HidingFileSystem.IsDamaged = x =>
+        {
+            if (!x.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !x.Contains("HD_3dWalls", StringComparison.Ordinal) && !x.Contains("HD_3dFloors", StringComparison.Ordinal)) return false;
+            lock (tried) tried[x] = tried.GetValueOrDefault(x) + 1;
+            return isLocked;
+        };
+
+        void visit(Program program, string map) // Both sets are there, as when somebody stays for a while
+        {
+            tried.Clear();
+            program.Do($"load_map Map.{map}");
+            if (memory > 0) program.Prepare();
+            if (!program.Mods.IsHd) program.Toggle();
+            program.Game.Frames(5);
+        }
+
+        List<string> play(int locked)
+        {
+            isLocked = locked > 0;
+            var program = new Program(HdMods, isHd, "Map.Jirinaar 45 54", memory);
+            if (memory > 0) program.Prepare();
+            if (!isHd) program.Toggle();
+            for (int i = 1; i <= 3; i++)
+            {
+                if (locked == i) isLocked = false;
+                visit(program, "TorontoBegin");
+                visit(program, "Jirinaar");
+                if (locked > 0)
+                {
+                    Assert.All(tried, x => Assert.True(x.Value == 1, $"{x.Key} {x.Value} times"));
+                    Assert.Equal(i == locked || isLocked, tried.Count > 0); // Those that were damaged, and nothing afterwards
+                }
+            }
+
+            var errors = program.Game.Game.Observer.Errors;
+            Assert.Equal(locked > 0, errors.Count > 0);
+            Assert.Equal(errors.Distinct(), errors);
+            Settle(program);
+            return program.Look();
+        }
+
+        try
+        {
+            if (memory > 0)
+            {
+                var right = play(0);
+                foreach (int locked in new[] { 1, 3 }) AssertSame(right, play(locked), $"readable again after {locked} visits");
+                Assert.NotEqual(right, play(9)); // Really damaged
+            }
+            else // Nothing is kept, so only the picture counts
+            {
+                isLocked = true;
+                var program = new Program(HdMods, isHd, "Map.Jirinaar 45 54", 0);
+                isLocked = false;
+                visit(program, "TorontoBegin");
+                visit(program, "Jirinaar");
+                Settle(program);
+                var seen = program.Look();
+                program = new Program(HdMods, isHd, "Map.Jirinaar 45 54", 0);
+                visit(program, "TorontoBegin");
+                visit(program, "Jirinaar");
+                Settle(program);
+                AssertSame(program.Look(), seen, "nothing kept");
+            }
+        }
+        finally { HidingFileSystem.IsDamaged = null; }
+    }
+
+    /// <summary>Tiles of the ground are damaged. That is no reason to put the walls of a town together again, all of them are whole</summary>
+    [HdFact]
+    public void WholeWallsStayWhenSomethingElseIsDamaged()
+    {
+        HidingFileSystem.IsDamaged = x => x.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && x.Contains("HD_Tiles2D", StringComparison.Ordinal);
+        try
+        {
+            var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+            program.Prepare();
+            int made = program.Etm.Made;
+            program.Do("load_map Map.TorontoBegin");
+            program.Prepare();
+            Assert.True(program.Mods.HasDamaged);
+            program.Do("load_map Map.Jirinaar");
+            program.Prepare();
+            Assert.Equal(made, program.Etm.Made);
+        }
+        finally { HidingFileSystem.IsDamaged = null; }
+    }
+
     /// <summary>Everywhere at once: to another map while the pictures are read, back from the backpack in the same moment</summary>
     [HdTheory]
     [InlineData("teleport Map.Nakiridaani 120 120")]

@@ -50,6 +50,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         public CancellationTokenSource Cancel; // Of that work
         public long Bytes;
         public bool IsOnCard;
+        public bool HasStandIns; // Walls: perhaps an HD picture of them couldn't be read
         public int Visit; // The number of the map on which it was used last
         public IEnumerable<ITexture> Textures => Tilemap != null ? PartsOf(Tilemap) : [TextureOf(Picture)];
     }
@@ -80,6 +81,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             if (_sinceMap >= SecondsUntilQuiet && _sinceLook >= SecondsBetweenLooks && Limit > 0 && !_hasNoRoom)
                 Look();
         });
+        On<UnloadMapEvent>(_ => TryAgain());
         After<LoadMapEvent>(_ =>
         {
             (_sinceMap, _hasNoRoom, _hasCollected, IsReady) = (0, false, false, false);
@@ -277,7 +279,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         if (Limit == 0 && !IsHurried || _tilemaps.ContainsKey(key))
             return;
 
-        var kept = _tilemaps[key] = new Kept { Tilemap = tilemap, Visit = _visit };
+        var kept = _tilemaps[key] = new Kept { Tilemap = tilemap, Visit = _visit, HasStandIns = key.IsHd && TryResolve<IModApplier>()?.HasDamaged == true };
         if (prepare)
         {
             var parts = PartsOf(tilemap).ToList();
@@ -363,6 +365,34 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         return gone > 0;
     }
 
+    /// <summary>What couldn't be read, perhaps only for a moment, is read again on the next map, if it is needed there. Once for each map, so a file that is really damaged costs nothing worth mentioning</summary>
+    void TryAgain()
+    {
+        _missing.Clear();
+        _missingTilemaps.Clear();
+        if (TryResolve<IModApplier>()?.TryDamagedAgain() is not { Count: > 0 } ids)
+            return;
+
+        StopReading(); // Its result would bring the same pictures back
+        foreach (var id in ids)
+            if (_pictures.Remove((id, true), out var picture))
+                Drop(picture);
+
+        foreach (var (key, kept) in _tilemaps.Where(x => x.Value.HasStandIns).ToList())
+        {
+            Drop(kept);
+            _tilemaps.Remove(key);
+        }
+    }
+
+    void StopReading()
+    {
+        _cancel.Cancel();
+        _cancel.Dispose();
+        _cancel = new CancellationTokenSource();
+        _reading = null;
+    }
+
     /// <summary>The set that isn't shown is not needed any more</summary>
     public void ForgetOthers()
     {
@@ -382,10 +412,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _tilemaps.Clear();
         _missing.Clear();
         _missingTilemaps.Clear();
-        _cancel.Cancel();
-        _cancel.Dispose();
-        _cancel = new CancellationTokenSource();
-        _reading = null;
+        StopReading();
         IsReady = false;
     }
 

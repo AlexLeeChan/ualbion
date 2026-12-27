@@ -106,7 +106,8 @@ public class ModApplier : GameComponent, IModApplier
 
     ModInfo[] _hdMods = [];
     ModInfo[] _originalMods = [];
-    readonly HashSet<AssetId> _damaged = []; // HD pictures that the original one stands in for
+    readonly HashSet<AssetId> _damaged = []; // HD pictures that the original one stands in for, all that have been told
+    readonly HashSet<AssetId> _damagedNow = []; // Those that nobody has tried again yet
     readonly ConcurrentQueue<string> _faults = new();
     IReadOnlyList<ModInfo> Mods(bool isHd) => isHd || !HasHd ? _mods.ModsInReverseDependencyOrder : _originalMods;
 
@@ -150,6 +151,20 @@ public class ModApplier : GameComponent, IModApplier
     public AssetLoadResult GetPicture(AssetId id, bool isHd) => isHd == IsHd ? GetCached(id, null) : _assetCache.GetOther(id);
     public void ForgetPicture(AssetId id, bool isHd) => _assetCache.Remove(id, isHd != IsHd);
     public void ForgetOthers() => _assetCache.ClearOthers();
+    public bool HasDamaged { get { lock (_damaged) return _damagedNow.Count > 0; } }
+    public IReadOnlyCollection<AssetId> TryDamagedAgain()
+    {
+        AssetId[] ids;
+        lock (_damaged)
+        {
+            ids = [.. _damagedNow];
+            _damagedNow.Clear();
+        }
+
+        foreach (var id in ids)
+            ForgetPicture(id, true);
+        return ids;
+    }
     public void AddPicture(AssetLoadResult picture, bool isHd)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -335,8 +350,11 @@ public class ModApplier : GameComponent, IModApplier
     void NoteDamaged(AssetId id, string fault)
     {
         lock (_damaged)
+        {
+            _damagedNow.Add(id);
             if (_damaged.Add(id))
                 _faults.Enqueue($"The HD picture {id} {fault}, that of the original is shown instead");
+        }
     }
 
     void TellFaults()
