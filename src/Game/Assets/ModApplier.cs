@@ -366,10 +366,9 @@ public class ModApplier : GameComponent, IModApplier
     /// <summary>A picture of which parts are missing would stop the game as soon as somebody asks for one of them</summary>
     string GetFault(AssetId id, object picture, string language)
     {
-        if (picture is not Api.Visual.ITexture { Regions.Count: var count })
-            return null;
-
-        return LoadAssetInternal(id, language, isHd: false)?.Asset is Api.Visual.ITexture { Regions.Count: var needed } && count < needed
+        // The other kind of tiles is counted in another way: it leaves out what is empty
+        static int? partsOf(object x) => (x as Api.Visual.ITexture ?? (x as Formats.Assets.Maps.SimpleTileGraphics)?.Texture)?.Regions.Count;
+        return partsOf(picture) is { } count && partsOf(LoadAssetInternal(id, language, isHd: false)?.Asset) is { } needed && count < needed
             ? $"has {count} of {needed} parts"
             : null;
     }

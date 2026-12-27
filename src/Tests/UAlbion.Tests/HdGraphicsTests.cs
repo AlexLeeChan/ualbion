@@ -68,7 +68,7 @@ public sealed class HdGraphicsTests : IDisposable
     static string MadeUpFolder => Path.Combine(ModFolder, MadeUp);
 
     /// <summary>A mod that also has frames of windows and their backgrounds, and tiles with another lowest corner</summary>
-    static void BuildMod(string map)
+    static void BuildMod(string map, int missingTiles = 0)
     {
         var assets = HeadlessGame.LoadAssets().Resolve<IAssetManager>();
         var (mapId, _) = (MapId.Parse(map.Split(' ')[0]), 0);
@@ -93,7 +93,7 @@ public sealed class HdGraphicsTests : IDisposable
         var tile = Path.Combine(MadeUpFolder, "Tiles", $"{set}_0.png");
         using (var image = new Image<Rgba32>(64, 64, colour))
             image.SaveAsPng(tile);
-        for (int i = 1; i < tiles.Regions.Count; i++)
+        for (int i = 1; i < tiles.Regions.Count - missingTiles; i++)
             File.Copy(tile, Path.Combine(MadeUpFolder, "Tiles", $"{set}_{i}.png"));
     }
 
@@ -104,7 +104,7 @@ public sealed class HdGraphicsTests : IDisposable
     {
         public List<Tilemap> Maps { get; } = [];
         public int Made { get; private set; }
-        public IExtrudedTilemap CreateTilemap(TilemapRequest request) { var map = new Tilemap(); Made++; if (!request.IsHidden) Maps.Add(map); return map; }
+        public IExtrudedTilemap CreateTilemap(TilemapRequest request) { var map = new Tilemap { IsSmooth = request.SmoothTextures }; Made++; if (!request.IsHidden) Maps.Add(map); return map; }
         public void HideTilemap(IExtrudedTilemap tilemap) => Maps.Remove((Tilemap)tilemap);
         public void ShowTilemap(IExtrudedTilemap tilemap) => Maps.Add((Tilemap)tilemap);
     }
@@ -113,6 +113,7 @@ public sealed class HdGraphicsTests : IDisposable
     {
         public List<(string What, ITexture Texture)> Pictures { get; } = [];
         public Dictionary<int, string> Tiles { get; } = [];
+        public bool IsSmooth { get; init; }
         public DungeonTilemapPipeline RendererId { get; set; }
         public Vector3 Scale { get; set; }
         public Vector3 Rotation { get; set; }
@@ -380,6 +381,120 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.Contains(program.Look(false), x => x.StartsWith("map in 2D", StringComparison.Ordinal));
         Assert.NotEqual(new Program([], true, map).Look(false).Single(x => x.StartsWith("map in 2D", StringComparison.Ordinal)), program.Look(false).Single(x => x.StartsWith("map in 2D", StringComparison.Ordinal)));
         Assert.Equal(expected, look(program));
+    }
+
+    /// <summary>An HD picture with fewer parts than that of the original would end the game as soon as somebody asks for one of the others</summary>
+    [GameDataFact]
+    public void WithTooFewPartsTheOriginalStandsIn()
+    {
+        const string map = "Map.TorontoBegin 31 76";
+        BuildMod(map, 30);
+        var program = new Program([MadeUp], false, map);
+        program.Toggle();
+        Assert.True(program.Mods.IsHd);
+        static string ground(Program x) => x.Look(false).Single(y => y.StartsWith("map in 2D", StringComparison.Ordinal));
+        Assert.Equal(ground(new Program([], true, map)), ground(program));
+        Assert.Contains("parts", Assert.Single(program.Game.Game.Observer.Errors, x => x.Contains("HD picture", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
+    /// <summary>None of our tiles and none of the walls, floors and pictures of people is taken for one that misses parts</summary>
+    [HdFact]
+    public void AllOfOursHaveTheirParts()
+    {
+        var program = new Program(HdMods, true);
+        int seen = 0;
+        foreach (var type in new[] { AssetType.TilesetGfx, AssetType.Wall, AssetType.Floor, AssetType.Portrait, AssetType.PartyLargeGfx })
+            foreach (var part in AssetMapping.Global.EnumerateAssetsOfType(type).Where(program.Mods.IsInHd).ToList().Chunk(20))
+                seen += program.Mods.ReadPictures(true, part, false, CancellationToken.None).Result.Count;
+        Assert.True(seen > 100, $"{seen}");
+        Assert.False(program.Mods.HasDamaged);
+    }
+
+    /// <summary>The list of one mod is damaged: its pictures are those of the original, those of the other mods are there, and the game goes on</summary>
+    [HdFact]
+    public void ADamagedListOnlyCostsItsOwnPictures()
+    {
+        HidingFileSystem.IsDamaged = x => x.Replace('\\', '/').EndsWith("HD_3dWalls/assets.json", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var program = new Program(HdMods, false, "Map.Jirinaar 45 54");
+            program.Prepare();
+            program.Toggle();
+            Assert.True(program.Mods.IsHd);
+            Assert.DoesNotContain(AssetMapping.Global.EnumerateAssetsOfType(AssetType.Wall), program.Mods.IsInHd);
+            Assert.Contains(AssetMapping.Global.EnumerateAssetsOfType(AssetType.Floor), program.Mods.IsInHd);
+            Assert.Single(program.Game.Game.Observer.Errors, x => x.Contains("HD_3dWalls", StringComparison.Ordinal));
+        }
+        finally { HidingFileSystem.IsDamaged = null; }
+    }
+
+    /// <summary>Smooth and sharp textures are other walls, also in the store</summary>
+    [HdFact]
+    public void SmoothWallsAreOtherWalls()
+    {
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+        program.Prepare();
+        Assert.False(program.Etm.Maps.Single().IsSmooth);
+        foreach (bool isSmooth in new[] { true, false })
+        {
+            V.Game.Graphics.SmoothDungeonTextures.Write(program.Game.Exchange.Resolve<UAlbion.Api.Settings.ISettings>(), isSmooth);
+            program.Do("load_map Map.TorontoBegin");
+            program.Do("load_map Map.Jirinaar");
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.Equal(isSmooth, program.Etm.Maps.Single().IsSmooth);
+                program.Prepare();
+                program.Toggle();
+            }
+        }
+    }
+
+    /// <summary>What was being read when the party left the map, and may be damaged, isn't waited for</summary>
+    [HdFact]
+    public void AReadingOfDamagedOnesEndsWithTheMap()
+    {
+        var field = typeof(PictureStore).GetField("_reading", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        HidingFileSystem.IsDamaged = x => { if (x.Contains("HD_Tiles2D", StringComparison.Ordinal)) Thread.Sleep(20); return x.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && x.Contains("HD_3d", StringComparison.Ordinal); };
+        try
+        {
+            var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
+            for (int i = 0; i < 2000 && !(field.GetValue(program.Store) != null && program.Mods.HasDamaged); i++) program.Game.Frame();
+            var reading = field.GetValue(program.Store);
+            Assert.NotNull(reading);
+            Assert.True(program.Mods.HasDamaged);
+            program.Game.Raise(new UnloadMapEvent());
+            Assert.NotSame(reading, field.GetValue(program.Store)); // Its threads may still note one or the other, that counts for the next map
+        }
+        finally { HidingFileSystem.IsDamaged = null; }
+    }
+
+    /// <summary>A picture that a language has is another one in the next language, in both sets</summary>
+    [Fact]
+    public void ThePicturesOfALanguageGoWithIt()
+    {
+        AssetId two = new(AssetType.CoreGfx, 1), one = new(AssetType.CoreGfx, 2);
+        var node = new UAlbion.Config.AssetNode(two);
+        var cache = new UAlbion.Game.Assets.AssetCache();
+        var exchange = new EventExchange();
+        exchange.Attach(cache);
+        void fill()
+        {
+            cache.Add(two, null, "shown", node);
+            cache.AddOther(new AssetLoadResult(two, "other", node));
+            cache.Add(two, "GERMAN", "in German", node);
+            cache.Add(one, "GERMAN", "in German, only one", node);
+        }
+
+        fill();
+        cache.Exchange(x => x == two);
+        Assert.Equal(("other", "shown"), (cache.Get(two, null).Asset, cache.GetOther(two).Asset));
+        Assert.Null(cache.Get(two, "GERMAN")); // Nobody knows which set that is from
+        Assert.NotNull(cache.Get(one, "GERMAN"));
+
+        fill();
+        exchange.Raise(new ReloadTextsEvent(new HashSet<AssetId> { two }), null);
+        Assert.Null(cache.Get(two, null));
+        Assert.Null(cache.GetOther(two));
     }
 
     /// <summary>The window of a question has a frame, the names in a talk have a background</summary>
