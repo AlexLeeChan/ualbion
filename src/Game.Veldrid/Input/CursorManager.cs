@@ -26,6 +26,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     BatchLease<SpriteKey, SpriteInfo> _cursorSprite;
     BatchLease<SpriteKey, SpriteInfo> _itemSprite;
     BatchLease<SpriteKey, SpriteInfo> _hotspotSprite;
+    BatchLease<SpriteKey, SpriteInfo> _brokenSprite; // Lies above the thing, as in its slot
     PositionedSpriteBatch _itemAmountSprite;
 
     SpriteId _heldItemId = SpriteId.None;
@@ -33,6 +34,7 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     int _heldItemFrames;
     int _heldItemCount;
     bool _heldItemCountUsesTenths;
+    bool _isHeldItemBroken;
 
     (string Text, Vector2 Window) _lastAmount; // What the number beside the thing in the hand was built for
     bool _dirty = true;
@@ -56,6 +58,8 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
             _heldItemCount = e.ItemCount;
             _heldItemCountUsesTenths = e.UseTenths;
             _heldItemFrames = e.FrameCount < 1 ? 1 : e.FrameCount;
+            _isHeldItemBroken = e.IsBroken;
+            _dirty = true;
         });
 
         On<MouseInputEvent>(e =>
@@ -151,10 +155,9 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
     {
         if (!_showCursor)
         {
-            _cursorSprite?.Dispose();
-            _itemSprite?.Dispose();
-            _cursorSprite = null;
-            _itemSprite = null;
+            Release(ref _cursorSprite);
+            Release(ref _itemSprite);
+            Release(ref _brokenSprite);
             return;
         }
 
@@ -193,48 +196,48 @@ public class CursorManager : GameServiceComponent<ICursorManager>, ICursorManage
                 : Resolve<ITextManager>().BuildRenderable(new TextBlock(amount.Text), DrawLayer.MaxLayer, null, this);
         }
 
-        if (_heldItemId.IsNone)
-        {
-            _itemSprite?.Dispose();
-            _itemSprite = null;
-            return;
-        }
-
-        ITexture texture = assets.LoadTexture(_heldItemId);
+        ITexture texture = _heldItemId.IsNone ? null : assets.LoadTexture(_heldItemId);
         if (texture == null)
         {
-            _itemSprite?.Dispose();
-            _itemSprite = null;
+            Release(ref _itemSprite);
+            Release(ref _brokenSprite);
             return;
         }
 
         int subItem = _heldSubItem + _frame % _heldItemFrames;
-
-        if (texture != _itemSprite?.Key.Texture)
-        {
-            _itemSprite?.Dispose();
-
-            var key = new SpriteKey(texture, SpriteSampler.Point, DrawLayer.Cursor, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform);
-            _itemSprite = sm.Borrow(key, 1, this);
-        }
-
         var subImage = texture.Regions[subItem];
+        var itemPosition = normPosition + new Vector3(gameWindow.UiToNormRelative(ItemSpriteOffset.X, ItemSpriteOffset.Y), 0);
+        Draw(ref _itemSprite, texture, subImage, DrawLayer.Cursor);
+        if (_isHeldItemBroken && assets.LoadTexture((SpriteId)Base.CoreGfx.UiBroken) is { } broken)
+            Draw(ref _brokenSprite, broken, broken.Regions[0], DrawLayer.MaxLayer);
+        else
+            Release(ref _brokenSprite);
 
-        bool lockWasTaken = false;
-        var instances = _itemSprite.Lock(ref lockWasTaken);
-        try
+        void Draw(ref BatchLease<SpriteKey, SpriteInfo> sprite, ITexture picture, Region region, DrawLayer layer)
         {
-            var normOffset = gameWindow.UiToNormRelative(ItemSpriteOffset.X, ItemSpriteOffset.Y);
-            instances[0] = new SpriteInfo(
-                SpriteFlags.TopLeft,
-                normPosition + new Vector3(normOffset, 0),
-                gameWindow.UiToNormRelative(texture.LogicalSize(subImage)),
-                subImage);
+            if (picture != sprite?.Key.Texture)
+            {
+                sprite?.Dispose();
+                sprite = sm.Borrow(new SpriteKey(picture, SpriteSampler.Point, layer, SpriteKeyFlags.NoDepthTest | SpriteKeyFlags.NoTransform), 1, this);
+            }
+
+            bool lockWasTaken = false;
+            var instances = sprite.Lock(ref lockWasTaken);
+            try
+            {
+                instances[0] = new SpriteInfo(SpriteFlags.TopLeft, itemPosition, gameWindow.UiToNormRelative(picture.LogicalSize(region)), region);
+            }
+            finally { sprite.Unlock(lockWasTaken); }
         }
-        finally { _itemSprite.Unlock(lockWasTaken); }
 
         if (_itemAmountSprite != null)
             _itemAmountSprite.Position = normPosition + new Vector3(gameWindow.UiToNormRelative(texture.LogicalSize(subImage)), 0);
+    }
+
+    static void Release(ref BatchLease<SpriteKey, SpriteInfo> sprite)
+    {
+        sprite?.Dispose();
+        sprite = null;
     }
 
     string GetAmountText()

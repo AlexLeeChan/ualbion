@@ -216,7 +216,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         On<ChangeStatusEvent>(OnDataChange);
         OnAsync<ChangeItemEvent>(e =>
         {
-            OnDataChange(e);
+            OnDataChange(ReadVar(V.User.Debug.OriginalFaults) ? e : OriginalEventFaults.Correct(e));
             return Resolve<IGiftManager>().Tell();
         });
         On<ChangeAttributeEvent>(OnDataChange);

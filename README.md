@@ -42,7 +42,6 @@ Known faults of the original are repaired where they were found.
 ### Known gaps
 
 - The story was played to its end by an AI with keys and mouse, in parts and with some extra items for the last fights. Many optional side ways haven't been tried.
-- Being repaired right now: after the last lockpick is used up its picture stays on the pointer, and a broken item looks whole while it is on the pointer. Nothing is lost by either.
 - Only Windows has been tested, nearly always with Vulkan. Nobody has tried this version on Linux or macOS.
 - Losing the graphics device (an update of the driver, perhaps sleep) isn't handled and hasn't been tried; the program probably ends. Several screens haven't been tried either.
 - The program once ended with an error while quitting. The cause is unknown.

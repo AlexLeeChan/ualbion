@@ -38,9 +38,15 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
         OnAsync<InventoryReturnItemInHandEvent>(_ => ReturnItemInHand());
         OnAsync<InventoryDestroyItemInHandEvent>(_ =>
         {
-            if (_hand.Amount > 0)
+            if (_hand.Amount > 1)
+            {
                 _hand.Amount--;
-            return ReturnItemInHand();
+                return ReturnItemInHand(); // The rest of the heap
+            }
+
+            _hand.Clear();
+            SetCursor(); // Otherwise its picture would stay on the pointer
+            return AlbionTask.CompletedTask;
         });
         OnAsync<InventorySwapEvent>(OnSlotEvent);
         OnAsync<InventoryPickupEvent>(OnSlotEvent);
@@ -838,7 +844,7 @@ public class InventoryManager : GameServiceComponent<IInventoryManager>, IInvent
     {
         var (sprite, subId, frameCount) = GetSprite(_hand.Item);
         Raise(new SetCursorEvent(_hand.Item.IsNone ? Base.CoreGfx.Cursor : Base.CoreGfx.CursorSmall));
-        Raise(new SetHeldItemCursorEvent(sprite, subId, frameCount, _hand.Amount, _hand.Item == AssetId.Gold));
+        Raise(new SetHeldItemCursorEvent(sprite, subId, frameCount, _hand.Amount, _hand.Item == AssetId.Gold, (_hand.Flags & ItemSlotFlags.Broken) != 0));
     }
 
     void CoalesceItems(ItemSlot slot)

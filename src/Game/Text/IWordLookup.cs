@@ -8,6 +8,14 @@ public interface IWordLookup
     /// <summary>The word that the player typed. Other forms of it, missing accents and the word of the original language do as well</summary>
     WordId Parse(string s);
 
+    /// <summary>
+    /// All the words that the player can have meant, in groups: first those that are written or declined like that, then those that are
+    /// when nobody cares for accents, last those of the original language. In a translation several words can share a form: who reads "ovoce"
+    /// on a thing doesn't know whether the original says "fruit" or "fruits". It's up to the partner which one he knows.
+    /// A language with texts of its own has the way of the original, which is one word or none.
+    /// </summary>
+    IReadOnlyList<IReadOnlyList<WordId>> ParseAll(string s);
+
     /// <summary>The word of a marker in a text. The markers keep the words of the original language in all translations</summary>
     WordId ParseMarker(string s);
 

@@ -34,7 +34,7 @@ public sealed class EditionTheoryAttribute : TheoryAttribute
         Skip = GameDataFactAttribute.Reason ?? (Has("GERMAN") && Has("FRENCH") ? null : "The German and the French texts are not available");
 }
 
-/// <summary>The languages of the original game beside the English one, first with invented texts, then with those of the game if they are there</summary>
+/// <summary>The languages of the original game beside the English one, first with invented texts, then with those of the installed game</summary>
 [Collection(GameDataCollection.Name)]
 public sealed class EditionTests : IDisposable
 {
@@ -60,7 +60,7 @@ public sealed class EditionTests : IDisposable
     }
 
     /// <summary>The frame of the Czech mod as an edition of its own: whole sets of texts, nothing is put on top of the English ones</summary>
-    void BuildMod()
+    void BuildMod(bool isOriginal = true)
     {
         Dispose();
         Directory.CreateDirectory(_folder);
@@ -69,7 +69,7 @@ public sealed class EditionTests : IDisposable
             File.WriteAllText(Path.Combine(_folder, Path.GetFileName(file)), File.ReadAllText(file)
                 .Replace("CZECH", Language, StringComparison.Ordinal)
                 .Replace("textPatch", "json", StringComparison.Ordinal)
-                .Replace("\"Fallback\":", "\"IsOriginal\": true, \"Fallback\":", StringComparison.Ordinal));
+                .Replace("\"Fallback\":", isOriginal ? "\"IsOriginal\": true, \"Fallback\":" : "\"Fallback\":", StringComparison.Ordinal));
         }
 
         HeadlessGame.Mods = ["Albion", TestMod];
@@ -404,7 +404,30 @@ public sealed class EditionTests : IDisposable
         Assert.Equal($"{game.Assets.LoadStringSafe(Base.SystemText.Meta_HerDative)} ", Format("{HIM2}", Base.PartySheet.Sira));
     }
 
-    // ---- With the texts of the game
+    /// <summary>
+    /// The original compares what was typed with the words letter by letter: it is one word or none (Search_word_in_dictionary). Two that share a form when nobody cares for
+    /// umlauts, or a word of the English edition, are only a choice for the partner in a translation, and not in a language with texts of its own
+    /// </summary>
+    [GameDataTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatIsTypedIsOneWordHereTest(bool isOriginal)
+    {
+        BuildMod(isOriginal);
+        Write("system.json", new Dictionary<int, string> { [702] = "aa" });
+        Write("words2.json", new Dictionary<int, string> { [600] = "Bär", [601] = "Bar", [602] = "qwert", [603] = "qwerts" });
+        var words = Load(Language).Resolve<IWordLookup>();
+        int[][] Groups(string typed) => words.ParseAll(typed).Select(x => x.Select(y => y.Id).ToArray()).ToArray();
+        Assert.Equal(isOriginal ? [[601]] : new int[][] { [601], [600] }, Groups("bar")); // Whoever has no umlauts on his keys can mean both
+        Assert.Equal(isOriginal ? [[600]] : new int[][] { [600], [601] }, Groups("BÄR"));
+        Assert.Equal([[602]], Groups("Qwert"));
+        Assert.Equal([[603]], Groups("qwerts"));
+        Assert.Empty(Groups("qwer"));
+        foreach (var typed in new[] { "bar", "bär", "qwert" })
+            Assert.Equal(words.Parse(typed).Id, Groups(typed)[0][0]);
+    }
+
+    // ---- With the texts of the installed game
 
     static HeadlessGame Start(string language)
     {

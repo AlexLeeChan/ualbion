@@ -20,6 +20,7 @@ public class LargePlayer : Component
     {
         On<FastClockEvent>(_ => Update());
         On<MapInitEvent>(_ => Update());
+        On<PartyPlacedEvent>(_ => Update());
 
         _id = charId;
         _positionFunc = positionFunc;

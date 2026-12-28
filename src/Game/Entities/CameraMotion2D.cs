@@ -27,6 +27,7 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
     const int StatusBarHeight = 48;
     const int TicksPerPicture = 3;
     const float TicksPerSecond = 60;
+    const int LongestGlide = 8; // Pixels in a picture. Scenes that move the camera farther at once mean a jump
     static readonly Vector2 View = new(360, 192); // Of the original
 
     readonly ICamera _camera;
@@ -36,6 +37,8 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
     Vector2? _target; // Where the party was in the picture before. Null = has arrived
     Vector2 _step; // For each tick of a picture
     int _tick;
+    Vector2 _glide; // What is left of the way on which a scene sends the camera
+    int _glideTicks;
     float _pause; // Seconds
     // Where the camera of the original would be. Near the edges of a map it isn't in the same place, as it sees less
     Vector2 _original;
@@ -50,7 +53,12 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
 
         On<EngineUpdateEvent>(Update);
         After<FastClockEvent>(_ => Tick()); // After the party has taken its step
-        On<GameUpdateEvent>(_ => BeginPicture()); // Scripts count in whole pictures
+        On<GameUpdateEvent>(e => // Scripts count in whole pictures
+        {
+            BeginPicture();
+            if (_glideTicks == TicksPerPicture && e.Cycles == 2) // One order for both of them. A longer time means that the way is at its end
+                _glideTicks *= e.Cycles;
+        });
         On<PauseEvent>(e => _pause = e.Length / TicksPerSecond);
         On<ShowMapEvent>(_ => // Draws a picture
         {
@@ -60,19 +68,24 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
         });
         On<PartyJumpEvent>(e => // Takes the camera along, even if it is locked (Initialize_2D_position)
         {
+            _glideTicks = 0;
             if (TryResolve<IMapManager>()?.Current is { } map)
                 MoveTo(GetPosition(map, new Vector3(e.X, e.Y, 0)), GetPosition(map, new Vector3(e.X, e.Y, 0), View));
         });
         On<BeginFrameEvent>(_ => _velocity = Vector3.Zero);
         On<CameraLockEvent>(_ => _locked = true);
-        On<CameraUnlockEvent>(_ => _locked = false);
+        On<CameraUnlockEvent>(_ => { FinishGlide(); _locked = false; });
         // Map scripts (e.g. ShuttleCrashed_166) often camera_lock for a cutscene and then change
         // map without unlocking; the original engine resumes following the party on map load.
         On<MapInitEvent>(_ => { (_locked, _pause) = (false, 0); EndSceneView(); });
         On<ScriptEndedEvent>(_ => EndSceneView());
         On<SceneViewEvent>(_ => BeginSceneView());
-        On<SceneCameraJumpEvent>(e => MoveTo(new Vector2(e.X, e.Y) + GetCorner() + View / 2, new Vector2(e.X, e.Y) + GetCorner() + View / 2));
-        On<SceneCameraMoveEvent>(e => MoveTo(new Vector2(_position.X + e.X, _position.Y + e.Y), _original + new Vector2(e.X, e.Y)));
+        On<SceneCameraJumpEvent>(e =>
+        {
+            _glideTicks = 0;
+            MoveTo(new Vector2(e.X, e.Y) + GetCorner() + View / 2, new Vector2(e.X, e.Y) + GetCorner() + View / 2);
+        });
+        On<SceneCameraMoveEvent>(e => MoveInScene(new Vector2(e.X, e.Y)));
 
         On<CameraJumpEvent>(e =>
         {
@@ -82,6 +95,7 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
                 : new Vector3(GetPosition(map, new Vector3(e.X, e.Y, 0)), e.Z ?? map.BaseCameraHeight);
             _original = map == null ? new Vector2(_position.X, _position.Y) : GetPosition(map, new Vector3(e.X, e.Y, 0), View);
 
+            _glideTicks = 0;
             Stop();
             Place(map);
         });
@@ -106,6 +120,40 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
         Place(TryResolve<IMapManager>()?.Current);
     }
 
+    /// <summary>
+    /// The original moves everything in the same moment, twenty times a second. Here the people go on with each tick in between, so the camera has
+    /// to go with them: a ship would tremble in the middle of the picture otherwise. After a picture it is where it is in the original
+    /// </summary>
+    void MoveInScene(Vector2 way)
+    {
+        FinishGlide();
+        if (Math.Abs(way.X) > LongestGlide || Math.Abs(way.Y) > LongestGlide || TryResolve<IVideoManager>() is { IsMapFrozen: true }) // Then no time passes
+        {
+            MoveTo(new Vector2(_position.X, _position.Y) + way, _original + way);
+            return;
+        }
+
+        Stop();
+        _original += way;
+        (_glide, _glideTicks) = (way, TicksPerPicture);
+    }
+
+    void Glide(int ticks)
+    {
+        var step = _glide * ticks / _glideTicks;
+        _position += new Vector3(step, 0);
+        _glide -= step;
+        _glideTicks -= ticks;
+        if (_glideTicks == 0)
+            _position = new Vector3(MathF.Round(_position.X, 2), MathF.Round(_position.Y, 2), _position.Z);
+    }
+
+    void FinishGlide()
+    {
+        if (_glideTicks > 0)
+            Glide(_glideTicks);
+    }
+
     void Stop() => (_target, _step, _originalTarget, _originalStep) = (null, Vector2.Zero, null, Vector2.Zero);
 
     void BeginPicture()
@@ -119,7 +167,7 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
     {
         if (_tick == 0 && _target is { } target)
         {
-            var way = target - new Vector2(_position.X, _position.Y);
+            var way = target - new Vector2(_position.X, _position.Y) - (_glideTicks > 0 ? _glide : Vector2.Zero); // From where the scene wants it
             _step = new Vector2(GetStep(way.X), GetStep(way.Y)) / TicksPerPicture;
         }
 
@@ -128,6 +176,9 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
             var way = originalTarget - _original;
             _originalStep = new Vector2(GetStep(way.X), GetStep(way.Y)) / TicksPerPicture;
         }
+
+        if (_glideTicks > 0)
+            Glide(1);
 
         _position += new Vector3(_step, 0);
         _original += _originalStep;

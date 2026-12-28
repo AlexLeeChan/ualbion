@@ -114,6 +114,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             _state.MoveToY = (ushort)e.Y;
             _state.PixelX = _settings.TileWidth * e.X;
             _state.PixelY = _settings.TileHeight * e.Y;
+            Raise(new PartyPlacedEvent());
         });
 
         On<PartyTurnEvent>(e =>
@@ -122,6 +123,7 @@ public class PartyCaterpillar : ServiceComponent<IMovement>, IMovement
             var position = new Vector2(position3d.X, position3d.Y);
             _state.FacingDirection = e.Direction;
             MoveLeader(position);
+            Raise(new PartyPlacedEvent());
         });
 
         On<NoClipEvent>(_ =>

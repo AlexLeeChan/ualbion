@@ -253,7 +253,7 @@ public sealed class CorrectionTests : IDisposable
             game.Exchange.Raise(new SetLanguageEvent(English), null);
             var window = new ConversationTopicWindow(1);
             game.Exchange.Attach(window);
-            _ = window.GetWord(Enumerable.Range(700, 30).ToDictionary(Word, x => x == 718 ? WordStatus.Discussed : WordStatus.Mentioned)); // Far down in the list
+            _ = window.GetWords(Enumerable.Range(700, 30).ToDictionary(Word, x => x == 718 ? WordStatus.Discussed : WordStatus.Mentioned)); // Far down in the list
             float result = window.GetSize().X;
             Assert.True(!HeadlessGame.Mods.Contains(TestMod) || result >= game.Exchange.Resolve<ITextManager>().Measure(new TextBlock(longest)).X);
             Assert.DoesNotContain(ConversationPlayer.Descendants(window).OfType<UiTextBlock>(), x => x.Block.Text == longest); // It can't be seen yet
@@ -294,7 +294,7 @@ public sealed class CorrectionTests : IDisposable
         game.Exchange.Raise(new SetLanguageEvent(English), null);
         var window = new ConversationTopicWindow(1);
         game.Exchange.Attach(window);
-        _ = window.GetWord(new Dictionary<WordId, WordStatus> { [Word(718)] = WordStatus.Mentioned, [Word(719)] = WordStatus.Discussed });
+        _ = window.GetWords(new Dictionary<WordId, WordStatus> { [Word(718)] = WordStatus.Mentioned, [Word(719)] = WordStatus.Discussed });
         window.GetSize();
         var shown = ConversationPlayer.Descendants(window).OfType<UiTextBlock>().Select(x => x.Block.Text).ToList();
         Assert.Contains(shown, x => x.Contains("Caput", StringComparison.Ordinal));

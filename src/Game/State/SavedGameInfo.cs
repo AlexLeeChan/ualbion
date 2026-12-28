@@ -84,6 +84,19 @@ public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? Elap
         if (!isWrittenOver && copies.Count == 0)
             return savePath;
 
+        if (isWrittenOver && SafeFile.IsWholeOutdated(disk.GetLastWriteTime(savePath), disk.GetLastWriteTime(whole)) && IsReadable(disk, assets, savePath))
+        {
+            // Left from long ago, and somebody has saved there since. The saved game counts, and the copy gets out of the way
+            isWrittenOver = false;
+            var old = SafeFile.OldOf(savePath);
+            try
+            {
+                disk.Exchange(whole, old);
+                tell($"{whole} is older than the saved game. It's {System.IO.Path.GetFileName(old)} now, and not used");
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { tell($"{whole} is older than the saved game and isn't used: {e.Message}"); }
+        }
+
         string good = isWrittenOver && IsReadable(disk, assets, whole) ? whole : null;
         if (good == null && disk.FileExists(savePath) && IsReadable(disk, assets, savePath))
             good = savePath;
@@ -103,7 +116,7 @@ public record SavedGameInfo(string Name, DateTimeOffset? SavedAt, TimeSpan? Elap
             tell($"The writing of {savePath} had been interrupted, {System.IO.Path.GetFileName(good)} has taken its place");
         }
 
-        foreach (var x in copies.Append(whole).Where(x => x != good && disk.FileExists(x)))
+        foreach (var x in (isWrittenOver ? copies.Append(whole) : copies).Where(x => x != good && disk.FileExists(x)))
         {
             try { disk.DeleteFile(x); }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { tell($"{x} is of no use any more, but can't be deleted: {e.Message}"); }

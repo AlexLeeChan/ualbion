@@ -22,12 +22,13 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
 {
     readonly Dictionary<string, List<WordId>> _originals = []; // The spellings of the original language
     readonly Dictionary<string, List<WordId>> _lookup = []; // Those of the current one
-    readonly Dictionary<string, WordId> _forms = []; // Other ways to type them, the best one first
+    readonly Dictionary<string, List<(WordId Id, Closeness Closeness)>> _forms = []; // Other ways to type them, the best one first
     readonly Dictionary<WordId, string> _reverse = [];
     readonly Dictionary<WordId, string> _corrected = []; // Not in capital letters
     readonly Dictionary<WordId, string> _reverseOriginals = [];
     readonly Dictionary<WordId, string> _reverseBase = [];
     readonly Dictionary<string, ushort> _merged = [];
+    enum Closeness { Same, WithoutAccents, Original }
     bool _isReady;
     bool _isOriginal; // The language has markers of its own
 
@@ -47,9 +48,10 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         .Replace("Œ", "OE", StringComparison.Ordinal)
         .Replace("ß", "SS", StringComparison.Ordinal);
 
-    public WordId Parse(string s)
+    public WordId Parse(string s) => ParseAll(s) is [[var best, ..], ..] ? best : WordId.None;
+
+    WordId ParseOne(string s)
     {
-        EnsureReady();
         var key = Normalise(s);
         if (key.Length == 0)
             return WordId.None;
@@ -57,7 +59,31 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         if (_lookup.TryGetValue(key, out var ids))
             return ids[0];
 
-        return _forms.TryGetValue(key, out var id) || _forms.TryGetValue(WithoutAccents(key), out id) ? id : WordId.None;
+        return _forms.TryGetValue(key, out var forms) || _forms.TryGetValue(WithoutAccents(key), out forms) ? forms[0].Id : WordId.None;
+    }
+
+    public IReadOnlyList<IReadOnlyList<WordId>> ParseAll(string s)
+    {
+        EnsureReady();
+        var best = ParseOne(s);
+        if (best.IsNone)
+            return [];
+
+        if (_isOriginal)
+            return [[best]];
+
+        var key = Normalise(s);
+        var plainKey = WithoutAccents(key);
+        var same = _lookup.GetValueOrDefault(key, []).Select(x => (Id: x, Closeness.Same));
+        var forms = _forms.GetValueOrDefault(key, []);
+        var plain = _forms.GetValueOrDefault(plainKey, []).Select(x => (x.Id, x.Closeness == Closeness.Same ? Closeness.WithoutAccents : x.Closeness));
+        return same.Concat(forms).Concat(plain)
+            .GroupBy(x => x.Id, x => x.Item2)
+            .Select(x => (Id: x.Key, Closeness: x.Min()))
+            .GroupBy(x => x.Closeness, x => x.Id)
+            .OrderBy(x => x.Key)
+            .Select(IReadOnlyList<WordId> (x) => x.OrderBy(y => WithoutAccents(_reverse[y]) == plainKey ? 0 : 1).ToList()) // Rather the word itself than a declined one
+            .ToList();
     }
 
     public WordId ParseMarker(string s)
@@ -164,20 +190,20 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         if (assets.LoadWordForms() is { } forms)
             foreach (var id in words)
                 foreach (var form in (forms.GetString(new StringId(StringSetId.None, (ushort)id.Id)) ?? "").Split('|'))
-                    AddForm(form, id);
+                    AddForm(form, id, Closeness.Same);
 
         foreach (var id in words)
             foreach (var form in GetCorrection(id))
-                AddForm(form, id);
+                AddForm(form, id, Closeness.Same);
         foreach (var id in words)
-            AddForm(_reverse[id], id);
+            AddForm(_reverse[id], id, Closeness.Same);
         foreach (var id in words)
-            AddForm(_reverseOriginals[id], id);
+            AddForm(_reverseOriginals[id], id, Closeness.Original);
         foreach (var id in words)
-            AddForm(_reverseBase[id], id);
+            AddForm(_reverseBase[id], id, Closeness.Original);
     }
 
-    void AddForm(string text, WordId id)
+    void AddForm(string text, WordId id, Closeness closeness)
     {
         var key = Normalise(text);
         if (key.Length == 0)
@@ -186,10 +212,19 @@ public class WordLookup : GameServiceComponent<IWordLookup>, IWordLookup
         // The German list has "Käpt+n", and that is what is on the screen. Nobody would type it
         foreach (var form in new[] { key, key.Replace('+', '\'') }.Distinct())
         {
-            _forms.TryAdd(form, id);
-            _forms.TryAdd(WithoutUmlauts(form), id);
-            _forms.TryAdd(WithoutAccents(form), id);
-            _forms.TryAdd(WithoutAccents(form).Replace("ß", "SS", StringComparison.Ordinal), id);
+            Add(form, closeness);
+            var other = closeness == Closeness.Same ? Closeness.WithoutAccents : closeness;
+            Add(WithoutUmlauts(form), other);
+            Add(WithoutAccents(form), other);
+            Add(WithoutAccents(form).Replace("ß", "SS", StringComparison.Ordinal), other);
+        }
+
+        void Add(string form, Closeness how)
+        {
+            if (!_forms.TryGetValue(form, out var list))
+                _forms[form] = list = [];
+            if (!list.Exists(x => x.Id == id)) // The closest one comes first
+                list.Add((id, how));
         }
     }
 

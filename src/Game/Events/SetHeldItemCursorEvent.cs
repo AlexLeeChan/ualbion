@@ -12,13 +12,16 @@ public class SetHeldItemCursorEvent : Event, IVerboseEvent
     [EventPart("count", true, 1)] public int ItemCount { get; }
     [EventPart("tenths", true, false)] public bool UseTenths { get; }
 
-    public SetHeldItemCursorEvent(SpriteId sprite, int subItem, int frameCount, int itemCount, bool useTenths)
+    [EventPart("broken", true, false)] public bool IsBroken { get; }
+
+    public SetHeldItemCursorEvent(SpriteId sprite, int subItem, int frameCount, int itemCount, bool useTenths, bool isBroken = false)
     {
         Sprite = sprite;
         SubItem = subItem;
         FrameCount = frameCount;
         ItemCount = itemCount;
         UseTenths = useTenths;
+        IsBroken = isBroken;
     }
 
 }

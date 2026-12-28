@@ -99,6 +99,18 @@ right clicking returns held to original loc or undoes last swap
         });
     }
 
+    protected override void Unsubscribed()
+    {
+        if (!_inHand.IsNone) // Another game has begun meanwhile, and nobody of this one is on the pointer
+        {
+            _inHand = PartyMemberId.None;
+            Raise(new SetCursorEvent(Base.CoreGfx.Cursor));
+            Raise(new SetHeldItemCursorEvent(SpriteId.None, 0, 1, 0, false));
+        }
+
+        base.Unsubscribed();
+    }
+
     HorizontalStacker BuildRow(int row)
     {
         var stack = new List<IUiElement> { new Spacing(15, 0) };
