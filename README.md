@@ -36,6 +36,9 @@ What is different from leloch's version:
 
 Known faults of the original are repaired where they were found.
 
+**For authors of other versions:** all commits are in the branch [`all-commits`](https://github.com/AlexLeeChan/ualbion/commits/all-commits), sorted by topic in
+[CHANGES.md](CHANGES.md), with the ten that are easiest to take first. Take what you like, single commits or all of it; the licence is MIT.
+
 ### Known gaps
 
 - The story was played to its end by an AI with keys and mouse, in parts and with some extra items for the last fights. Many optional side ways haven't been tried.
