@@ -38,6 +38,10 @@ What is different from leloch's version:
 
 Known faults of the original are repaired where they were found.
 
+**For authors of other versions:** this branch has every commit on its own. They are sorted by topic in [CHANGES.md](CHANGES.md), with the ten that are easiest to
+take first. Take what you like, single commits or all of it. The branch [`master`](https://github.com/AlexLeeChan/ualbion/commits/master) holds the same program in a few large
+pieces. The licence of the program is MIT; it doesn't cover the texts in `mods/Czech/Texts` and `mods/English/Texts`.
+
 ### Known gaps
 
 - The story was played to its end by an AI with keys and mouse, in parts and with some extra items for the last fights. Many optional side ways haven't been tried.
