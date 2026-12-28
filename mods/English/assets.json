@@ -1,5 +1,7 @@
 {
   // Only what is corrected, on top of the texts of the original. The files are made by src/Tools/Translation. Each of them can be missing.
+  // A text isn't there as a whole, only its changed words: "5": ["check sum of the original", ["old words", "new words"], ["old", "new", 2]]. The number says how
+  // often the old words stand in the text before that place. Whoever has another text than the one with that check sum keeps it.
   "special.SystemStrings": {
     "Files": { "Texts/system.json": { "Language": "ENGLISH" } },
     "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true

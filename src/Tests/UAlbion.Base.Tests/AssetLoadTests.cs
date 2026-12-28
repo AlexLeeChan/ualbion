@@ -31,7 +31,7 @@ public class AssetLoadTests : IDisposable
     static AssetLoadTests()
     {
         var disk = new MockFileSystem(true);
-        Exchange = AssetSystem.SetupSimple(disk, Mapping);
+        Exchange = AssetSystem.SetupSimple(disk, Mapping, "Albion"); // The texts as they were published, whatever the player has switched on
     }
 
     public AssetLoadTests()
