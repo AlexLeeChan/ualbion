@@ -378,6 +378,12 @@ public class TranslationToolTests
         var files = ModWriter.Build(blocks, true);
         Assert.Equal(["MapText/300.json", "word_corrections.json"], files.Keys);
         Assert.Equal("prize|price", files["word_corrections.json"]["600"]);
+
+        // Of a text only the changed words are written, nothing else of the game
+        var (number, changes) = files["MapText/300.json"].Select(x => (x.Key, (TextChanges)x.Value)).First();
+        var block = blocks.Single(x => x.Keys[0] == $"map.300.{number}");
+        Assert.Equal(block.Translation, changes.Apply(block.Original));
+        Assert.DoesNotContain(block.Original, ModWriter.Serialize(files["MapText/300.json"]), StringComparison.Ordinal);
     }
 
     [Fact]
