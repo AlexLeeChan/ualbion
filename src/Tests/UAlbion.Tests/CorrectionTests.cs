@@ -104,6 +104,27 @@ public sealed class CorrectionTests : IDisposable
         Assert.DoesNotContain(_log, x => x.Contains("[Language]", StringComparison.Ordinal)); // Nobody has to know that the rest isn't corrected
     }
 
+    /// <summary>
+    /// A correction without the text itself: it changes the text that it was made for. Whoever has another one, e.g. of another print of the game, keeps it, and one
+    /// line in the log says so
+    /// </summary>
+    [GameDataFact]
+    public void ChangedWordsOnlyTest()
+    {
+        var published = Load().Resolve<IAssetManager>();
+        string[] before = [.. Enumerable.Range(0, 60).Select(x => published.LoadStringRaw(Text(AssetType.MapText, 300, x)))];
+        var numbers = Enumerable.Range(0, 60).Where(x => before[x]?.Contains(' ', StringComparison.Ordinal) == true).Take(4).ToArray();
+        string Corrected(int x) => before[x] + " aa";
+
+        BuildMods();
+        Write("MapText/300.json", numbers.ToDictionary(x => x, x => TextChanges.Between(x == numbers[1] || x == numbers[2] ? before[x] + "." : before[x], Corrected(x))));
+        var assets = Load().Resolve<IAssetManager>();
+        foreach (int x in Enumerable.Range(0, 60))
+            Assert.Equal(x == numbers[0] || x == numbers[3] ? Corrected(x) : before[x], assets.LoadStringRaw(Text(AssetType.MapText, 300, x)));
+        Assert.Contains($"2 texts are not corrected, as they are others than in the edition that was corrected: {TextPatch.DescribeNumbers([numbers[1], numbers[2]])}",
+            Assert.Single(_log.Where(x => x.Contains("[Language]", StringComparison.Ordinal)).Distinct()), StringComparison.Ordinal);
+    }
+
     /// <summary>The player sees the corrected word. The markers and the saved games know the published one, and it can still be typed</summary>
     [GameDataFact]
     public void CorrectedWordsTest()

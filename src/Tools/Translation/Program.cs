@@ -14,7 +14,7 @@ namespace UAlbion.Tools.Translation;
 
 /// <summary>
 /// Texts of the game for a translator, and back into a mod. Run it from the root of the repository, it needs the original game.
-/// The files contain the texts of the game: they must never get into a repository or be published.
+/// The files of the translator contain the texts of the game: they must never get into a repository or be published. What "corrections" writes doesn't.
 /// </summary>
 static class Program
 {
@@ -26,7 +26,7 @@ static class Program
         Translation check FOLDER [REPORT]       looks for mistakes
         Translation loaded REPORT MOD           from the root of a copy of the game: what is the same in the language of the mod, although it can be read
         Translation import FOLDER MODFOLDER     checks, then writes the folder Texts of the mod. Texts with errors are left out
-        Translation corrections FILE MODFOLDER  the same with a list of corrections of the English edition, for mods/English
+        Translation corrections FILE MODFOLDER  only the changed words of a list of corrections of the English edition, for mods/English
         """;
 
     static int Main(string[] args)
@@ -47,12 +47,6 @@ static class Program
         }
 
         AssetSystem.LoadEvents();
-        if (args[0] == "corrections" && args.Length > 2 && IsInRepository(Path.GetFullPath(args[2])))
-        {
-            Console.WriteLine($"{args[2]} belongs to a repository. The texts of the game must not get there.");
-            return 2;
-        }
-
         if (args[0] == "loaded" && args.Length > 2)
             return Loaded(folder, args[2]);
 

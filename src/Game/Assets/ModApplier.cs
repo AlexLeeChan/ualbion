@@ -316,7 +316,14 @@ public class ModApplier : GameComponent, IModApplier
             var (patch, languageOfPatch) = patches.Pop();
             if (IsTranslation(patch, languageOfPatch) && ((TextPatch)patch).GetMissing(asset) is { Count: > 0 } missing)
                 Info($"[Language] {id}: {missing.Count} texts are not translated to {language}: {TextPatch.DescribeNumbers(missing)}");
-            asset = patch.Apply(asset);
+
+            if (patch is TextPatch texts)
+            {
+                asset = texts.Apply(asset, out var unfit);
+                if (unfit.Count > 0)
+                    Info($"[Language] {id}: {unfit.Count} texts are not corrected, as they are others than in the edition that was corrected: {TextPatch.DescribeNumbers(unfit)}");
+            }
+            else asset = patch.Apply(asset);
         }
 
         // The editions of the original don't have all the same texts. A set of another edition is complete, but a few texts of it can be missing
