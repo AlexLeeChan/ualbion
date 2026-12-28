@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000} „Jsem členem Rady spravedlivých, a i když je to těžké, musím dohlížet na to, aby se bral ohled na zájmy lidí.“",
+  "1": "„Potřebuju si s vámi promluvit o velmi důležité věci. Máte čas?“ {BLOK010} „Jistě, co se děje?“ {BLOK011} „Ne, bohužel máme moc práce.“ {WORDtown hall}{WORDPerron}{WORDBeloveno}",
+  "2": "„To je opravdu škoda, ale respektuju to.“",
+  "3": "„Gard s Rikem se na posledních schůzích rady neukázali. Chovají se velmi podivně. Myslím, že něco chystají. S většinou lidí v Belovenu i v okolních vesnicích vycházíte dobře, a tak bych vás prosil, abyste mi o těch dvou řekli všechno, co nevím. Až zjistíte, co chystají, dejte mi prosím vědět. To, co se poslední dobou děje, není normální. Doufám, že nemají za lubem nic zlého. Uděláte pro mě tu laskavost?“ {BLOK012} „Myslíme, že ano.“{BLOK013} „Uvidíme, co se dá dělat.“ {BLOK014} „To sotva.“",
+  "4": "„To mě těší. Vaši důvěru nezneužiju, ale potřebuju vědět, jak se to vyvíjí.“",
+  "5": "„Vidím, že jste se proti mně spikli taky...“",
+  "6": "„Rada se pravidelně schází v radnici, a když je nějaká velká událost, zveme do velkého sálu celé město. Je tu spousta malých místností, kde se jedná a které se dají pronajmout i na něco jiného. V jižním křídle je velký sál a jednací místnost. V severním křídle najdete menší místnosti a uprostřed je kuchyně s jídelnou. Klidně se tu porozhlédněte.“",
+  "7": "„To jsem já.“",
+  "8": "„Doufám, že se vám u nás ve městě líbí. Zajděte se podívat do přístavu na jihu, nebo si udělejte výlet do Kounosu či do Srimalinaru.“"
+}

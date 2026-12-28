@@ -1,0 +1,10 @@
+{
+  "0": "{BLOK000} „Stavím domy z rostlin. Určitě jste jich tu už spoustu viděli.“",
+  "1": "„Lidé? Vy si sem ještě troufáte? Dejte si pozor, teď o vás nemáme zrovna vysoké mínění. Ale naši válečníci svou svatyni ubrání. Už tam jsou! Být na vašem místě, zmizím odsud. Můžete bojovat s námi, nebo se snad budete radši dívat?“{WORDopinion}",
+  "2": "„O lidech slyšíme jen samé špatné věci. To se divíte? Co byste říkali, kdyby vám někdo hanebně vzal to nejcennější, co máte? Obklíčili to místo válečníky a co já vím, možná už vnikli do naší svatyně a znesvětili ji. A ti tvorové přicházejí odjinud. Mýlíte se! A my se bránit budeme. Nevzdáme se, i kdyby to měla být válka! Nedivte se, když tu už žádné zboží nedostanete. Své nepřátele určitě podporovat nebudeme. Edjirr má teď proti Kontosovi pevné důkazy.“ {WORDhumans}{WORDwarrior}{WORDtaboo}{WORDcreatures}",
+  "3": "„Máte ve skupině lidi!“",
+  "4": "„Ubráníme ji, to je jisté. Naši válečníci už vyrazili. Nemyslete si, že si můžete dělat, co se vám zlíbí.“",
+  "5": "„Tohle tabu platí, co si pamatuju. Má to historické důvody, které vám teď vysvětlovat nebudu. A Kontos se svými stoupenci ho porušil!“",
+  "7": "„Ano?“",
+  "8": "„Nikdo z nás neví, odkud se ti tvorové berou. Nejspíš mají magický původ a nejvíc jich je poblíž svatyně. Ale ještě nikdy jsme neviděli, že by vycházeli Z naší svatyně.“"
+}

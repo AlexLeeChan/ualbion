@@ -1,0 +1,14 @@
+{
+  "0": "{BLOK000}„Jsem Horský kněz a smím provádět rituál.“{WORDritual}",
+  "1": "„Skeima Din, zrovna mě čekají duchovní přípravy na kázání. Ale jestli chcete něco vědět, rád vám pomůžu.“{WORDpreparations}",
+  "2": "„Skeima Din, myslím, že už se známe. Bohužel mám pořád spoustu práce.“{WORDwork}",
+  "3": "„V našem cechu jsou jen dva Horští kněží. Máme plné ruce práce a rituál musíme provést nejméně dvakrát denně. Jinak bychom Matku Zemi urazili. A než obřad vykonáme, musíme se na něj samozřejmě několik hodin v duchu připravovat.“{WORDritual}{WORDwork}",
+  "4": "„Ano, rud a drahokamů je potřeba pořád víc a víc – těžba to sotva stačí pokrýt.“{WORDmining}",
+  "5": "„Všechny ostatní cechy potřebují rudy a surové diamanty k dalšímu zpracování. A protože těžit smíme jen my, musíme hodně pracovat, aby náš obchod vzkvétal, a to samozřejmě chceme.“{WORDtrade}",
+  "6": "„Kov umíme vyrábět jen my a tenhle monopol nás živí, protože naše kovové výrobky putují do celého světa. Proto je pro nás taky velmi důležité, aby znalost rituálu zůstala jen u nás. Kdyby ji získal někdo jiný, naše výrobky by už nikdo nepotřeboval. ^ ^ Vždycky si proto dáváme pozor, aby se nic nedozvěděl nikdo cizí. Než začneme s rituálem, několikrát zkontrolujeme, že jsme sami. Teprve pak se může obřad konat a můžeme těžit dál. Vůbec nemáme rádi, když se nám po štolách potulují cizinci. Takže pamatujte: po našem cechu se klidně porozhlédněte, ale do štol prosím nechoďte.“{WORDmining tunnel}",
+  "7": "„Štoly jsou na severu, kde jsme se prokopali do velké skalní stěny. Je tam i pár kolejí a nakládacích zařízení. Ale jak už jsem řekl, vůbec nemáme rádi, když nás cizinci zkoušejí za našimi zády špehovat.“{WORDespionage}",
+  "8": "„Když při tom někoho přistihneme, umíme být nanejvýš nepohostinní. Nebyl by to první pokus.“{WORDattempt}",
+  "9": "„Před časem jsme objevili, že nás při rituálu špehuje jeden Mechanik, Merdger.“{WORDEquipmentmaker}",
+  "10": "„Proto nemáme s Mechaniky zrovna dobré vztahy. Myslí si, že rituál je čirá pověra, a tedy zbytečný. Dokonce jsem slyšel, že už zkoušeli těžit rudu sami. Jenže dobrá Matka Země nikdy nedovolí, aby to dělal někdo nepovolaný. A tak jim to zatím moc nevyšlo. Merdger oficiálně pořád nepřipouští, že staré tradice nejsou jen pověra. Ale aspoň si uvědomuje, že dělá něco špatně, a ptá se sám sebe co. ^ ^ Vyšpehovat nás se nikomu nepodaří. Dáváme si teď velký pozor. S Mechaniky ale kvůli tomu máme už nějakou dobu potíže. Taky si myslí, že naše ceny jsou moc vysoké, jenže neberou ohled na to, jak tvrdě pracujeme. Na skromný podíl ze zisku máme přece právo.“{WORDshare}",
+  "11": "„Za rudy a surové diamanty nám platí i ostatní cechy. Z toho žijeme.“"
+}

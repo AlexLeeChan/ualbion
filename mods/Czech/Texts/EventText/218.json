@@ -1,0 +1,18 @@
+{
+  "0": "{BLOK000}„Chytám v leších divoká žvířata, porážím je a pak prodávám mašo. Takže mi můžete říkat loveč, řežník a obchodník, víte?“",
+  "1": "„Škeima Din, nechčete mapu?“ {WORDmap}{WORDKontos}",
+  "2": "„Žaše krášný den. My už še přeče žnáme.“ {WORDmap}{WORDKontos}",
+  "3": "„Kontoše žnám už dlouho. Kdyši to býval fajn chlap a dalo še š ním normálně mluvit, ale teď už ne, kdepak. Před mnoha lety še žačal motat kolem černé magie a náboženštví a teď ši myšlí, že je nejchytřejší druid na čelé planetě, víte? Bydlel tady v Belovenu, jenže pak še špřátelil š Rikem a od té doby še mi čím dál víc vždaloval. V Kounošu má teď špoušty lidí, čo jeho teoriím věří. No, ať ši. Myšlím, že většina ž nich bržo přijde na to, že už to nemá v hlavě tak úplně v pořádku.“{WORDKounos}{WORDcontinent}{WORDmagic}{WORDtheories}",
+  "4": "„No přeče čelé Maini, víte? Beloveno, Šrimalinar, Kounoš, všečko. Čelou ševerní i jižní štranu kontinentu.“{WORDMaini}",
+  "5": "„Tam už jšte šnad byli, ne? To je ta vešnička na náhorní plošině, kde ještě žijou hodně po štaru, víte? Kontoš tam tropí ty švoje neplechy. Já ho teda nemušu.“",
+  "6": "„Magii já nerožumím. Nikdy jšem ji nepotřeboval, víte?“",
+  "7": "„Do toho še mi opravdu nechče. Ale chytrý chlap jako Kontoš umí pěkně rožvířit vodu, víte?“",
+  "9": "„O té už vám vážně nič neřeknu.“",
+  "10": "„No, jedna mapa še mi už léta válí na půdě. Dědeček vždyčky tvrdil, že je to mapa pokladu, víte? Prý na tom vyžnačeném míště žakopali jeho předkové švůj majetek, he he. Já teda přižnávám, že na nič takového nevěřím, ale lidi jako vy aši jo. Takže jenom proto, že jšte to vy, vám ji přenechám ža úžašně nížkou čenu 200 žlatých. Berete?“ {BLOK010} „Ano, vezmeme si ji.“ {BLOK011} „Zájem máme, ale ne za tu cenu.“ {BLOK012} „Dáme ti 175 zlatých!“ {BLOK013} „Ne, díky, nemáme zájem.“",
+  "11": "„No bežva. Té koupě jiště litovat nebudete.“",
+  "12": "„No tak řekněme što šedmdešát pět, když jšte to vy. Platí?“ {BLOK014} „Tak dobře.“ {BLOK015} „Ne, to je moc!“",
+  "13": "„Já ji chtěl prodat, ne roždat.“",
+  "14": "„Klidně ši to rožmyšlete. Nabídka platí dál.“",
+  "15": "„To jšem já.“",
+  "16": "„Na to aši nemáte došt žlatých, čo?!“"
+}

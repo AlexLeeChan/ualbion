@@ -1,0 +1,20 @@
+{
+  "0": "{BLOK000}„Vymýšlím mechanismy a pak je zkouším v naší podzemní zkušebně.“{WORDmechanisms}{WORDtest dome}",
+  "1": "„Promiňte, teď spěchám. Ceny rudy zase prudce stouply a já tu musím nejdřív vyjasnit pár důležitých věcí. ^ ^ Rád si s vámi popovídám jindy.“",
+  "2": "„Skeima Din. To je hrůza. Ruda je pořád dražší a dražší.“{BLOK010} „Skeima Din, Zebenno, máme tě pozdravovat od Merdgera.“",
+  "3": "„Pozdrav od Merdgera? ^ ^ Mockrát děkuju. Odkud Merdgera znáte?“{BLOK010} „Potkali jsme ho náhodou.“{BLOK011}„Je to náš starý přítel.“{BLOK012}„Byli jsme za ním, protože se chceme podívat do tvé zkušebny.“",
+  "4": "„Ano, Merdger je příjemný chlapík. A má za sebou spoustu úžasných vynálezů.“{WORDdevelopments}",
+  "5": "„Tomu se mi nechce věřit. Znám všechny jeho přátele. Jestli chcete vykládat pohádky, najděte si někoho jiného.“",
+  "6": "„Co chcete v mé zkušebně? Snad byste nechtěli některý z těch mých mechanismů vyzkoušet?“{WORDtest dome}{WORDmechanisms}",
+  "7": "„Ano, sestrojil spoustu skvělých věcí. K těm posledním patří nápoje se zvláštními účinky. Slyšeli jste už o Porenoilu?“{WORDPorenoil}",
+  "8": "„Na ten se zeptejte Agidy. Bydlí na jihu a umí ho opravdu ocenit. Taky vám dá pár dobrých rad na cestu.“",
+  "9": "„Pro veřejnost vlastně není. Zkoušíme tam své nové mechanismy. Je úžasné, čeho se dá dosáhnout, když se technika pořád rozvíjí. Na tu spoustu věcí, co jsem vymyslel, jsem moc pyšný. Ale klíč vám samozřejmě dát nemůžu.“",
+  "10": "„Tvořím nové ochranné mechanismy, které se pak používají jako zámky, zábrany a podobně. Jen je škoda, že nemáme dost pokusných osob, které by je vyzkoušely.“ {WORDtest persons}",
+  "11": "„Nemůžu najít dost lidí, kteří by moje mechanismy uměli odborně vyzkoušet. Kolegové to dělat nemůžou, protože na nich sami pracovali a většinu vynálezů už znají.“ {BLOK010}„My bychom byli ochotní něco vyzkoušet.“{BLOK011}„Určitě někoho najdeš.“",
+  "12": "„Taky doufám.“",
+  "13": "„Hmmm, vlastně bych to dělat neměl, ale jestli chcete, klíč vám dám. Musíte ale být opatrní. Ne všechno je tam úplně bezpečné.“ {BLOK010} „Když to tak zvážíme, radši ne.“ {BLOK011} „Rozhodně. Budeme opatrní.“",
+  "14": "„To chápu. Nezlobím se na vás.“",
+  "15": "„Tak dobře. Dostanete ho, ale nikomu ani slovo.“",
+  "16": "„Na klíč nemáte místo!“",
+  "17": "„Teď už opravdu musím jít. Merdger na mě čeká. Přeju vám všechno dobré.“"
+}

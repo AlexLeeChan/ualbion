@@ -1,0 +1,9 @@
+{
+  "0": "{BLOK000} „Jsem jeden z lovců klanu.“{WORDhunter}{WORDclan}",
+  "1": "„Dsarii-ma, hosté našeho domu. Vidím, že vás Giria zase postavila na nohy.“ {WORDGiria}{BLOK010} „Dsarii-ma. K čemu slouží tahle část domu?“",
+  "2": "„Tady se v domě odpočívá. Zranil jsem se na lovu, takže si tu asi nějaký čas pobudu.“ {WORDhunt}",
+  "3": "„Dsarii-ma. Co pro vás můžu udělat?“",
+  "4": "„Giria se stará o raněné z našeho klanu, stejně jako se starala o vás. Je to úžasná žena, ale snadno se urazí, tak si dejte pozor.“ {WORDclan}",
+  "5": "„Jo, byli jsme kořisti těsně v patách, na severozápadě Nakiridaani, a vtom jsem vběhl rovnou mezi krondiry. Než mi ostatní přispěchali na pomoc, už mě začali ohlodávat.“ {WORDNakiridaani}{WORDkrondir}",
+  "6": "„Krondirové jsou obrovské, nebezpečné šelmy. V boji z nich jde strach a hlavně samice jsou divoké. Na čele mají roh s útvarem podobným Trii, který je jako ozdoba velmi ceněný. ^ ^ Jestli je ale chcete lovit, promluvte si s Krinnem, Stri lovu. Poznáte ho podle šedohnědé srsti.“ {WORDTrii}{WORDStri}"
+}

@@ -1,0 +1,18 @@
+{
+  "0": "{BLOK000}„Starám se o skladové zásoby Dji-Kas.“{WORDwarehouse}",
+  "1": "„Dsarii-ma! Potřebujete něco k umění Dji-Kas?“{BLOK010}„Dsarii-ma. Ano, ukaž nám prosím své zboží.“",
+  "2": "„Naše magie má v tomto světě hluboké kořeny. Tak například skoro ke každému kouzlu potřebujeme zvláštní druh semen, do kterých soustředíme sílu svého ducha. Jsme také hrdí na to, jak je naše umění rozmanité. Naše magie umí tvořit i ničit, zraňovat i léčit. ^ Jako znamení cechu nosíme na srsti zvláštní barevný vzor. Dji-Kas vede Sebai-fre Fasiir. Z domu cechu skoro nevychází.“{WORDseed}{WORDhealing}{WORDFasiir}{WORDguild house}",
+  "3": "„Sebai-fre Fasiir vede náš cech už přes 120 let. Mezi Dji-Kas je to živoucí legenda a vynikající učitel, který své žáky naučí nové věci, jakmile jsou na to připravení.“",
+  "4": "„Magie se nerodí v samotném semeni, ale v duchu Dji-Kas. Semeno mu jen pomáhá se soustředit. Semena pocházejí ze vzácné rostliny jménem Triifalai, to znamená ‚Trii Bohyně‘. Jestli chcete, můžu vám nějaká prodat.“{WORDTrii}{WORDGoddess}",
+  "5": "„Vedle vchodu do domu cechu najdete Stri Rejiru, mistryni léčitelského umění. Ta vám pomůže líp než já. Mým oborem jsou zranění Trii.“{WORDTrii}",
+  "6": "„To je jméno rostliny, která dává semena, a těch si velmi ceníme.“{WORDseed}",
+  "8": "„Ach, stavitelé. Naše cechy spolu občas vycházejí trochu hůř. Naše rozmanité umění totiž přitahuje některé z jejich nejnadanějších členů. A kdo by se jim divil? Komu by se chtělo věnovat všechno úsilí stavění domů, i kdyby byly sebekrásnější? A možná se Dji-Fadh zlobí i proto, že jsme si dům cechu postavili bez jejich pomoci.“{WORDguild}",
+  "9": "„Dům cechu stojí v jihozápadním koutě Jirinaaru už dlouho. Postavili ho sami Dji-Kas a bydlí v něm mnoho členů cechu a všichni Dra.“{WORDDra}",
+  "10": "„My jsme si vraždu Akiira nikdy neobjednali! Kriis lhal, Bohyně ví proč. Nemáme žádný důvod dělat něco tak hanebného!“{WORDGoddess}",
+  "11": "„Ještě jednou vám děkuju, že jste nás zbavili podezření z vraždy Akiira!“",
+  "12": "„Akiir stojí v čele Tvůrců, a s jejich cechem jsme většinou na štíru. Hlavně Akiir se sporům zrovna nevyhýbá.“{WORDFormer}",
+  "13": "„Neznáte Fasiira tak dobře jako my, kteří se s ním denně stýkáme. Takový zločin by si nikdy neobjednal! Ale pochybuju, že budete věřit slovům někoho z jeho cechu.“",
+  "14": "„Moc vám děkuju, že jste očistili jeho jméno.“",
+  "15": "„O žádné vraždě nic nevím.“",
+  "21": "„No, nejdůležitější je pro naši magii síla ducha, ale používají se k ní všelijaké byliny a jiné pomůcky. Ze všech nejdůležitější jsou ale rozhodně semena rostliny Triifalai.“{WORDseed}"
+}

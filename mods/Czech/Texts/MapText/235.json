@@ -1,0 +1,18 @@
+{
+  "0": "{BLOK000} Městská brána {BLOK001} Hostinec Rudný důl {BLOK002} Cech Horníků / pokoje {BLOK003} Cech Mechaniků {BLOK004} Cech Zbrojířů {BLOK005} Cech Brusičů diamantů {BLOK006} Smíšené zboží {BLOK007} Potraviny",
+  "1": "Otevřeno od 8 do 20 hodin.",
+  "2": "Dveře.",
+  "3": "{CNTR} Na ceduli vedle dveří stojí: {INK 006} Vítejte v hostinci Rudný důl.",
+  "4": "Zavřeno od 3 do 18 hodin.",
+  "5": "Zavřené dveře.",
+  "6": "Pomník.",
+  "7": "Tyto hrnce patří obchodnici s jídlem.",
+  "8": "Touto městskou branou se dostanete zpátky do pouště.",
+  "9": "„Každý den chodím do vězení vystřídat druhého strážného. Nechcete jít se mnou? Varuju vás, je to dlouhá a těžká cesta.“",
+  "10": "„Ha! Tak se zase vidíme. Vy hlupáci, ha ha. Ale ať nejsem nefér, něco z toho, co jsem slíbila, vám prozradím. Za prvé: když jsem vám vyprávěla o své minulosti, neříkala jsem tak úplně pravdu. Ale vděk vám přesto prokážu. Jestli hledáte cestu do jižní části kontinentu, můžu vám ukázat vchod do podzemních chodeb. Kde ta brána je, ví jen pár z nás. Jestli máte zájem, můžeme se sejít o půlnoci před městskou branou. A teď jděte a nezdržujte mě. Musím zpátky k práci.“",
+  "11": "Kousek odtud někdo křičí: {CNTR}{INK 006} „Máme ji!“ „Tumáš, ty mrcho!“ „Ženská odporná!“ „Tohle bude bolet. A teď špičkou, ha ha.“ {LEFT}{INK 001} Zřejmě se tam strhla velká bitka a podle křiku dopadla Nelly špatně.",
+  "12": "„Skeima Din, jste tu na návštěvě, nebo jste se do Umajo-Kenty přistěhovali? Naše město roste před očima.“",
+  "13": "„Musím ještě něco nakoupit.“",
+  "14": "„Snad přicházíte v dobrém. U neznámých lidí si člověk nikdy není jistý.“",
+  "15": "„Až půjdete pouští, dejte si pozor na pískohraby. Jsou to hrozná zvířata a nejsou vidět, protože číhají pod pískem. Ale kroky slyší na kilometry daleko.“"
+}

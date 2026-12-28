@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000} „No, já se tu ve městě starám o obchod s jídlem.“",
+  "1": "„Skeima Din. Našli jste důkazy proti Kontosovi?“ {BLOK010} „Ne.“ {BLOK011} „Ano.“ {BLOK012} „Dokázali jsme, že je Kontos nevinný!“ {WORDKontos}{WORDevidence}",
+  "2": "„Tak hledejte dál!“",
+  "3": "„Spor o svatyni v Srimalinaru se dál vyostřuje. Můžete ho zastavit, když ukážete Kontosovu pravou tvář. Důkazy na to máte. Můžete zemi nesmírně pomoct a já vás o to prosím. Jděte do svatyně v Srimalinaru a skoncujte s tím!“ {WORDshrine}",
+  "4": "„Že jste co?! Asi bych měl lidem ve městě říct, co máte za lubem. Spoustě z nich to přijde zajímavé...“",
+  "5": "„Je ve svatyni v Srimalinaru a válka na sebe nenechá dlouho čekat.“",
+  "6": "„Je to dost zlé – jděte se podívat sami. Kontos se snad dá zastavit. Jestli ne, je válka nevyhnutelná.“",
+  "7": "„Jestli máte důkazy, použijte je a odhalte, jaký Kontos je.“",
+  "8": "„To jsem já.“"
+}

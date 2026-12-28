@@ -1,0 +1,18 @@
+{
+  "0": "{BLOK000} „Mým úkolem je vést a řídit Radu spravedlivých.“",
+  "1": "„Tak jste zase tady. Skeima Din, dobře že jste se zastavili. V radě máme neshody, které se musí hned vyřešit. Nemám proto na vás moc času.“ {WORDdiscrepancies}{WORDrumors}",
+  "2": "„Jak vám to vysvětlit. Jeden z našich členů, Perron, si myslí, že Gard a Riko nerozhodují ku prospěchu lidí. Pravda, Gard a Riko jsou občas trochu neústupní. Ale i tak je to od Perrona těžká výtka a on někdy jedná moc zbrkle. ^ ^ Jenže Perron nechtěl dát pokoj, a tak jsme se všichni sešli a probrali to. Náladu to tu zrovna nezlepšilo. Gard a Riko od svého postoje neustoupí: s Perronem už prý spolupracovat nemůžou a nechtějí. Neváží si ho, a přitom je to opravdu poctivý člověk, kdežto Gardem a Rikem si tak jistý nejsem. Já se každopádně stavím spíš za Perrona. Jestli Gard a Riko neustoupí, nedá se v radě rozumně pracovat. No, nějak ten problém vyřešit musíme.“ {WORDGard}{WORDRiko}{WORDPerron}{WORDstubborn}{WORDmood}",
+  "3": "„Někdy se s nimi spolupracuje velmi těžko.“",
+  "5": "„Třeba Riko a Gard ještě ustoupí. Jinak budu muset vymyslet něco jiného.“",
+  "6": "„Po posledním jednání nevypadá moc dobře.“{WORDdiscussion}",
+  "7": "„To jednání bohužel skoro nic užitečného nepřineslo.“",
+  "8": "„Tak se jmenuje naše město.“",
+  "9": "„To jsem já.“",
+  "10": "„Pořád nevím, jestli je na těch řečech něco pravdy, ale prý z toho místa vycházejí strašliví tvorové. Radši tam nechoďte. Platí tam tabu, lidé na to místo nesmějí, a svatyni navíc spravují Iskajové.“",
+  "11": "„Radnice je nejkrásnější budova v celém Belovenu. Měli byste se po ní porozhlédnout. Nikdo vám bránit nebude.“",
+  "12": "„Jak to myslíte?!“ {BLOK010}„Ale, je to jen podezření.“{BLOK011}„Máme pro tebe velmi důležité informace!“",
+  "13": "„Hmm, neměli byste jen tak házet slovy jako varování, atentát nebo vražda!“",
+  "14": "„Dobrá, tak mluvte.“ {BLOK010} „Dobře, poslouchej. Kde jen začít? Mluvili jsme ve městě se spoustou lidí. Za spolehlivost těch informací samozřejmě ručit nemůžeme, ale musíš vědět, že tě někdo plánuje zavraždit. Nejdřív jsme to slyšeli od Perrona. Od té doby se nám to potvrdilo. I kdyby se ukázalo, že je to jen hloupý žert, radši tě varujeme jednou zbytečně, než abychom tě nevarovali vůbec.“",
+  "15": "„Tomu nemůžu uvěřit. Samozřejmě vám za tu informaci děkuju. Už jsem o tom slyšel od Perrona, ale protože Perrona znám, nebral jsem ho moc vážně, a to možná byla chyba. Každopádně teď budu opatrný a spát budu někde jinde. Jsem vám vděčný, a jestli se ukáže, že se opravdu něco chystalo, odměním vás!“",
+  "16": "„Ano, děkuju, o tom už jste mi říkali. Budu se mít na pozoru a za varování ještě jednou děkuju.“"
+}

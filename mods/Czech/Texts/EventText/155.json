@@ -1,0 +1,18 @@
+{
+  "0": "{BLOK000}„Už jsem vám přece řekl, že jsem král Klouty.“",
+  "1": "„Togi Din, pocestní. Jsem král kmene v Kloutě.“ {BLOK010} „Togi Din, Tharnosi. Hledáme obrovskou kovovou loď, která spadla z nebe. Neslyšel jsi o něčem takovém?“ {WORDKlouta}{WORDtribal king}",
+  "2": "„Ha, ha, ha, vy jste se zbláznili? Promiňte, ale takový nesmysl jsem už dlouho neslyšel. Měli byste se jít léčit k druidům do Arjana.“ {WORDdruids}{WORDArjano}",
+  "3": "„Togi Din. Á, zase ti pocestní, co mají rádi vtipy!“ {WORDsea voyage}",
+  "4": "„Jsem hlava Tuathu v Kloutě a nejdůležitější muž tady. Co řeknu, to platí!“ {WORDTuath}",
+  "5": "„Copak je to tak těžké pochopit? Já tu lidem velím!“",
+  "6": "„Vy byste tedy rádi z Klouty zase odjeli. Rybář Garris je zkušený námořník a na Maini by vás bezpečně dopravil. K tomu ale potřebuje mé povolení, a vy tím pádem taky. To bych vám samozřejmě dát mohl, jenže nejdřív pro mě musíte vyřídit jednu maličkost. Jako cizinci se na to hodíte líp než kdokoli zdejší, protože to chce velkou diskrétnost. A musíte mi slíbit, že o tomhle rozhovoru nikomu neřeknete ani slovo! ^ ^ Věc se má takhle: od krále se čeká plná duševní, a hlavně tělesná síla, jinak by mohl na Tuath přivolat neštěstí. A my dva se ženou si už dlouho přejeme děti. Začínáme být netrpěliví, my i muži, kteří nosí zbraň. ^ ^ Proto bych chtěl od druidů z Arjana amulet, který by posílil mou mužnost. Určitě chápete, že tím nechci pověřit nikoho ze svých mužů a sám do Arjana jít taky nemůžu. Jděte za druidem Berem a řekněte si mu o amulet síly. Přineste mi ho a já vám cestu povolím.“ {WORDdruids}{WORDArjano}{WORDTuath}",
+  "7": "„Ne, ne, cizinci! Na něčem jsme se dohodli! Nejdřív mi přinesete ten amulet od Bera a pak se podíváme na tu druhou věc!“ {WORDdruids}",
+  "8": "„Ha, ha, zase si ze mě děláte legraci? Povolení už jsem vám přece dal. Jděte za Garrisem, vaší plavbě už nic nebrání.“",
+  "9": "„Ach, to je nádhera! Máte ten amulet! Já taky dodržím slovo a napíšu vám povolení. Vidíte? Za takovou drobnou pochůzku je to dobrý obchod.“",
+  "10": "„Správně, takový amulet mi máte přinést.“",
+  "11": "„Prvotřídní amulet! Už teď cítím, jak mnou proudí nová síla!“",
+  "12": "„To je moje jméno.“",
+  "13": "„No, jestli je to tak, měli bychom co nejrychleji pokračovat na Maini, na ten velký ostrov na východ odsud. Můžeš nám říct, jestli se tam odsud dá plout, Tharnosi?“",
+  "14": "„Je to nejlepší námořník ve vsi. Najdete ho v jeho chýši na severozápadním okraji Klouty.“",
+  "15": "„Tak se jmenuje ta velká země na východ od nás.“"
+}

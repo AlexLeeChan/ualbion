@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„Jsem chovatel dobytka a pasu si tu venku svoje stádo.“{WORDcattle breeder}{WORDherd}",
+  "1": "„Dsarii-ma. Copak chcete od starého Jirise?“{BLOK010}„Dsarii-ma. Můžeš nám říct, kudy se jde ke zříceninám Dji-Fadh?“",
+  "2": "„To můžu. Ale vážně si chcete něco začínat se starým Argimem? Prý se tam dějou podivné věci!“ ^ ^ {INK 001}{LEAD}{NAME}: ^ {INK 002}„Máme k tomu důvod, není to žádný rozmar. Pomůžeš nám?“ ^ ^ {INK 001}Jiris: ^ {INK 002}„No dobrá. Jděte pořád na sever, až narazíte na jezero. Obejděte ho po východní straně, až přijdete na opuštěnou cestu. Po té jděte, dokud neuvidíte, jak z ní na západ odbočuje slepá cesta. Když půjdete tím směrem ještě kousek dál, měli byste vidět starý most, jestli už nespadl do řeky. Tam si dejte pozor.“",
+  "3": "„Vy tam chcete znova? No, moje starost to není. Tak tedy: Jděte pořád na sever, až narazíte na jezero. Obejděte ho po východní straně, až přijdete na opuštěnou cestu. Po té jděte, dokud neuvidíte, jak z ní na západ odbočuje slepá cesta. Když půjdete tím směrem ještě kousek dál, měli byste vidět starý most, jestli už nespadl do řeky. Tam si dejte pozor.“",
+  "4": "„Tím se u nás v rodině živíme odjakživa. Víte, drahé maso od lovců si každý koupit nemůže a nechce, a u nás dostane to nejlepší za míň peněz. Mám svoje stádo rád a svou práci taky. Do města se nehodím, mně je dobře tady venku.“",
+  "5": "„Jak už jsem říkal: Tím se u nás v rodině živíme odjakživa. Víte, drahé maso od lovců si každý koupit nemůže a nechce, a u nás dostane to nejlepší za míň peněz. Mám svoje stádo rád a svou práci taky. Do města se nehodím, mně je dobře tady venku.“",
+  "6": "„Těm zvířatům se říká miminové. Většinou jsou přítulní a maso mají výborné. Já se starám o ně a oni o mě.“",
+  "7": "„Copak jsem to už neříkal? ^ Těm zvířatům se říká miminové. Většinou jsou přítulní a maso mají výborné. Já se starám o ně a oni o mě.“",
+  "8": "„Dsarii-ma! To jsou mi ale divní hosté! ^ Jé, promiňte, já nejsem tak vybraný jako ti z města, hir, hir!“",
+  "9": "„Dsarii-ma! Tak vás ještě nic nesežralo, hir, hir!“"
+}

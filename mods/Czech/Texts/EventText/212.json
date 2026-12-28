@@ -1,0 +1,13 @@
+{
+  "0": "{BLOK000} „No, já se tu ve městě starám o obchod s jídlem.“",
+  "1": "„Víte, že celý Kounos už brzy obsadí svatyni v Srimalinaru?“ {BLOK010} „Kde ses to dozvěděla?“ {BLOK011} „Víš to jistě?“ {BLOK012} „Tomu zabráníme!“ {WORDshrine}",
+  "2": "„Ano, je to vážné. Kontos přesvědčil své lidi, aby tu posvátnou svatyni v Srimalinaru obsadili a zničili to zlo, co v ní je. Promluvte si s ním. Vysvětlí vám, proč to dělá.“ {WORDevil}{WORDshrine}",
+  "3": "„To už ví celé Beloveno. Přišel s tím posel z Kounosu. Jděte tam a zeptejte se Kontose.“",
+  "4": "„To ví každý. Takové zprávy se šíří jako požár!“",
+  "5": "„Určitě, hlásil nám to posel.“",
+  "6": "„A proč? Jestli je ta svatyně opravdu tak nebezpečná, je přece dobře, že s tím někdo něco dělá.“",
+  "7": "„Podle mě se s tím něco dělat musí!“",
+  "8": "„To zlo je čím dál horší, pořád odtamtud lezou ti tvorové! Mluví o tom každý! Ale Kontos s tím naštěstí něco dělá! Zeptejte se ho. Vysvětlí vám to líp než já.“ {WORDKontos}{WORDevil}",
+  "9": "„Ještě že máme lidi, jako je on!“",
+  "10": "„To jsem já.“"
+}

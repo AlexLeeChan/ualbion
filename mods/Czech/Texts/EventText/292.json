@@ -1,0 +1,10 @@
+{
+  "0": "{BLOK000} „Prodávám zbraně a zbroj. Radí vám zkušený zálesák, na to se můžete spolehnout. A jestli máte s sebou něco zajímavého, rád to koupím.“ {WORDhuntsman}",
+  "1": "{WORDoffer}„Skeima Din, ^ ^ tady najdete všechno, co cestovatel potřebuje, aby se mohl chránit a pořádně bránit. Nebo máte zajímavou nabídku vy pro mě?“ {WORDdefend} {BLOK010} „Můžeme se podívat na zbraně a zbroj?“{BLOK011} „Chceme něco prodat.“{WORDsmithy}",
+  "2": "„No, nebezpečí číhá všude, ne? Hlavně na ty, kdo mají u sebe něco cenného. Vypadáte, že to se zbraněmi umíte. Projděte si radši celý sortiment. Budete příjemně překvapení, protože o žádném jiném obchodě s tak kvalitními věcmi nevím.“",
+  "3": "„Přiznávám, že už je to dávno. Ale nasbíral jsem tehdy spoustu zkušeností, a tak se dobře vyznám ve zbraních všeho druhu.“",
+  "4": "„Kovář je hned vedle. Klidně za ním zajděte: opraví vám zbraně, a jestli chcete, můžete se dívat, jak pracuje.“",
+  "5": "„Máme široký výběr, spoustu zbraní i střeliva. Jestli se nepletu, máme teď na prodej i pár magických zbraní.“ {WORDmagic weapons}",
+  "6": "„To jsou opravdové vzácnosti. Něco takového jinde určitě nekoupíte, a ještě za tak příznivou cenu.“",
+  "7": "„Ne, děkuju, dary nepřijímám.“"
+}

@@ -1,0 +1,17 @@
+{
+  "0": "{BLOK000} „Jsem mág od Kenget Kamulos, ale zřekl jsem se jich a teď žiju po svém.“",
+  "1": "„Skeima Din, ^ ^ mluvíte s Khunagem. Co ode mě chcete? Nemám rád, když mě někdo ruší, leda by šlo o něco důležitého.“ {WORDimportant}",
+  "2": "„Skeima Din, ^ ^ nerušte mě, prosím, leda by to bylo opravdu důležité.“ {WORDimportant}",
+  "3": "„O čem se mnou chcete mluvit?“ {BLOK010} „Můžeš nám dát nějaké užitečné informace?“ {BLOK011} „Vypadáš jako znalec magie.“ {BLOK012} „Hledáme někoho, kdo by nás cvičil.“ {BLOK013} „Co si myslíš o zdejší politické situaci?“ {BLOK014} „Už tě nebudeme rušit.“",
+  "4": "„Ne, proč bych měl?“",
+  "5": "„Tak hledejte dál, já nikoho necvičím.“",
+  "6": "„Žádný velký problém nevidím. Občasné neshody jsou úplně normální. Nebo si pod slovem problém představujete něco jiného?“",
+  "7": "„Skeima Din.“",
+  "8": "„Dobrý postřeh. Nebudu tajit, že jsem opravdu mág. Své povolání už sice nevykonávám, ale mé magické schopnosti jsou lepší než kdy dřív. Proč vás to tak zajímá?“ {BLOK010} „Někdo s tvými schopnostmi by se nám na cestě hodil.“",
+  "9": "„A co je to vlastně za cestu?“ {BLOK010} „No...“",
+  "10": "Tom tedy vypráví o nejdůležitějších věcech, které zatím na cestě zažili, a o tom, jaké mají cíle. ^ ^ „Tu mateřskou loď by bylo zajímavé vidět. Kdybyste chtěli, přidal bych se k vám, aspoň na nějaký čas.“ {BLOK010} „No, nejdřív bychom o tobě chtěli vědět něco víc.“ {BLOK011} „Budeme rádi, když půjdeš s námi.“ {BLOK012} „Tvou nabídku si promyslíme.“",
+  "11": "„Všechno o mně vědět nemusíte. Vyrostl jsem tady a pak jsem strávil nějaký čas u Kenget Kamulos. Odtamtud mám své magické schopnosti. Už nějakou dobu tu ale žiju svůj vlastní život a můžu si dělat, co chci. ^ ^ Když půjdu s vámi, samozřejmě vám můžu svou magií pomoct.“ {BLOK010} „Jestli chceš, můžeš jít s námi.“ {BLOK011} „Tvou nabídku si ještě promyslíme.“",
+  "12": "„Dejte mi vědět, jak jste se rozhodli.“",
+  "13": "„Dobře, jdu s vámi.“",
+  "14": "„Vaše skupina je podle mě už dost velká.“"
+}

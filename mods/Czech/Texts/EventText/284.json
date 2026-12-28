@@ -1,0 +1,14 @@
+{
+  "0": "{BLOK000}„Nalévám pití a nosím jídlo.“",
+  "1": "„Skeima Din a vítejte ve veselém hostinci Rudný důl.“{WORDmine}{WORDUmajo-Kenta}{WORDdrink}{WORDovernight stay}",
+  "2": "„Děkuju, nic od vás nepotřebuju, {FAT }ale{NORS} jestli chcete něčím přispět, měl bych se zmínit, že cizinci tu mívají ve zvyku zaplatit rundu. Co vy na to?“{BLOK010}„Chceme zaplatit rundu.“",
+  "3": "„Tak se jmenuje náš hostinec, ale je tu i opravdový rudný důl. Zajděte si do cechu Horníků na severozápadě města.“{WORDMiners}",
+  "4": "„Vážně? Bude to stát pět zlatých. Pořád chcete?“",
+  "5": "„To je škoda.“",
+  "6": "„Jedině když zaplatíte předem.“",
+  "7": "„To je velkorysé gesto – mockrát děkuju. Promluvte si se mnou znovu, až rundu roznesu.“",
+  "8": "„Skeima Din, přátelé. ^ ^ Mám vám prozradit malé tajemství?“{WORDsecret}",
+  "9": "„Ta hráčka je strašně ješitná, he he. Stačí jí říct ‚královna krásy‘. To uvidíte, co se bude dít.“",
+  "10": "„Dáte si něco k jídlu nebo k pití?“{BLOK010}„Ano, prosím.“{BLOK011}„Ne, díky.“",
+  "11": "„Tady bohužel přespat nemůžete, ale jděte do cechu Horníků. Jsou velmi pohostinní a cizí návštěvníky na noc rádi ubytují.“"
+}

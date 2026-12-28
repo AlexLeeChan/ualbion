@@ -1,0 +1,6 @@
+{
+  "0": "{BLOK000}„Jsem nejvyšší léčitel v Arjanu.“ {WORDhealers}{WORDArjano}",
+  "1": "„Togi Din, pocestní, můžu vám pomoct? Hledáte zmizelého Bera, takže vám své služby léčitele nabízím zadarmo.“ {WORDBero}{WORDhealers}{BLOK010} „Ano, Makaio. Máme mezi sebou raněné.“{BLOK011}„Potřebujeme vyléčit nemoc.“ {BLOK012}„Trápí nás jedna prokletá věc.“",
+  "2": "„Togi Din! Á, zachránci Bera, toho starého paličáka! Můžu vám pomoct?“ {BLOK010} „Ano, Makaio. Máme mezi sebou raněné.“{BLOK011}„Potřebujeme vyléčit nemoc.“{BLOK012}„Trápí nás jedna prokletá věc.“",
+  "3": "„Dar hojit rány se u mě projevil už v dětství. Od té doby mám s požehnáním Danu tu radost, že můžu léčit druhé.“ {WORDDanu}"
+}

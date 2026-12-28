@@ -1,0 +1,13 @@
+{
+  "0": "{BLOK000} „Jsem tu hospodský. Už jste ochutnali moje sugo? Je opravdu dobré.“",
+  "1": "„Pojďte blíž, Skeima Din! Mám pro vás informaci. Chcete ji?“ {BLOK012} „Ne, díky.“ {BLOK013} „To záleží na tom, jakou.“ {BLOK014} „Ano, chceme.“ {WORDinformation}",
+  "2": "„Když ne, tak ne. Nechcete si koupit zásoby?“ {BLOK010} „Ano, prosím.“ {BLOK011} „Ne, děkujeme.“",
+  "3": "„Měla by vás zajímat. Týká se rady v Belovenu.“ {BLOK015} „Proč by nás to mělo zajímat?“ {BLOK016} „To nás rozhodně zajímá.“",
+  "4": "„Za tu informaci bych ovšem rád něco na oplátku... Co takhle pár zlatých?“",
+  "5": "„Ta informace by se vám mohla hodit.“",
+  "6": "„Vítejte. Udělejte si pohodlí. Dáte si něco k pití?“ {BLOK010} „Ano, prosím.“ {BLOK011} „Ne, děkujeme.“",
+  "7": "„Já jsem Edjirr.“",
+  "8": "„Ze spolehlivého zdroje vím, že se v belovenské Radě spravedlivých kuje spiknutí. Chtějí zavraždit předsedu. Někdo má na radu velký vliv. Kdo to je, to nevím, ale bez Herrase ten vliv ještě vzroste. ^ ^ Zaručit vám to samozřejmě nemůžu. ^ ^ A ještě něco: promluvte si s Arrimem, co bydlí v domě sklízečů. Od něj se dozvíte moc důležité věci.“",
+  "9": "„Dáte mi za ni 80 zlatých?“",
+  "10": "„Nenabízejte, co nemáte.“"
+}

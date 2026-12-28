@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000} „No, já se tu ve městě starám o obchod s jídlem.“",
+  "1": "„Skeima Din, nevíte náhodou něco nového o té zlé iskajské svatyni?“ {BLOK010} „Ne, víme jen to, co se povídá.“ {BLOK011} „Co je s tou svatyní?“ {WORDshrine}",
+  "2": "„Dneska je člověk skoro rád, když o svatyni nic nového neslyší. Poslední dobou odtamtud chodí jen špatné zprávy, samá hrůza a zkáza.“{WORDbad news}",
+  "3": "„Vy o tom nic nevíte? Od toho místa se držte co nejdál. Platí tam tabu a spousta lidí vypráví, že tam obcházejí strašliví tvorové. A je jich pořád víc. Lezou z toho podivného sklepa, kam kromě Iskajů nesmí nikdo vkročit. Oni jsou vůbec takoví zvláštní. Ale zajděte si do Srimalinaru a promluvte si tam s důležitými lidmi, třeba s hospodským Edjirrem a s Arrimem, co bydlí v domě sklízečů. Promluvte si s nimi, čím dřív, tím líp.“ {WORDtaboo}",
+  "6": "„S tím se nežertuje! Když to tabu někdo poruší, berou to hrozně vážně. Platí, co si pamatuju.“",
+  "7": "„Proč vás to tabu zajímá? Víc vám o něm neřeknu.“",
+  "8": "„Ano, lidé ze Srimalinaru jsou moc zbožní a do své svatyně chodí pravidelně. Co tam dělají, to nevím. A nevím ani, jestli tam ještě chodí teď, když se to tam tak hemží příšerami. Kontos trvá na tom, že lidé musí zasáhnout, než bude pozdě a příšery zaplaví celou zemi.“ {WORDKontos}",
+  "9": "„Na to se radši zeptejte přímo jeho. Je to vůdce vesnice Kounos.“",
+  "10": "„To jsem já.“"
+}

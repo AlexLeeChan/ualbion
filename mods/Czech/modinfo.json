@@ -1,6 +1,6 @@
 {
   "Name": "Czech",
-  "Description": "The frame of a Czech translation. The texts are not a part of it: put them into the folder Texts, see src/Tools/Translation",
+  "Description": "An unofficial Czech translation, made by fans. It needs your own copy of the game",
   "Version": "0.1.0",
   "Dependencies": [ "Albion" ],
   "InheritTypeConfigFrom": "Base",

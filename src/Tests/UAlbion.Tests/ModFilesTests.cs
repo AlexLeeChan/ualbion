@@ -8,6 +8,7 @@ using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Ids;
 using UAlbion.Game.Assets;
+using UAlbion.Game.Events;
 using Xunit;
 
 namespace UAlbion.Tests;
@@ -74,5 +75,33 @@ public class ModFilesTests
         }
 
         Assert.True(count > 1000);
+    }
+
+    /// <summary>Who starts the program for the first time reads the corrected English, and Czech is among the languages of the options</summary>
+    [GameDataFact]
+    public void BothAreSwitchedOnFromTheBeginningTest()
+    {
+        static string Read(params string[] mods)
+        {
+            HeadlessGame.Mods = mods;
+            return HeadlessGame.LoadAssets().Resolve<IAssetManager>().LoadStringRaw(new StringId(new StringSetId(AssetType.MapText, 300), 25));
+        }
+
+        try
+        {
+            var published = Read("Albion");
+            var corrected = Read("Albion", "English");
+            Assert.NotEqual(published, corrected);
+
+            HeadlessGame.Mods = null; // Those of the settings, as they are when nobody has changed them
+            var exchange = HeadlessGame.LoadAssets();
+            var assets = exchange.Resolve<IAssetManager>();
+            Assert.Equal(corrected, assets.LoadStringRaw(new StringId(new StringSetId(AssetType.MapText, 300), 25)));
+            Assert.Contains("CZECH", exchange.Resolve<IModApplier>().AvailableLanguages.Select(x => x.Id));
+
+            exchange.Raise(new SetLanguageEvent("CZECH"), null);
+            Assert.Equal("Hlavní nabídka", assets.LoadStringRaw((TextId)Base.SystemText.MainMenu_MainMenu));
+        }
+        finally { HeadlessGame.Mods = ["Albion"]; }
     }
 }

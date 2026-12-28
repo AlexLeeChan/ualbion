@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000} „Stavím domy z rostlin. Určitě jste jich tu už spoustu viděli.“",
+  "1": "„Skeima Din, neznáme se už? Slyšeli jste ty řeči o Kontosovi?“ {WORDrumors}",
+  "2": "„Nikdo z nás tu pořádně neví, co si o tom myslet. Kontos svým lidem vykládá, že za ty strašlivé tvory u svatého místa můžeme my. Že ten problém máme, to už popřít nejde. Ale tvrdit, že je to naše dílo, to je nehoráznost! Podle Kontose jsme zlí. Zeptejte se hospodského Edjirra. Myslí si totéž co já. ^ ^ Slyšeli jste o tom?“ {BLOK010} „Ano.“ {BLOK011} „Ne.“ {WORDshrine}{WORDcreatures}{WORDtaboo}",
+  "3": "„Vidíte? Nevíme, proč to říká. Čeho tím chce dosáhnout?“",
+  "4": "„Ne? No, možná to není tak důležité...“",
+  "5": "„Ano, tam radši nechoďte. Konáme tam náboženské obřady. Je to pro nás velmi posvátné místo.“",
+  "6": "„Tohle tabu platí, co si pamatuju. Má to historický důvod, ale ten bych vám teď radši nevysvětloval.“",
+  "7": "„Ano?“",
+  "8": "„Nikdo z nás neví, odkud se ti tvorové berou. Nejspíš mají magický původ a nejvíc jich je poblíž svatyně. Ale ještě nikdy jsme neviděli, že by vycházeli Z naší svatyně.“"
+}

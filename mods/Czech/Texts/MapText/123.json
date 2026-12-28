@@ -1,0 +1,23 @@
+{
+  "1": "Velká hliněná nádoba. Není v ní nic zvlášť cenného.",
+  "2": "Sud. Nic zajímavého v něm není.",
+  "3": "Hromada starých krámů. {LEAD}{NAME} se v nich chvíli přehrabuje, ale nic cenného tam není.",
+  "4": "Tahle hromada kovu zřejmě pochází z trosek raketoplánu. {LEAD}{NAME} v ní samozřejmě nic funkčního nenachází.",
+  "5": "Truhla na zásoby. Není v ní nic, co by stálo za to si vzít.",
+  "6": "Velký výrůstek podobný houbě.",
+  "7": "Rostlinná stěna tu vypadá křehce. Hluboko do ní pronikají praskliny. Zdá se, že správným nástrojem by se tu dalo něco svést.",
+  "8": "{LEAD}{NAME} se mohutně rozmachuje a zatíná krumpáč do stěny. Stěna se hroutí a otevírá průchod!",
+  "9": "Najednou se děje několik věcí naráz: ^ Za skupinou se propadá strop, stěny před ní se hýbou a trhají je ostré drápy! ^ ^ Z nového otvoru se derou dravá stvoření a útočí!",
+  "10": "V téhle váze jsou trvanlivé potraviny.",
+  "11": "{LEAD}{NAME} tu nachází pár dávek jídla.",
+  "12": "{LEAD}{NAME} má dojem, že pod těmihle krámy je něco zajímavého!",
+  "13": "Truhla na zásoby.",
+  "14": "Pod ostrými kusy kovu je něco, co budí pozornost. {LEAD}{NAME} se sklání blíž!",
+  "15": "{LEAD}{NAME} nachází v téhle truhle něco užitečného.",
+  "16": "{INK 001}{LEAD}{NAME} nachází mezi kusy kovu chronometr. Tom říká: ^ ^ {INK 002} „To snad není možné! Ty hodiny ještě jdou!“",
+  "17": "{INK 001} Tom:{INK 002} ^ ^ „Hele! Tady je pár dobrých nábojů!“",
+  "18": "{INK 001} Tom:{INK 002} ^ ^ „To je ale štěstí! Energetické nápoje! Obaly jsou poškrábané, ale pít se to ještě dá!“",
+  "19": "Pod starými krámy je něco zajímavého.",
+  "20": "„Zával! A co je tohle za zvířata? Vypadají útočně. Pozor, Driscolle!“",
+  "21": "„Tady se stěna propadla. Možná zával odklidíme tím krumpáčem z truhly.“"
+}

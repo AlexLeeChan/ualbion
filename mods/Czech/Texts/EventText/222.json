@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„No, zlatíčka, podle oblečení asi poznáte, kde pracuju. Stavte se tam někdy za mnou! Většina chlapů samozřejmě nerada přizná, že občas zajde do nevěstince.“",
+  "1": "„Skeima Din, Kariah vás vítá. Mám pro vás naléhavou informaci! Strašně naléhavou!“{WORDinformation}",
+  "2": "„Skeima Din, přemýšleli jste o té mojí informaci? Prosím vás, jednejte co nejdřív. Rozmysleli jste si to?“ {WORDinformation}{WORDyes}{WORDno}",
+  "3": "„Děvka to nemá v životě lehké! Před pár dny mi v noci jeden zákazník dal tip, že Herrase, předsedu Rady spravedlivých, chtějí zavraždit. Stojí za tím Riko a Gard. ^ ^ Prosím vás! Dokázat vám to nemůžu, ale pomozte! Udělejte s tím něco. Nikdo jiný mi nevěří, jste moje poslední naděje. Prosím! Zabraňte tomu atentátu! ^ ^ A taky vím, že se to má stát už brzy. Ale ještě tomu zabránit můžete!“ {WORDassassination}{WORDhint}",
+  "4": "„Tak to, prosím, udělejte!“",
+  "5": "„A jak jste se rozhodli?“ {BLOK010} „Musíme počkat.“ {BLOK011} „Uvidíme, co se dá dělat.“",
+  "6": "„Nečekejte moc dlouho. Čím víc času uplyne, tím spíš to Gard s Rikem provedou!“",
+  "7": "„Pochopte, nemůžu vám říct, od koho ten tip mám. Už jen tím, že o tom mluvím, se vystavuju velkému nebezpečí. Mám nové důkazy, že k atentátu dojde velmi brzy!“",
+  "8": "„K atentátu dojde velmi brzy! Třeba vám Herras uvěří, když ho varujete. Nebo zkuste zastavit Garda a Rika. Až bude Herras mrtvý, bude mít v radě většinu ta špatná strana. Zkuste tomu prosím zabránit. Většina lidí ve městě je tak slepá, že nebezpečí nevidí, nebo ho ani vidět nechce.“",
+  "9": "„To jsem já.“"
+}

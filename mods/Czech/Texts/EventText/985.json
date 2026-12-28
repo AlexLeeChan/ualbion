@@ -1,0 +1,8 @@
+{
+  "1": "{INK 001} Když ho někdo osloví, Mellthas vzhlédne. {INK 002}{BLOK010} „Mellthasi, myslím, že bychom se měli dostat do zakázané části Arjana a zkusit zachránit Bera.“ {BLOK011} „Díky za rozhovor, Mellthasi.“",
+  "2": "{INK 001} Když ho někdo osloví, Mellthas vzhlédne. {INK 002}{BLOK010} „Mellthasi, smím se zeptat na něco osobního? Opravdu ses do Siry zamiloval?“ {BLOK011} „Díky za rozhovor, Mellthasi.“",
+  "3": "{INK 001} Mellthas dlouho píše na kus papíru a pak ho {LEAD}{NAME} dostává přímo pod nos. ^ ^ {INK 002} „Ano. To první spojení s jejím duchem byla nejkrásnější chvíle mého života. Celá její bytost je okouzlující a líbí se mi i její cizí tělo. ^ ^ Miluju ji.“",
+  "4": "{INK 001} Mellthas nadšeně přikyvuje a vede společníky za zamčené dveře v arjanské knihovně...",
+  "5": "{INK 001} Hluchoněmý Mellthas vzhlédne, když si všimne, že na něj někdo mluví. {INK 002}{BLOK010}„Promiň. Teď mě nenapadá, o čem si povídat, Mellthasi.“",
+  "6": "{INK 001} Mellthas kývne a {LEAD}{NAME} mu to oplatí."
+}

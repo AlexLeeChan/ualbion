@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000}„No, zlatíčka, podle oblečení asi poznáte, kde pracuju. Stavte se tam někdy za mnou! Většina chlapů samozřejmě nerada přizná, že občas zajde do nevěstince.“",
+  "1": "„No ne, to jste vy. Nejdřív vám tisíckrát děkuju! Jsem tak šťastná, že jste zabránili nejhoršímu. Nová rada se vám za to určitě odmění. A já bych dokonce byla ochotná, zadarmo... Ale copak je vám? Není vám dobře? Vypadáte nějak divně.“ {BLOK010} „To bude asi tím rozrušením z posledních dnů.“ {BLOK011} „To brzo přejde...“{BLOK012} „Ne, všechno je v pořádku.“ {WORDcouncil}{WORDHerras}",
+  "2": "„Hmm, občas se tváříte tak legračně. Každopádně vám patří chvála. Jsem moc ráda, že ještě existují lidé jako vy.“ {WORDpraise}",
+  "3": "„Tu si opravdu zasloužíte!“",
+  "4": "„Být vámi, zašla bych se tam teď podívat. Dost se to tam změnilo.“",
+  "5": "„Tak jste zase tady. Všechno se stalo, jak jsem říkala. A že jsem to říkala dost často. Herras je mrtvý a velký kus viny leží na vás. Co by vás to stálo? No co? ^ ^ No dobrá. Herras je mrtvý a nikdo to nevrátí. Nezlobte se, ale už nemám náladu se s vámi bavit.“ {WORDcouncil}{WORDHerras}",
+  "6": "„Dost, už se s vámi o tom bavit nebudu. Kdybyste něco udělali, ještě by žil.“",
+  "7": "„To jsem já.“",
+  "8": "„Co je s Herrasem?“"
+}

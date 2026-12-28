@@ -1,0 +1,8 @@
+{
+  "0": "{BLOK000}„Jsem strážce háje.“",
+  "1": "„Togi Din. Chovejte se prosím tak, jak se v háji sluší – pokojně.“ {WORDgrove}",
+  "2": "„Tady naši předkové poprvé vkročili na tenhle svět. A tohle je Qrenno, strom ze země našich předků. Je to naše nejposvátnější místo a znamení přízně Danu. Mám tu velkou čest, že ho střežím a chráním před nebezpečím.“ {WORDDanu}{WORDdanger}",
+  "3": "„Mám své způsoby, jak háj ubránit před znesvěcením, i když jsem tu sám.“",
+  "4": "„Hudební krystal. Takový poklad! Přiznávám, že mě láká, občas je mi tu totiž trochu smutno. Nikomu to neříkejte, ale vyměním ho s vámi za jednu ze svých zbraní. Je to mocná magická zbraň a ochrání vás před lecjakým nebezpečím.“ ^ ^ {INK 001} Frinos si bere hudební krystal a {LEAD}{NAME} za něj dostává magickou zbraň!",
+  "5": "„Děkuju, ale na to, abych občas zahnal samotu, mi stačí jeden hudební krystal.“"
+}
