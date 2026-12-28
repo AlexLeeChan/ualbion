@@ -35,11 +35,10 @@ mods/*
 !mods/Albion/
 !mods/Base/
 !mods/Common/
-# Only the frame. The texts belong to the game or are derived from it
 !mods/Czech/
-mods/Czech/Texts/
+# Art of the game with other letters
+mods/Czech/Texts/Pictures/
 !mods/English/
-mods/English/Texts/
 !mods/ExportPalettes/
 mods/ExportPalettes/Palettes/*
 !mods/HD/

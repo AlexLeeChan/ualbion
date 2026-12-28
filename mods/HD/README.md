@@ -7,7 +7,7 @@ A mod with larger pictures in place of those of the game. This folder is an exam
 F11 shows the original pictures or the HD ones during the game; the options have the same switch. It works for every mod that counts as an HD mod:
 
 - its folder name begins with `HD_`, for example `mods/HD_Sprites`, or
-- its `modinfo.json` has `"IsHd": true`. This example folder has neither, so add that line if you put pictures here.
+- its `modinfo.json` has `"IsHd": true`, as this example folder.
 
 Both sets are kept in memory, so that the switch is quick. The setting `User.Gameplay.HdMemory` (in MB, 3072 unless you change it) says how much the whole program may have for that; of the graphics card's memory it takes at most half.
 

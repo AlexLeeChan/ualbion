@@ -62,7 +62,7 @@ public class UserVars
         public CustomVar<List<string>, string> ActiveMods { get; } = new(
             Library,
             "User.Gameplay.ActiveMods",
-            ["Albion"],
+            ["Albion", "English", "Czech"], // With the corrections of the English edition, and with Czech among the languages of the options
             x => string.Join(",", x),
             x => (x ?? "").Split(',').ToList(),
             j => j.GetString());

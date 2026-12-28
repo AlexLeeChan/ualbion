@@ -1,0 +1,19 @@
+{
+  "8": ["04afb652",["flask","drinking horn"]],
+  "10": ["16f34dd1",["mug","jug"]],
+  "11": ["a375daf0",["mug","jug"]],
+  "27": ["bd827e4a",["cupboard","set of shelves"]],
+  "35": ["777684bb",["ladle","wooden spoon"]],
+  "48": ["6bfe9b8b",["kitchen table","sideboard"]],
+  "77": ["2cca48c9",["An embossed","A studded"]],
+  "81": ["16192012",["An embossed","A studded"]],
+  "120": ["05ee496f",["Tongs","Pliers"]],
+  "146": ["f1bb5101",["Forceps","Tweezers"]],
+  "163": ["d981030e",["are stuck in","come out of"],["connected","connected, because they run through the corridors like a chain"]],
+  "165": ["bd4b768c",["are stuck in ","have been lowered into "]],
+  "167": ["eb0124b3",["swords","blades"],["are broken already","have already been hammered in"]],
+  "168": ["acbaca4c",["are stuck in","come out of"]],
+  "169": ["05e84eba",["shield","sign"],[" ","",7],["switch positions","circuit diagram"]],
+  "174": ["61e57559",["removed","retracted"]],
+  "184": ["030744cf",["swords","blades"]]
+}

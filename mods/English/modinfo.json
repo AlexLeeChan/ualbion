@@ -1,6 +1,6 @@
 {
   "Name": "English",
-  "Description": "The frame of corrections of the English edition. The texts are not a part of it: put them into the folder Texts, see src/Tools/Translation",
+  "Description": "Corrections of the English edition. Only the changed words are here, they are applied to the texts of your own game",
   "Version": "0.1.0",
   "Dependencies": [ "Albion" ],
   "InheritTypeConfigFrom": "Base",

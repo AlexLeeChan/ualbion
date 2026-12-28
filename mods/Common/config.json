@@ -44,7 +44,7 @@
   "User.Audio.FxVolume": 127,
   "User.Audio.MusicVolume": 127,
   "User.Debug.Flags": 0,
-  "User.Gameplay.ActiveMods": "Albion", // Comma separated list
+  "User.Gameplay.ActiveMods": "Albion,English,Czech", // Comma separated list
   "User.Gameplay.Language": "ENGLISH",
   "User.Gameplay.Combat.MessageDelay": 3,
 
