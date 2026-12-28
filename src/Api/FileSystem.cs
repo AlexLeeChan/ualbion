@@ -42,7 +42,9 @@ public class FileSystem : IFileSystem
     {
         path = ToAbsolutePath(path);
         var whole = SafeFile.WholeOf(path);
-        if (File.Exists(whole) && !TryMove(whole, path)) // From the last time, and perhaps all there is. Nothing else is done before it is safe
+        if (SafeFile.IsWholeOutdated(GetLastWriteTime(path), GetLastWriteTime(whole)))
+            TryMove(whole, SafeFile.OldOf(path)); // The file is the newer one. If the copy can't go now, the next one takes its name
+        else if (File.Exists(whole) && !TryMove(whole, path)) // From the last time, and perhaps all there is. Nothing else is done before it is safe
             throw new IOException($"{whole} can't take its place");
 
         var copy = WriteCopy(path, bytes);

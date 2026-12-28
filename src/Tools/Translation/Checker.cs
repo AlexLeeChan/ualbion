@@ -365,7 +365,7 @@ public partial class Checker(CheckerSettings settings)
                 yield return new Problem(text.Keys[0], Severity.Warning, "only typed", $"the original says \"{block.Original}\", which can only be typed. None of the forms of [{block.Keys[0]}] is in the translation: {string.Join(", ", forms)}");
         }
 
-        // Whoever types a form of one word must not get another one. The main forms win, also over those without accents
+        // Whoever types a form of two words gets the answer of the one that the partner knows (WordLookup.ParseAll)
         static string Typed(string form) => UAlbion.Game.Text.WordLookup.WithoutAccents(form.Trim().ToUpperInvariant());
         var owners = new Dictionary<string, TranslationBlock>();
         foreach (var block in words.Where(x => !string.IsNullOrWhiteSpace(x.Translation)))
@@ -377,13 +377,71 @@ public partial class Checker(CheckerSettings settings)
                 if (owners.TryAdd(Typed(form), block) || owners[Typed(form)] is not { } other || other == block)
                     continue;
                 if (!string.Equals(MainForm(other.Translation), MainForm(block.Translation), StringComparison.OrdinalIgnoreCase))
-                    yield return new Problem(block.Keys[0], Severity.Warning, "keywords", $"\"{form.Trim()}\" is also a form of \"{MainForm(other.Translation)}\"");
+                    yield return new Problem(block.Keys[0], Severity.Note, "keywords", $"\"{form.Trim()}\" is also a form of \"{MainForm(other.Translation)}\"");
             }
         }
 
         foreach (var block in words)
             if (block.Translation.Split('|').Any(x => string.IsNullOrWhiteSpace(x)) && block.Translation.Length > 0)
                 yield return new Problem(block.Keys[0], Severity.Error, "keywords", "an empty form");
+    }
+
+    static string[] Forms(TranslationBlock word) => word.Translation.Split('|').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+    static string Fold(string text) => UAlbion.Game.Text.WordLookup.WithoutAccents(text.Trim().ToUpperInvariant());
+
+    // "fruit" and "fruits", "city" and "cities"
+    static bool IsPluralOf(string many, string one) => string.Equals(many, one + "s", StringComparison.OrdinalIgnoreCase) || one.EndsWith('s') && string.Equals(many, one + "es", StringComparison.OrdinalIgnoreCase)
+        || one.EndsWith('y') && string.Equals(many, one[..^1] + "ies", StringComparison.OrdinalIgnoreCase);
+    static bool IsSameThing(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase) || IsPluralOf(a, b) || IsPluralOf(b, a);
+
+    /// <summary>
+    /// What a player reads on a thing or hears in a sentence is what he types. The person whom he asks must understand it, even if the translation has two words where the
+    /// original has one, or the original two where the translation has one: a player read "ovoce" on the things and nobody could tell that a "plod" was for sale.
+    /// </summary>
+    /// <param name="blocks">All blocks</param>
+    /// <param name="answers">Who has an answer to the number of a word</param>
+    public static IEnumerable<Problem> CheckWhatIsRead(IReadOnlyCollection<TranslationBlock> blocks, IReadOnlyDictionary<int, HashSet<string>> answers)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        ArgumentNullException.ThrowIfNull(answers);
+        var words = blocks
+            .Where(x => x.Keys[0].StartsWith("word.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(x.Translation))
+            .Select(x => (Block: x, Key: x.Keys[0], x.Original, Forms: Forms(x), Folded: Forms(x).Select(Fold).ToHashSet(),
+                People: x.Keys.SelectMany(y => answers.GetValueOrDefault(int.Parse(y.Split('.')[1], CultureInfo.InvariantCulture)) ?? []).ToHashSet()))
+            .Where(x => x.People.Count > 0)
+            .ToList();
+
+        // Two words of the original that differ in their number only, and somebody knows one of them
+        foreach (var one in words)
+            foreach (var many in words.Where(x => IsPluralOf(x.Original.Trim(), one.Original.Trim())))
+                foreach (var (known, other) in new[] { (one, many), (many, one) })
+                    if (known.People.Except(other.People).Order(StringComparer.Ordinal).ToList() is { Count: > 0 } people && other.Forms.Where(x => !known.Folded.Contains(Fold(x))).ToList() is { Count: > 0 } missing)
+                        yield return new Problem(known.Key, Severity.Warning, "read as another", $"\"{known.Original}\" lacks {string.Join(", ", missing)}, the forms of \"{other.Original}\" [{other.Key}]. Only known as \"{known.Forms[0]}\" by {Few(people)}");
+
+        // The name of a thing
+        foreach (var item in blocks.Where(x => x.Keys[0].StartsWith("item.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(x.Translation)))
+            foreach (var word in words.Where(x => IsSameThing(x.Original.Trim(), item.Original.Trim()) && !x.Folded.Contains(Fold(item.Translation))))
+                yield return new Problem(word.Key, Severity.Warning, "read as another", $"the thing \"{item.Original}\" [{string.Join(' ', item.Keys)}] is called {item.Translation.Trim()}, which is no form of \"{word.Original}\" = {string.Join(", ", word.Forms)}. Known by {Few(word.People)}");
+
+        // A sentence of somebody who knows the word
+        foreach (var text in blocks.Where(x => x.Keys[0].StartsWith("talk.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(x.Translation) && x.Context.Count > 0))
+        {
+            var speakers = text.Context[0].Split(", ").Select(x => x.Split(" (")[0]).ToHashSet();
+            foreach (var word in words.Where(x => x.People.Overlaps(speakers) && GameTexts.Contains(text.Original, x.Original) && !HasStemOf(text.Translation, x.Forms)))
+            {
+                var instead = words.Where(x => x.Key != word.Key && !GameTexts.Contains(text.Original, x.Original) && x.Forms.Any(y => GameTexts.Contains(text.Translation, y))).Select(x => $"\"{x.Forms[0]}\" [{x.Key}]").Take(3).ToList();
+                yield return new Problem(word.Key, Severity.Note, "read as another", $"[{text.Keys[0]}] says \"{word.Original}\" but none of {string.Join(", ", word.Forms)}{(instead.Count > 0 ? $". Instead of it perhaps {string.Join(", ", instead)}" : "")}: {GameTexts.Plain(text.Translation).Trim()}");
+            }
+        }
+
+        // Whoever reads another case of the word finds it by himself, or one of his friends does
+        static bool HasStemOf(string text, string[] forms)
+        {
+            var stems = forms.SelectMany(x => WordPattern().Matches(x)).Select(x => Fold(x.Value)).Where(x => x.Length > 2).Select(x => x[..Math.Clamp(x.Length - 2, 3, 5)]).ToHashSet();
+            return WordPattern().Matches(GameTexts.Plain(text)).Select(x => Fold(x.Value)).Any(x => stems.Any(y => x.StartsWith(y, StringComparison.Ordinal)));
+        }
+
+        static string Few(IReadOnlyCollection<string> people) => $"{string.Join(", ", people.Take(6))}{(people.Count > 6 ? $" and {people.Count - 6} more" : "")}";
     }
 
     /// <summary>A word can have more forms, for the players who type it as it was in the sentence: "Jirinaar|Jirinaaru"</summary>

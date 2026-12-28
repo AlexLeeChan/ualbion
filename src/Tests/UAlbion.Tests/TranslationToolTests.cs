@@ -180,6 +180,35 @@ public class TranslationToolTests
         Assert.NotEmpty(Checker.Check(Block("talk.312.9", "You have {FAT }killed{NAME} them?", "To jste je {FAT }zabili{NORS}?")));
     }
 
+    /// <summary>What a player reads on a thing or hears from somebody is what he types, and this person has to understand it</summary>
+    [Fact]
+    public void WhatIsReadTest()
+    {
+        static TranslationBlock Talk(string key, string who, string original, string translation) => new() { Keys = [key], Context = [who], Original = original, Translation = translation };
+        static List<string> Read(params TranslationBlock[] blocks) => Checker.CheckWhatIsRead(blocks, new Dictionary<int, HashSet<string>> { [1] = ["Ada"], [2] = ["Eva"], [3] = ["Ada", "Eva"], [4] = ["Ada"] })
+            .Select(x => $"{x.Key} {x.Severity} {x.Message}").ToList();
+
+        // One or many, and each is known by somebody else
+        var found = Read(Block("word.1", "berry", "malina|malinu"), Block("word.2", "berries", "bobule|MALINU"));
+        Assert.Equal(2, found.Count);
+        Assert.StartsWith("word.2 Warning \"berries\" lacks malina, the forms of \"berry\" [word.1]", found[1], StringComparison.Ordinal);
+        Assert.StartsWith("word.1 Warning \"berry\" lacks bobule", found[0], StringComparison.Ordinal);
+        Assert.Empty(Read(Block("word.1", "berry", "malina|bobule"), Block("word.2", "berries", "bobule|málina"))); // Accents don't count
+        Assert.Empty(Read(Block("word.1", "war", "válka"), Block("word.2", "wares", "zboží")));
+        Assert.Empty(Read(Block("word.9", "berry", "malina"), Block("word.10", "berries", "bobule"))); // Nobody knows them
+
+        // The name of a thing
+        Assert.Contains("the thing \"berries\" [item.7] is called bobule", Assert.Single(Read(Block("word.1", "berry", "malina"), Block("item.7", "berries", "bobule"))), StringComparison.Ordinal);
+        Assert.Empty(Read(Block("word.1", "berry", "malina|bobule"), Block("item.7", "berries", "bobule"), Block("item.8", "sword", "meč")));
+
+        // A sentence of somebody who knows it. Another case is enough, a verb with the same stem too
+        var word = Block("word.4", "ore", "kovy|kovem");
+        Assert.StartsWith("word.4 Note [talk.5.1] says \"ore\" but none of kovy, kovem", Assert.Single(Read(word, Talk("talk.5.1", "Ada (Mine), Ota", "I sell ore.", "Prodávám rudu."))), StringComparison.Ordinal);
+        Assert.Empty(Read(word, Talk("talk.5.1", "Eva", "I sell ore.", "Prodávám rudu.")));
+        Assert.Empty(Read(word, Talk("talk.5.1", "Ada", "I sell ore.", "Prodávám kovové věci.")));
+        Assert.Empty(Read(word, Talk("talk.5.1", "Ada", "More?{WORDore}", "Víc?{WORDore}")));
+    }
+
     [Fact]
     public void WordsTest()
     {
@@ -203,7 +232,7 @@ public class TranslationToolTests
         // A form that belongs to two words, once only because the accents don't count
         problems = Words([Block("word.1", "a", "krab|kraba"), Block("word.2", "b", "had|hada|KRÁB"), Block("word.3", "c", "kravka|HADA")]);
         Assert.Equal(["word.2", "word.3"], problems.Select(x => x.Key));
-        Assert.All(problems, x => Assert.Equal(Severity.Warning, x.Severity));
+        Assert.All(problems, x => Assert.Equal(Severity.Note, x.Severity));
 
         // Words that are on no list
         problems = Words([Block("word.1", "crab", "krab|kraba"), Block("word.2", "snake", ""), Block("word.3", "cow", "kráva"),

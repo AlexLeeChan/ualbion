@@ -493,6 +493,64 @@ public sealed class LanguageTests : IDisposable
         Assert.True(different >= 4 && same >= 3, $"{different} {same}");
     }
 
+    /// <summary>
+    /// Several words of the original can share a form in a translation. Whoever types it gets the answer of the word that the partner knows,
+    /// and the list keeps an entry for each. The original has none of that: there it is one word, known or not.
+    /// </summary>
+    [GameDataFact]
+    public void AFormOfTwoWordsTest()
+    {
+        const int one = 601, other = 670; // One person knows the first one, another one the second, nobody both
+        List<string> Talk(string language, SheetId who, string word)
+        {
+            var game = new HeadlessGame();
+            game.Exchange.Raise(new SetLanguageEvent(language), null);
+            game.Do(new NewGameEvent(Base.Map.TorontoBegin, 20, 20));
+            return EventCoverageTests.Talk(game, who, BlockId.QueryWord, word);
+        }
+
+        var assets = Load(null).Resolve<IAssetManager>();
+        var (first, second) = (assets.LoadStringSafe(Word(one)), assets.LoadStringSafe(Word(other)));
+        SheetId vrik = Base.NpcSheet.Vrik, bragona = Base.NpcSheet.Bragona, riko = Base.NpcSheet.Riko;
+        List<string> English(SheetId who, string word) => Talk("ENGLISH", who, word);
+        var (answerOfVrik, answerOfBragona) = (English(vrik, first), English(bragona, second));
+        var (vrikDoesNotKnow, rikoDoesNotKnow, vrikDoesNotUnderstand) = (English(vrik, second), English(riko, first), English(vrik, "Qwertz"));
+        Assert.NotEqual(answerOfVrik, vrikDoesNotKnow); // As in the original, where two spellings are two words
+        Assert.NotEqual(answerOfBragona, English(bragona, first));
+
+        BuildMod();
+        Write("words2.json", new Dictionary<int, string> { [one] = "hruška", [other] = "jablko", [602] = "švestka", [603] = "svestka" });
+        Write("word_forms.json", new Dictionary<int, string> { [one] = "jablko|řepa", [other] = "hruška|repa" });
+        foreach (var typed in new[] { "jablko", "HRUŠKA", "hruska", first, second })
+        {
+            bool isOriginal = typed == first || typed == second; // These are two words in any language
+            Assert.Equal(typed == second ? vrikDoesNotKnow : answerOfVrik, Talk(Czech, vrik, typed));
+            Assert.Equal(typed == first ? English(bragona, first) : answerOfBragona, Talk(Czech, bragona, typed));
+            Assert.True(isOriginal || Talk(Czech, riko, typed).SequenceEqual(rikoDoesNotKnow), typed);
+        }
+
+        Assert.Equal(answerOfVrik, Talk(Czech, vrik, "repa")); // The other one is closer, but he doesn't know it
+        Assert.Equal(answerOfBragona, Talk(Czech, bragona, "řepa"));
+        Assert.Equal(vrikDoesNotUnderstand, Talk(Czech, vrik, "Qwertz"));
+
+        var words = Load().Resolve<IWordLookup>();
+        int[][] Groups(string typed) => words.ParseAll(typed).Select(x => x.Select(y => y.Id).ToArray()).ToArray();
+        Assert.Equal([[other, one]], Groups(" Jablko "));
+        Assert.Equal([[one, other]], Groups("HRUSKA"));
+        Assert.Equal([[one], [other]], Groups("řepa"));
+        Assert.Equal([[other], [one]], Groups("repa"));
+        Assert.Equal([[602], [603]], Groups("švestka"));
+        Assert.Equal([[603], [602]], Groups("svestka"));
+        Assert.Equal([[one]], Groups(first));
+        Assert.Empty(Groups("qwertz"));
+        Assert.Empty(Groups(""));
+        foreach (var typed in new[] { "jablko", "hruska", "repa", "švestka", first, second }) // The first one is the one that counts alone
+            Assert.Equal(words.Parse(typed).Id, Groups(typed)[0][0]);
+        words = Load("ENGLISH").Resolve<IWordLookup>();
+        Assert.Equal([[one]], Groups(first));
+        Assert.Empty(Groups("jablko"));
+    }
+
     /// <summary>The first answer asks something back. So the second one has to wait until somebody asks again</summary>
     [GameDataFact]
     public void SecondAnswerAfterAQuestionTest()
@@ -668,7 +726,7 @@ public sealed class LanguageTests : IDisposable
             game.Exchange.Raise(new SetLanguageEvent(language), null);
             var window = new ConversationTopicWindow(1);
             game.Exchange.Attach(window);
-            _ = window.GetWord(known.ToDictionary(x => Word(x.Word), x => x.Status));
+            _ = window.GetWords(known.ToDictionary(x => Word(x.Word), x => x.Status));
             window.GetSize();
             var result = Texts(window);
             window.Remove();
@@ -689,7 +747,7 @@ public sealed class LanguageTests : IDisposable
         var known = Enumerable.Range(500, 40).ToDictionary(Word, x => x < 510 ? WordStatus.Mentioned : WordStatus.Discussed);
         var window = new ConversationTopicWindow(1);
         game.Exchange.Attach(window);
-        var chosen = window.GetWord(known);
+        var chosen = window.GetWords(known);
         void Render() => window.Render(new Rectangle(0, 0, 360, 192), 0, null);
         Assert.InRange(window.GetSize().Y, 100, 192); // Above the status bar
         Render();

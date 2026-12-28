@@ -180,7 +180,9 @@ public class SettingsManager : GameComponent, ISettings
     /// <summary>If they can't be read, a copy that is still beside them (<see cref="IFileSystem.WriteSafely"/>), otherwise none. That is no reason not to start</summary>
     VarSet Read(string path, IFileSystem disk, IJsonUtil jsonUtil)
     {
-        foreach (var x in SafeFile.CopiesOf(path).Prepend(path).Prepend(SafeFile.WholeOf(path)).Where(disk.FileExists))
+        var whole = SafeFile.WholeOf(path);
+        string[] order = SafeFile.IsWholeOutdated(disk.GetLastWriteTime(path), disk.GetLastWriteTime(whole)) ? [path, whole] : [whole, path];
+        foreach (var x in order.Concat(SafeFile.CopiesOf(path)).Where(disk.FileExists))
         {
             try { return VarSetLoader.Load(VarSetName, x, disk, jsonUtil); }
             catch (Exception e) when (e is JsonException or System.IO.IOException or UnauthorizedAccessException) { Error($"The settings in {x} can't be read: {e.Message}"); }

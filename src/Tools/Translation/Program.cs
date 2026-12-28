@@ -200,7 +200,7 @@ static class Program
     static List<Problem> Check(List<TranslationBlock> blocks, GameTexts texts, string folder, IAssetManager assets)
     {
         var checker = new Checker(GetSettings(folder, assets));
-        var problems = blocks.SelectMany(checker.Check).Concat(Checker.CheckWords(blocks, texts.Answers, texts.TypedWords)).ToList();
+        var problems = blocks.SelectMany(checker.Check).Concat(Checker.CheckWords(blocks, texts.Answers, texts.TypedWords)).Concat(Checker.CheckWhatIsRead(blocks, texts.Answers)).ToList();
         var known = texts.Texts.ToDictionary(x => x.Key, x => x);
         foreach (var block in blocks)
             foreach (var key in block.Keys)

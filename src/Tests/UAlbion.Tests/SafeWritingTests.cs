@@ -500,6 +500,90 @@ public sealed class SafeWritingTests : IDisposable
         Assert.Empty(game.Exchange.AllSubscribers.OfType<UAlbion.Game.Gui.Dialogs.TextDialog>());
     }
 
+    /// <summary>
+    /// A copy that nobody could delete, and later an older program saved there that knows nothing of copies. The saved game is the newer one, but the copy won.
+    /// In the writing itself there are only seconds between them, then the copy goes on winning, also over a mix that can be read
+    /// </summary>
+    [GameDataTheory]
+    [InlineData("whole", 2, "S")]
+    [InlineData("whole", 60 * 24 * 30, "S")]
+    [InlineData("whole", 0.5, "W")]
+    [InlineData("whole", 0, "W")]
+    [InlineData("whole", -5, "W")]
+    [InlineData("broken", 60, "W")]
+    [InlineData("none", 60, "W")]
+    public void AnOldCopyDoesntWinOverANewerGame(string saved, double minutesOlder, string counts)
+    {
+        var games = Games();
+        var game = Start();
+        var (disk, assets) = (game.Exchange.Resolve<IFileSystem>(), game.Exchange.Resolve<UAlbion.Formats.IAssetManager>());
+        void put()
+        {
+            foreach (var x in Directory.GetFiles(_folder)) File.Delete(x);
+            Put(File_, games[0], saved);
+            Put(File_ + ".whole", games[2], "whole");
+            File.SetLastWriteTimeUtc(File_ + ".whole", DateTime.UtcNow.AddMinutes(-minutesOlder));
+        }
+
+        put();
+        var told = new List<string>();
+        Assert.Equal(File_, UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, told.Add));
+        Assert.Single(told);
+        Assert.Equal(counts == "S"
+            ? new Dictionary<string, byte[]> { ["SAVE.001"] = games[0], ["SAVE.001.old"] = games[2] } // Nothing is thrown away
+            : new Dictionary<string, byte[]> { ["SAVE.001"] = games[2] }, Everything());
+        UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, told.Add);
+        Assert.Single(told); // Once only
+
+        put();
+        Save(game, "Next");
+        Assert.Equal("Next", NameOf(File_));
+        Assert.Equal(counts == "S" ? ["SAVE.001", "SAVE.001.old"] : new[] { "SAVE.001" }, Everything().Keys.Where(x => !x.EndsWith(".words", StringComparison.Ordinal) && !x.EndsWith(".time", StringComparison.Ordinal) && !x.EndsWith(".png", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+
+        if (counts != "S")
+            return;
+
+        put(); // The copy can't be touched even now
+        using (new FileStream(File_ + ".whole", FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Equal(games[0], File.ReadAllBytes(UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, _ => { })));
+            Save(game, "Next");
+            Assert.Equal("Next", NameOf(File_));
+        }
+
+        Assert.Equal(File_, UAlbion.Game.State.SavedGameInfo.Mend(disk, assets, File_, _ => { }));
+    }
+
+    /// <summary>The same for the writing alone: if the new one can't be written, the newer of the two is still in its place</summary>
+    [Fact]
+    public void TheNewerOneStaysIfNothingCanBeWritten()
+    {
+        File.WriteAllBytes(File_, Old);
+        File.WriteAllBytes(File_ + ".whole", New);
+        File.SetLastWriteTimeUtc(File_ + ".whole", DateTime.UtcNow.AddHours(-1));
+        using (new FileStream(File_ + ".new", FileMode.Create, FileAccess.Write, FileShare.None))
+        using (new FileStream(File_ + ".new2", FileMode.Create, FileAccess.Write, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => _disk.WriteSafely(File_, New));
+        Assert.Equal(Old, File.ReadAllBytes(File_));
+        Assert.Equal(New, File.ReadAllBytes(File_ + ".old"));
+    }
+
+    [Fact]
+    public void OldCopiesOfTheSettingsDontWin()
+    {
+        var disk = new RedirectedSettings(_disk);
+        File.WriteAllText(Path.Combine(_folder, "settings.json"), """{ "ConfigVersion": 1, "User.Audio.MusicVolume": 33 }""");
+        File.WriteAllText(Path.Combine(_folder, "settings.json.whole"), """{ "ConfigVersion": 1, "User.Audio.MusicVolume": 77 }""");
+        foreach (var (hours, expected) in new[] { (0, 77), (-1, 33) })
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(_folder, "settings.json.whole"), DateTime.UtcNow.AddHours(hours));
+            var settings = new UAlbion.Game.Settings.SettingsManager();
+            new UAlbion.Api.Eventing.EventExchange().Register<IFileSystem>(_disk).Register<IPathResolver>(disk).Register<IJsonUtil>(new UAlbion.Formats.FormatJsonUtil()).Attach(settings);
+            settings.Reload();
+            Assert.Equal(expected, V.User.Audio.MusicVolume.Read(settings));
+        }
+    }
+
     /// <summary>The power went while one game was written over another. 74 of 507 of such mixes can be read, but they are neither of the two</summary>
     [GameDataFact]
     public void AMixOfTwoGamesNeverCounts()

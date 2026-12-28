@@ -82,7 +82,7 @@ public class Conversation : GameComponent
 
         _textWindow = dialogs.AddDialog(depth => new ConversationTextWindow(depth));
         _optionsWindow = dialogs.AddDialog(depth => new ConversationOptionsWindow(depth) { IsActive = false });
-        _topicsWindow = dialogs.AddDialog(depth => new ConversationTopicWindow(depth) { IsActive = false });
+        _topicsWindow = dialogs.AddDialog(depth => new ConversationTopicWindow(depth) { IsActive = false, Understand = Understand });
     }
 
     /// <summary>
@@ -199,19 +199,21 @@ public class Conversation : GameComponent
             case BlockId.QueryWord:
                 {
                     _topicsWindow.IsActive = true;
-                    var wordId = await _topicsWindow.GetWord(_topics);
+                    var words = await _topicsWindow.GetWords(_topics);
+                    if (words.Count == 0)
+                        break;
 
-                    if (wordId == ConversationTopicWindow.UnknownWord)
+                    if (words[0] == ConversationTopicWindow.UnknownWord)
                     {
                         if (!await TriggerAction(ActionType.UnknownWord, 0, AssetId.None))
                             await Say(IsPartnerInParty
                                 ? Base.SystemText.Dialog_IDontUnderstandThatTom
                                 : Base.SystemText.Dialog_IDontUnderstandThat);
                     }
-                    else if (!wordId.IsNone)
+                    else
                     {
-                        var numbers = Resolve<IWordLookup>().GetMeanings(wordId) is [var own, ..] ? own : null;
-                        if (!await AskAboutWord(wordId) && !await TriggerAction(ActionType.AnyWord, 0, numbers?[^1] ?? wordId))
+                        var numbers = Resolve<IWordLookup>().GetMeanings(words[0]) is [var own, ..] ? own : null;
+                        if (!await AskAboutWords(words) && !await TriggerAction(ActionType.AnyWord, 0, numbers?[^1] ?? words[0]))
                             await Say(IsPartnerInParty
                                 ? Base.SystemText.Dialog_ICantTellYouAnythingAboutThisTom
                                 : Base.SystemText.Dialog_ICannotSayAnythingAboutThis);
@@ -391,13 +393,28 @@ public class Conversation : GameComponent
     }
 
     /// <summary>
+    /// What somebody typed can be a form of several words in a translation. Those count that this partner has an answer to, the closest ones
+    /// first. If he has none to any of them, it's the best one in the dictionary, and he says that he doesn't know it.
+    /// </summary>
+    List<WordId> Understand(string typed)
+    {
+        var lookup = Resolve<IWordLookup>();
+        var known = lookup.ParseAll(typed)
+            .Select(x => x.Where(y => lookup.GetMeanings(y).Any(z => DescribeAnswer(z) != null)).ToList())
+            .FirstOrDefault(x => x.Count > 0);
+
+        return known ?? [lookup.Parse(typed)];
+    }
+
+    /// <summary>
     /// The original has one meaning for each word and one answer to it. If a translation has the same word for several of them, all the
     /// answers are given one after the other, each of them once. An answer that asks something back or ends the talk comes before the
     /// rest, so what has not been heard yet goes first the next time.
     /// </summary>
-    async AlbionTask<bool> AskAboutWord(WordId wordId)
+    async AlbionTask<bool> AskAboutWords(IReadOnlyList<WordId> words)
     {
-        var meanings = Resolve<IWordLookup>().GetMeanings(wordId);
+        var lookup = Resolve<IWordLookup>();
+        var meanings = words.SelectMany(lookup.GetMeanings).DistinctBy(x => x[0]).ToList();
         var answers = new List<IGrouping<string, IReadOnlyList<WordId>>>();
         if (meanings.Count > 1)
         {

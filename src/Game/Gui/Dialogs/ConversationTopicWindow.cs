@@ -25,7 +25,7 @@ public class ConversationTopicWindow : ModalDialog
     const int MaxRows = 11; // More don't fit on the screen together with the button, and a talk can bring thirty words
     const int ScrollBarWidth = 6;
     readonly List<(WordId Id, WordStatus Status)> _currentWords = [];
-    AlbionTaskCore<WordId> _source;
+    AlbionTaskCore<IReadOnlyList<WordId>> _source;
     int _first;
     int _version;
 
@@ -35,11 +35,11 @@ public class ConversationTopicWindow : ModalDialog
         On<UiRightClickEvent>(e =>
         {
             e.Propagating = false;
-            OnWordSelected(WordId.None);
+            OnWordsSelected([]);
         });
 
-        OnDismiss(() => OnWordSelected(WordId.None));
-        OnQueryAsync<EnterWordEvent, WordId>(_ => PromptForWord());
+        OnDismiss(() => OnWordsSelected([]));
+        OnQueryAsync<EnterWordEvent, WordId>(async _ => await PromptForWord() is [var word, ..] ? word : WordId.None);
         On<RespondEvent>(e =>
         {
             // TXT-01: Option is 1-based. The old guard mixed it with the 0-based Count, making
@@ -47,7 +47,7 @@ public class ConversationTopicWindow : ModalDialog
             if (e.Option < 1 || e.Option > _currentWords.Count)
                 return;
 
-            OnWordSelected(_currentWords[e.Option - 1].Id);
+            OnWordsSelected([_currentWords[e.Option - 1].Id]);
         });
 
         On<ScrollWindowEvent>(e => Scroll(e.Lines + e.Pages * MaxRows));
@@ -58,23 +58,27 @@ public class ConversationTopicWindow : ModalDialog
         });
     }
 
-    void OnWordSelected(WordId e)
+    /// <summary>What the partner makes of something that was typed: one word or several. Without it the best one in the dictionary counts</summary>
+    public Func<string, IReadOnlyList<WordId>> Understand { get; init; }
+
+    void OnWordsSelected(IReadOnlyList<WordId> words)
     {
         IsActive = false;
 
         var source = _source;
         _source = null;
-        source?.SetResult(e);
+        source?.SetResult(words);
     }
 
-    public AlbionTask<WordId> GetWord(IDictionary<WordId, WordStatus> words)
+    /// <summary>One word of the list, those that somebody can have meant who typed one, <see cref="UnknownWord"/>, or nothing</summary>
+    public AlbionTask<IReadOnlyList<WordId>> GetWords(IDictionary<WordId, WordStatus> words)
     {
         if (_source != null)
             throw new InvalidOperationException("Tried to get a word while another request was in progress");
 
         RemoveAllChildren();
         IsActive = true;
-        _source = new AlbionTaskCore<WordId>("ConversationTopicWindow.GetWord");
+        _source = new AlbionTaskCore<IReadOnlyList<WordId>>("ConversationTopicWindow.GetWords");
 
         var elements = new List<IUiElement>();
         var lookup = Resolve<IWordLookup>();
@@ -118,7 +122,7 @@ public class ConversationTopicWindow : ModalDialog
         elements.Add(new Button(Base.SystemText.MsgBox_EnterWord).OnClick(() =>
         {
             var task = PromptForWord();
-            task.OnCompleted(() => OnWordSelected(task.GetResult()));
+            task.OnCompleted(() => OnWordsSelected(task.GetResult()));
         }));
 
         AttachChild(new DialogFrame(new Padding(new VerticalStacker(elements), 3)) { Background = DialogFrameBackgroundStyle.MainMenuPattern });
@@ -154,7 +158,7 @@ public class ConversationTopicWindow : ModalDialog
             }];
         }, _ => _version);
 
-        return new Button(new UiText(text)) { Theme = ButtonTheme.Frameless }.OnClick(() => OnWordSelected(_currentWords[_first + row].Id));
+        return new Button(new UiText(text)) { Theme = ButtonTheme.Frameless }.OnClick(() => OnWordsSelected([_currentWords[_first + row].Id]));
     }
 
     StringComparer GetComparer(string language)
@@ -165,14 +169,13 @@ public class ConversationTopicWindow : ModalDialog
             : StringComparer.CurrentCulture;
     }
 
-    async AlbionTask<WordId> PromptForWord()
+    async AlbionTask<IReadOnlyList<WordId>> PromptForWord()
     {
         var wordString = await RaiseQueryA(new TextPromptEvent());
-        var wordLookup = Resolve<IWordLookup>();
         if (string.IsNullOrWhiteSpace(wordString)) // Cancelled
-            return WordId.None;
+            return [];
 
-        var word = wordLookup.Parse(wordString);
-        return word.IsNone ? UnknownWord : word;
+        var words = Understand != null ? Understand(wordString) : [Resolve<IWordLookup>().Parse(wordString)];
+        return words is [] or [{ IsNone: true }] ? [UnknownWord] : words;
     }
 }
