@@ -220,7 +220,7 @@ public sealed class LanguageTests : IDisposable
         .Select(x => string.Concat(ConversationPlayer.Descendants(x).OfType<UiTextBlock>().Select(y => y.Block.Text)))
         .ToList();
 
-    static bool HasOtherEditions(HeadlessGame game) => Offered(game.Exchange).Count() > 1; // The owner may have German and French
+    static bool HasOtherEditions(HeadlessGame game) => Offered(game.Exchange).Count() > 1; // German and French may be installed
     static string Language(HeadlessGame game) => V.User.Gameplay.Language.Read(game.Exchange.Resolve<Api.Settings.ISettings>());
 
     [GameDataFact]
