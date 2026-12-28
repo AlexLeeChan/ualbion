@@ -1,0 +1,8 @@
+{
+  "0": "{BLOK000}„Tahle hospoda patří mně a mojí ženě.“",
+  "1": "„Dsarii-ma! Vítejte v Domě větrů! Co pro vás můžu udělat?“{BLOK010}„Dsarii-ma. Hledáme nocleh.“{BLOK011}„Dsarii-ma! Něco dobrého k jídlu, prosím.“",
+  "2": "„Dům větrů má otevřeno ve dne v noci. Pokoj tu dostanete vždycky. A také jsme známí dobrou kuchyní a chutným pitím.“",
+  "3": "„Ano, máme spoustu druhů pití z různých plodů, silné i slabší. Obzvlášť proslulé je naše zoomi. Tady, ochutnejte, na účet podniku!“{INK 001} ^ ^ {INK 001}{LEAD}{NAME} dostává od Zirra skleničku se zelenou, duhově se lesknoucí tekutinou. {INK 002}{BLOK010}„Vzbudil jsi mou zvědavost, Zirre. Na zdraví!“{BLOK011}„Moc děkuju, Zirre, ale dneska potřebuju čistou hlavu.“",
+  "4": "{INK 001}{LEAD}{NAME} do sebe obrací zoomi. Ta exploze chuti vyráží dech! Ozve se jen: ^ ^ {INK 002}„PÁNI!“{INK 001} ^ ^ A najednou se všechno kolem houpe a {LEAD}{NAME} se sotva drží na nohou...",
+  "5": "„Nevíš, o co přicházíš, {LEAD}{NAME}!“"
+}

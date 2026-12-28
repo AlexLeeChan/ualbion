@@ -1,0 +1,22 @@
+{
+  "0": "{BLOK000}„Teď stojím v čele cechu já. Akiira ale podle mě nahradit neumím.“",
+  "2": "„To, co tu děláme, bereme jako směs magie, umění a řemesla. Patříme k nejstarším cechům v Jirinaaru a jak jistě víte, umíme magií rostliny tvořit, měnit a natrvalo jim dát podobu, jakou si přejeme. Dokážeme tak z živých rostlin postavit celé domy. A ty jsou nejen krásné, ale mají i všechno, co jejich obyvatelé k životu potřebují.“",
+  "6": "„Sira je Akiirova jediná dcera. Přestoupila k Dji-Kas a Akiira to hluboce ranilo.“",
+  "8": "„Obávám se, že to, co se dělo kolem Akiirovy smrti, našim vztahům zrovna neprospělo. Uvidíme, co přinese budoucnost. Na mně usmíření neztroskotá.“",
+  "9": "„Náš cechovní dům soupeří s budovou rady o to, která stavba je v Jirinaaru nejkrásnější. Pořád o něj pečujeme, přetváříme ho a předvádíme na něm, co umíme. Však to uvidíte ve východním křídle.“",
+  "11": "„Ještě pořád nemám odvahu omluvit se mu osobně. Ale udělám to, jakmile ho ten hněv trochu přejde.“",
+  "12": "„Tak se jmenuju já, ano.“",
+  "13": "„Pořád se mi o tom mluví moc těžko. Snažím se na Akiira vzpomínat jako na přítele, který v posledních týdnech nebyl sám sebou.“",
+  "16": "prázdné",
+  "17": "prázdné",
+  "18": "„Tak vy už jste o tom slyšeli? No, popravdě, Argimův příběh je bolavé místo v dějinách našeho cechu. ^ ^ Argim stál v čele Dji-Fadh skoro před 150 lety. Cechovní dům Dji-Fadh tenkrát stával za městem. Byla to nádherná stavba uprostřed lesa, blízko jednoho Hanu. Argim měl obrovské nadání, jenže byl taky velmi vrtkavý. A proto mu odepřeli to, po čem toužil nejvíc: stát se jedním z Vyvolených. ^ ^ Když se dozvěděl, že ho odmítli, přestal se ovládat. Přísahal, že si nesmrtelnost vydobude i tak. V šíleném výbuchu své moci celou budovu zničil a proměnil ji v podivné místo, kterému se dnes každý vyhýbá. Říká se, že do něj vtiskl svého ducha.“",
+  "19": "„Jsou místa, kde je síla Bohyně obzvlášť velká. Magie je tam mocnější, ale často se tam také hůř ovládá. Takovému ohnisku síly se říká Han.“",
+  "21": "„Dsarii-ma! Ach, Bohyně, co vám mám říct? Můžu vás jen prosit za odpuštění, že jsem s pravdou nevyšel dřív. Čas od Akiirovy smrti mi teď připadá jako zlý sen. ^ Děkuju vám, že jste mě z něj probudili.“{BLOK010}„Jak to vzali tví druzi z cechu, Bradire?“{BLOK011}„Už se tím netrap, Bradire. Neměl jsi na vybranou a věrnost příteli ti slouží ke cti.“",
+  "22": "„Dsarii-ma, poutníci. Buďte v cechu vítáni.“{WORDAkiir}{WORDFasiir}",
+  "23": "„Nevím, co na to říct. Ukázali mi, že to chápou – potvrdili mě v čele cechu. Ani nedokážu popsat, jak krásné bylo to slyšet.“",
+  "24": "„Děkuju za útěchu, {LEAD}{NAME}. Jsem rád, že mi nic nevyčítáte.“",
+  "25": "„Než odejdete, chtěl bych vám dát tohle, na znamení, jak moc mě to mrzí. Ne, opravdu, vezměte si to, moc o to stojím.“ ^ ^ {INK 001}Podává společníkům hromadu zlata a důkaz – zdobenou magickou dýku. ^ ^ {INK 002}„Zlato je z toho, co mi odkázal Akiir. A na dýku mám teď jen zlé vzpomínky. Ostatně, jak jste sami viděli, bojovník ze mě nikdy nebude.“",
+  "26": "„Dsarii-ma. Ach, Siro! Ještě jednou ti musím říct, jak mě to všechno mrzí. Muselo to pro tebe být strašné.“ ^ ^ {INK 001}Sira: ^ {INK 002}„Nebylo lehké, Bradire, vědět, že tohle všechno otec nastražil kvůli mně. Ale víš stejně dobře jako já, že to nebyl zlý Iskai. Tváří v tvář smrti projevil slabost, a to se dá snadno odpustit. Ty jsi mu jen jako přítel prokázal poslední službu.“{WORDAkiir}{WORDFasiir}",
+  "27": "„Sbohem.“",
+  "28": "„Je to staré rodinné dědictví, ale teď patří vám. Mám na tu dýku příliš mnoho zlých vzpomínek.“"
+}

@@ -1,0 +1,13 @@
+{
+  "0": "{BLOK000} „No, já se tu ve městě starám o obchod s jídlem.“",
+  "1": "„Skeima Din, vás neznám. Jste tu na návštěvě?“ {BLOK010} „Ano, jsme na dlouhé cestě.“ {BLOK011} „Proč to chceš vědět?“",
+  "2": "„Skeima Din. Á, my už jsme spolu nedávno mluvili.“ {WORDtravel routes}",
+  "3": "„Tak vám v každém případě přeju na cestu všechno nejlepší a hodně štěstí. Znáte hlavní cestovní trasy z Belovena?“ {WORDtravel routes}",
+  "4": "„Cizí cestovatele v našem městě moc často nevídáme. Znáte hlavní cestovní trasy z Belovena?“ {WORDtravel routes}",
+  "5": "„Hm, vy tu ještě dlouho nejste, co? Na vašem místě bych šla do Kounosu. Jednak tam žijí velmi zajímaví lidé a jednak je to na cestě do Srimalinaru. Určitě vám tam poradí a s něčím i pomůžou. Kounos je malá vesnice na náhorní plošině v horách. Cesta tam není zrovna snadná, ale vy nevypadáte, že byste se hned vzdávali.“ {WORDKounos}",
+  "6": "„Opravdu mě zlobí, když mě ten, s kým mluvím, neposlouchá. Ale budiž, já bych šla do Kounosu. Jednak tam žijí velmi zajímaví lidé a jednak je to na cestě do Srimalinaru. Určitě vám tam poradí a něčím vás i vybaví. Kounos je malá vesnice na náhorní plošině v horách. Cesta tam není zrovna snadná, ale vy nevypadáte na to, že byste se hned vzdávali.“ {WORDKounos}",
+  "7": "„Lidé pořád mluví o cestě přes průsmyk, která vede do Kounosu, ale to je vážně stará historie. Kdysi tu taková cesta opravdu byla, jenže do Kounosu ani do Srimalinaru moc často nejezdíme. A pořád byly hádky o to, kdo se o ni má starat. Nikdy se nedohodli, a tak se o průsmyk nestaral nikdo. Mezitím tak zpustl a zarostl, že už ho nikdo nenajde. Ale kdo umí lézt, ten se tam dostane. Hledejte popínavé rostliny, které obrůstají skalní stěny, a lezte po nich z plošiny na plošinu, pořád dál na sever.“ {WORDmountain pass}",
+  "8": "„Hledejte starý průsmyk, i když cesta přes něj už vlastně neexistuje.“ {WORDpass}",
+  "9": "„Jak říkám, hledejte starý průsmyk. Nebo spíš tu cestu přes průsmyk, co už není.“ {WORDpass}",
+  "10": "„To jsem já.“"
+}

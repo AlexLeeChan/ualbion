@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„Jsem lovec a dobrodruh, nikomu nepatřím a dělám, na co mám zrovna chuť.“",
+  "1": "„Dsarii-ma! To jsou mi ve městě cizí tváře! Na chvilku odejdu a hned jsou tu zajímaví, ehm... lidé!“{BLOK010}„Doufám, že se ti cesta vydařila?“",
+  "2": "„Ach, jsem rád, že jsem se vrátil živý. Na začátku cesty jsem byl blízko toho prokletého místa, kde kdysi řádil starý Argim. ^ ^ Žijí tam moc podivné šelmy.“{WORDArgim}{WORDpredators}",
+  "3": "„Ano, většina je pěkně útočná. Nejhorší byla nestvůra, z které je vidět jen tlama v zemi a pár svítících chapadel. Ta byla k nenasycení, to vám povídám! Naštěstí jsem přišel na plod, který ji ochromí.“{WORDfruit}",
+  "4": "„Jíst se ty plody nedají, ale když na takovou tlamu narazíte, moc se hodí. Rád vám jich pár přenechám, za rozumnou cenu.“{BLOK010}„Ano, ty plody by se nám mohly hodit.“{BLOK011}„Ne, děkujeme. Nevěděli bychom, co s nimi.“",
+  "5": "„Jak chcete. Pravda je, že takové nestvůry nečíhají všude.“",
+  "7": "„Dsarii-ma! Tak co, nepotřebujete přece jen ty plody, co omráčí tlamu?“{BLOK010}„Ano, ty plody by se nám mohly hodit.“{BLOK011}„Ne, děkujeme. Nevěděli bychom, co s nimi.“",
+  "8": "„Nechám vám pět plodů za 40 zlatých, platí?“",
+  "9": "„Je mi líto, ale nemáte dost zlata.“",
+  "10": "{INK 001}Vrik podává několik plodů. ^ ^ {INK 002}„Tady jsou.“"
+}

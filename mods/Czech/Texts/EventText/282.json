@@ -1,0 +1,17 @@
+{
+  "0": "{BLOK000}„Jsem vlastně Mechanik, ale zaměřil jsem se na magické tinktury a nápoje.“{WORDdrinks}",
+  "1": "„Vítejte, jsem Merdger, člen cechu Mechaniků.“{WORDEquipmentmaker}",
+  "2": "„Ty jsou jen pro zasvěcené...“",
+  "3": "„Někdo vám doporučil můj Porenoil? Hmm, tak dobře, prodám vám lahvičku za 15 zlatých. Jedna lahvička obvykle stačí až pro šest lidí.“{BLOK010}„Ne, díky, nemáme zájem.“{BLOK011}„Ano, jednu si vezmeme.“{BLOK012}„Chceme pět za 75 zlatých.“",
+  "4": "„Dobrá, jak myslíte.“",
+  "5": "„Děkuju, pomůže vám zaručeně. Na cestě pouští ho pijte každých osm hodin.“",
+  "6": "„Bohužel asi nemáte dost zlatých.“",
+  "7": "„Bohužel na to asi nemáte dost místa.“",
+  "8": "„Klidně se po našem cechovním domě porozhlédněte. Naše nejdůležitější a nejnovější vynálezy vznikají v podzemní dílně. Ale tam nesmíte.“{WORDworkshop}",
+  "9": "„Už jsem říkal, že do dílny veřejnost nesmí. Klíč vám nedám já ani Zebenno!“{WORDkey}{WORDZebenno}",
+  "10": "„Zebenno je taky Mechanik. Má druhý klíč. Jen ho o něj radši nežádejte, neumí vždycky říct ne. ^ ^ Hmm, vidím, že za ním stejně půjdete. No, varoval jsem vás. Jestli vám klíč dá a něco se vám tam dole stane... Je to na vaši odpovědnost.“{BLOK010}„Milý Merdgere, odpovědnost neseme tak jako tak.“{BLOK011}„Varoval jsi nás a my budeme opatrní.“{BLOK012}„My tam dolů nepůjdeme.“",
+  "11": "„No, když to říkáte.“",
+  "12": "„To je lepší. Stejně vám po tom nic není.“",
+  "13": "„Copak jsem blázen, abych vám dal svůj klíč!? Snad vám ten svůj nedá ani Zebenno. Ale je to milý chlapík. Zajděte za ním a pozdravujte ho ode mě. Většinou bývá u Horníků. Když nemá nic lepšího na práci, pořád si tam stěžuje na ceny rudy.“{WORDore prices}",
+  "14": "„Ano, je čím dál dražší. Zbrojířů se to samozřejmě týká ještě víc, potřebují kovu víc než my. Ale co naděláme? Kvůli rituálu nemůžeme rudu těžit sami. Horníci to, co vědí, využívají proti nám.“{WORDritual}{WORDMiners}"
+}

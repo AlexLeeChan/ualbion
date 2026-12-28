@@ -1,0 +1,9 @@
+{
+  "0": "{BLOK000} „Jak vidíte, mám tu malý obchod a prodávám jídlo. Snad vás ty vysoké ceny nevyděsí.“ {WORDprices}",
+  "1": "„Skeima Din, ^ ^ mám tu výborné maso a čerstvé pečivo. Co si dáte?“ {BLOK010} „Chceme koupit zásoby.“",
+  "2": "„Skeima Din, mám čerstvé ovoce a sugo z Belovena. Poslužte si, prodáváme jen dobré věci.“ {BLOK010} „Chceme koupit zásoby.“",
+  "3": "„Mockrát děkuju. Dobrou chuť.“",
+  "4": "„Možná se vám to zdá drahé, ale nezapomeňte, že všechno jídlo k nám vozí lodě. V poušti nic nevypěstujete a voda je tu drahá. Mořská se použít nedá, je moc slaná, a deště je málo. A vodu potřebujeme i pro rostliny ve městě. Přesto se lidem v Umajo-Kentě daří moc dobře, protože Horníci mají na kov monopol. Cizincům připadají naše ceny přemrštěné, ale levnější jídlo se tu v okolí koupit nedá.“ {WORDmonopoly}{WORDdesert}{WORDplants}{WORDwater}{WORDbuy}",
+  "5": "„Zvláštní ceny vám bohužel dělat nemůžu, ale ručím za to, že u mě dostanete jen to nejlepší zboží.“ {WORDwares}",
+  "6": "„Zboží koupíte u Zeibe. Prodává všechno možné, od mečů přes zbroj a střelivo až po pochodně a léčivé lektvary. Ale jestli hledáte zbraně, jděte radši za Jerosem. Má lepší výběr. Já prodávám jídlo a vybrané drahokamy a jemné šperky dostanete u Mykonou. Toho najdete v cechu Brusičů diamantů. Jeros prodává v domě Zbrojířů a Zeibe má vlastní obchod, hned tady vedle.“ {WORDDiamond Polisher}{WORDWeaponsmith}"
+}

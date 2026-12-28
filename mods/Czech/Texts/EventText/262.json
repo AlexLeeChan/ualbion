@@ -1,0 +1,9 @@
+{
+  "0": "{BLOK000} „Jsem tu hospodský. Už jste ochutnali moje sugo? Je opravdu dobré.“ {WORDsugo}",
+  "1": "„Vítejte v hospodě U Velkého sudu. Vy nejste zdejší, co? No, třeba tu najdete někoho milého na popovídání. Jste z Belovena?“ {WORDBeloveno}",
+  "2": "„Vítejte. Nemám bohužel dobrou náladu. Doslechl jsem se o Kontosovi věci, které mi dělají starosti. Nevím ale, jestli se jim dá věřit. Jestli chcete vědět víc, promluvte si radši přímo s ním. Je to druid a vůdce Mahinů v Kounosu. ^ ^ Ale nechci vám kazit náladu. Udělejte si pohodlí. Nechcete si koupit zásoby jídla?“ {BLOK010} „Ano, děkujeme.“ {BLOK011} „Ne, díky.“",
+  "3": "„Já si to myslel, že jste odtamtud. To už jste určitě byli i v Kounosu. Je to malá vesnice na náhorní plošině v horách.“",
+  "4": "„Ne? Tak to tam musíte. Určitě tam najdete spoustu zajímavých lidí.“",
+  "5": "„Já jsem Edjirr.“",
+  "6": "{BLOK010} „Chceme koupit zásoby.“"
+}

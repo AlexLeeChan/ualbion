@@ -20,7 +20,8 @@ Prerequisites:
 This is a fork of [csinkers/ualbion](https://github.com/csinkers/ualbion) by Cam Sinclair, built on the work of
 [leloch/ualbion](https://github.com/leloch/ualbion). It contains everything of both and goes on from there.
 
-**You need your own copy of the game.** There are no game data, no HD graphics and no translations of the game in this repository.
+**You need your own copy of the game.** There are no game data and no HD graphics in this repository. Of the texts of the game there are
+only a Czech translation and the changed words of the corrected English edition.
 
 What is different from leloch's version:
 - **Scripts:** the event types and actions that the game data use have handlers; people join and leave, scenes with a moving camera, game over
@@ -30,7 +31,8 @@ What is different from leloch's version:
 - **Time and light:** the clock, nights, torches, rest, tiredness, illness
 - **Sound and films:** ambient songs, sounds of places and people, and a player for the intro and the credits (Smacker)
 - **Saved games:** written beside the old file before they replace it, with date and time in the list. The original can still load them
-- **Languages:** English, German and French if you have those editions, Czech letters, and a tool for translators (`src/Tools/Translation`)
+- **Languages:** **Czech** (an unofficial translation by fans, [mods/Czech](mods/Czech)), **English with about 1,270 corrected texts** ([mods/English](mods/English)),
+  German and French if you have those editions. The button for the language in the options changes it at once, during the game. Translators find a tool in `src/Tools/Translation`
 - **HD graphics:** larger pictures from mods for land, dungeons, people, fights, items and windows, switched by F11 (see [HD graphics](#hd-graphics))
 - **Display:** full screen, sizes of the map and of the figures
 
@@ -43,7 +45,7 @@ Known faults of the original are repaired where they were found.
 - Losing the graphics device (an update of the driver, perhaps sleep) isn't handled and hasn't been tried; the program probably ends. Several screens haven't been tried either.
 - The program once ended with an error while quitting. The cause is unknown.
 - Texts are not justified as they are in the original.
-- `mods/Czech` and `mods/English` are only frames for a translation and for corrections. They don't contain any texts and are switched off.
+- In Czech the word EXIT on a button and the last picture stay English, as they are pictures of the game.
 
 ### How the rules were found
 
@@ -147,7 +149,8 @@ For developers, any C# IDE should work (e.g. VS Code, Visual Studio, Rider etc).
 
 ## Attributions
 UAlbion is by Cam Sinclair and its contributors. Most of the groundwork of this fork for combat, magic and 3D is by [leloch](https://github.com/leloch/ualbion).
-The licence is MIT, see [LICENSE](LICENSE). Albion is a game by Blue Byte, its rights belong to their owners. This project has no connection to them.
+The licence is MIT, see [LICENSE](LICENSE). It doesn't cover the texts in `mods/Czech/Texts` and `mods/English/Texts`, which are derived from those of the game.
+Albion is a game by Blue Byte, its rights belong to their owners. This project has no connection to them.
 
 Many thanks to Florian Ziesche and the other contributers to the [freealbion wiki](https://github.com/freealbion/freealbion/wiki) for their efforts in discovering and documenting the Albion file formats.
 

@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„Dělám všelijakou práci s kovem. Hlavně jsem ale zbrojíř.“{WORDWeaponsmith}",
+  "1": "„Skeima Din, jmenuju se Gerwad. Doufám, že se vám v Umajo-Kentě líbí.“{WORDUmajo-Kenta}",
+  "2": "„Skeima Din. Už jsem se vám představil. Jak vidíte, dělám celý den s kovem.“{WORDmetal}",
+  "3": "„S lidmi, kteří se mě pokusili okrást, se nebavím.“",
+  "4": "„Zbrojíři mají pořádnou dřinu. Není to nic lehkého a celý den stojíte hned u ohně. A ani si tím moc peněz nevydělám.“{WORDmoney}",
+  "5": "„Za své zboží sice dostanu dobrou cenu, ale zisk moc velký není, protože Horníci si říkají za rudu pořád víc a víc.“{BLOK010}„A to si můžou jen tak dovolit?“ {BLOK011}„Proč si nevytěžíš vlastní rudu?“",
+  "6": "„Ano, bohužel můžou, protože rituál, po kterém smějí Horníci rudu těžit, umějí provést jen Horští kněží. I tak se mi daří docela dobře. Bokem dělám opravy zbraní.“ {WORDritual}{WORDMiners}{WORDrepairs}",
+  "7": "„Tak jednoduché to není. Kdo chce těžit rudu, musí znát rituál, jinak ho potká velké neštěstí. Matka Země je v tom velmi přísná.“{WORDritual}{WORDmother}{WORDbad luck}",
+  "8": "„{UNKN}??? ^ ^ Co má být u všech všudy {UNKN}?“",
+  "9": "„Jestli chcete, klidně využijte mých služeb. Po mých opravách jsou věci skoro jako nové.“{BLOK010}„Můžeš nám něco opravit?“"
+}

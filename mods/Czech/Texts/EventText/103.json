@@ -1,0 +1,19 @@
+{
+  "0": "{BLOK000}„Když se zrovna nesnažím vyléčit těžce raněné lidi, starám se o raněné lovce našeho klanu.“{WORDclan}",
+  "1": "„Dsarii-ma, moji bývalí pacienti!“",
+  "2": "{INK 001}To je Giria. Starala se o Tomova a Rainerova zranění. {INK 002} ^ ^ „Dsarii-ma! Jsem ráda, že se léčení podařilo, Tome. Když tě k nám přinesli, nevěděla jsem, jestli to přežiješ. Ale tvoje rasa zřejmě něco vydrží.“ {WORDhealing}{BLOK010}„Girio! Moc rádi tě vidíme. Chceme ti poděkovat za všechno, co jsi pro nás udělala.“{BLOK011}„Á, Girio! Nevěřila bys, jak jsme šťastní, že jsme z toho lazaretu a z tvojí tyranie vyvázli!“",
+  "3": "„Bylo mi ctí. Po všech těch poškrábaných a pokousaných lovcích jste byli zajímavá změna.“{WORDhunter}",
+  "4": "„To mi tedy lichotí. Asi by vám bylo milejší, kdybychom vás nechali zvířatům v lese, že?“",
+  "5": "Uražená Giria ukončuje rozhovor.",
+  "6": "„Á, zase ti okouzlující lidé.“{BLOK010}„Promiň nám to, Girio. Jen jsme žertovali. Víme, že ti máme za co děkovat.“{BLOK011}„No tak, my jsme jen zkoušeli napodobit ten zvláštní humor vaší rasy!“",
+  "7": "„Omluva se přijímá. Možná jsem byla trochu hrubá. Občas zapomínám, že vy lidé neumíte ovládat bolest.“{WORDpain}",
+  "8": "„Zajímat se o vaši rasu byla zjevně chyba. Očividně nemáte o vděčnosti ani to nejmenší ponětí.“",
+  "9": "Giria už nemá o rozhovor zájem a odvrací se.",
+  "10": "„Ale vždyť je jeden z vás vážně raněný! Měli byste zajít k léčitelům Dji-Kas. Na tak těžká zranění nestačím. Mám vám rychle ukázat cestu?“ {BLOK010}„Ano, ukaž nám cestu, Girio!“{BLOK011}„Ne, moc děkujeme, cestu známe.“",
+  "11": "„Já sama ošetřuju hlavně lehčí zranění našich lovců. Na léčení vážných zranění si voláme léčitele Dji-Kas, nebo jdeme k nim do domu. Dji-Kas také prodávají léky.“{WORDhunter}{WORDDji-Kas}{WORDmedicine}",
+  "12": "„No, jak už jsem řekla, s vážným zraněním jděte radši k Dji-Kas.“",
+  "13": "„Náš klan žije hlavně z lovu. V Jirinaaru jsou sice i chovatelé dobytka, ale většina má raději zvěřinu. Čím čestněji bylo zvíře uloveno, tím víc vynese. Občas dokonce lovíme beze zbraní, jako zkoušku pro mladé lovce. Umíte si představit, kolik s nimi mám práce.“",
+  "14": "„O tom už jsem snad mluvila: Náš klan žije hlavně z lovu. V Jirinaaru jsou sice i chovatelé dobytka, ale většina má raději zvěřinu. Čím čestněji bylo zvíře uloveno, tím víc vynese. Občas dokonce lovíme beze zbraní, jako zkoušku pro mladé lovce. Umíte si představit, kolik s nimi mám práce.“",
+  "15": "„Dji-Kas vyrábějí nápoj, který raněnému tělu dodá sílu a urychlí hojení. Víte co, trochu vám ho dám. Ty lahvičky nejsou laciné, ale jednu můžeme klidně postrádat.“ {INK 001}{LEAD}{NAME} dostává od Girie lahvičku s tyrkysovou tekutinou.",
+  "16": "„Je mi líto, {LEAD}{NAME}, ale další léky už vám dávat nemůžeme, to si nemůžeme dovolit. Dji-Kas vám je ale rádi prodají.“"
+}

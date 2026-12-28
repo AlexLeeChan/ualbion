@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„Zásobuju posádku jídlem a dalšími věcmi.“ {WORDfood}{WORDother}",
+  "1": "„Ahoj. Copak to bude? Něco malého na zub? Můžu nabídnout pár dobrých čokoládových tyčinek, a ani nejsou moc sladké.“ {BLOK010}„Ano, prosím. Ty se vždycky hodí.“",
+  "2": "„Ahoj, Driscolle. Potřebuješ další zásoby? Firma to unese.“{BLOK010}„Ano, prosím, ještě nějaké by se hodily.“",
+  "3": "„Ahoj. Bohužel, tyčinky už nedostaneš. Musí zbýt i na ostatní. A ztloustl bys, Driscolle.“",
+  "4": "„Tady máš.“ ^ ^ {INK 001} Podává Tomovi pár dávek jídla.",
+  "5": "„Firemní zásoby zrovna nejsou pro labužníky, ale když se kuchyně s trochou citu naprogramuje, dá se to jídlo i jíst.“",
+  "6": "„Kdybys chtěl nová videa nebo něco ke čtení, zastav se u mě v kanceláři.“ {WORDvideos}",
+  "7": "„Je jich obrovský výběr. Až budeš mít chvilku, prohlédni si mou databanku.“",
+  "8": "{BLOK000}„Co mi řekneš o...“ {BLOK001}„Podívej se na tohle...“ {BLOK004}„Tak zatím!“ {BLOK005}„Co děláš?“",
+  "9": "„Uvidíme se později.“"
+}

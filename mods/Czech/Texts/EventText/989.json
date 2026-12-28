@@ -1,0 +1,18 @@
+{
+  "1": "„Co chceš, Tome?“ {BLOK010}„Pověz mi něco o své minulosti, Khunagu.“",
+  "2": "„S mými schopnostmi mága těžko zapřu, že jsem kdysi patřil ke Kenget Kamulos. Má cesta se od cesty dávných bratří oddělila a víc o tom vědět nemusíš. ^ ^ Své věci si radši nechávám pro sebe.“{WORDKenget Kamulos}{WORDmagic}",
+  "3": "„Nemá smysl snažit se z mé minulosti vytáhnout víc, než jsem ochoten prozradit, Tome. ^ ^ Kdysi jsem patřil ke Kenget Kamulos, a proto znám jejich magii. Má cesta se od cesty dávných bratří oddělila a víc o tom vědět nemusíš. ^ ^ Jak říkám, své věci si radši nechávám pro sebe.“ {WORDKenget Kamulos}{WORDmagic}",
+  "4": "„Kenget Kamulos znamená válečníci boha Kamula. Je to řád, který se před mnoha sty lety oddělil od druidů z Arjana. Jsou to skuteční válečníci a žijí podle válečnických zásad statečnosti a cti. Dlouhá léta jsem měl domov u nich, ale pak... se můj život vydal jinudy.“",
+  "5": "„Narodil jsem se pro boj, ale jsem uvězněný ve slabém těle. Má magie slouží jedinému cíli, získat v boji čest. Cítit, jak mým duchem proudí síla, je nádherné. ^ ^ Bohužel už nemůžu své schopnosti zdokonalovat s mistry Oqulo. K dalšímu učení mi zbývají jen svitky.“ {WORDOqulo}{WORDspell scrolls}",
+  "6": "„Svitky jsou zvláštní magické listiny. Po použití se rozpadnou v prach. ^ ^ Díky nim může kouzlo seslat i ten, kdo nemá nadání. ^ ^ A když někdo zná ten druh magie, který je na svitku, může se mu kouzlo za jistých okolností naučit natrvalo.“",
+  "7": "„Co chceš, Tome?“ {BLOK010}„Pořád musím myslet na to, že jsi v sázku dal životy nás všech, Khunagu.“",
+  "8": "„O tom už jsme mluvili. ^ ^ Byli jste nástrojem mé pomsty, to je pravda. Tvrzení, že by nám Cairnain Vysoké vědění dal dobrovolně, ale pořád považuju za lež. ^ ^ Stál jsem po vašem boku v mnoha bojích. Splněná pomsta je mi za to dostatečnou odměnou. Víc už se o té věci bavit nechci.“",
+  "9": "„Jak říkám, další řeči o té věci považuju za zbytečné. Jestli chceš, odejdu.“",
+  "10": "„Jestli chceš, opustím vás. Už se nikdy neuvidíme. Víš určitě, že se beze mě obejdeš?“",
+  "11": "„Jak si přeješ. Přeju vám všem v tom, co podnikáte, hodně štěstí. Sbohem.“",
+  "12": "„To jsem si myslel.“",
+  "13": "{BLOK000}„Co mi můžeš říct o...“{BLOK004}„Díky za rozhovor.“",
+  "14": "{BLOK000}„Co mi můžeš říct o...“{BLOK003}„Tady se naše cesty rozejdou.“{BLOK004} „Díky za rozhovor.“",
+  "15": "„U Kenget Kamulos jsou dva druhy válečníků. Kledo Kamulos bojují zbraněmi a tělem. A Oqulo Kamulos jsou válečníci ducha a ovládají magii.“",
+  "16": "„Co chceš, Tome?“ {BLOK010}„Myslím, že máš pravdu, Khunagu, musíme jednat první. Zaveď nás k té tajné chodbě.“"
+}

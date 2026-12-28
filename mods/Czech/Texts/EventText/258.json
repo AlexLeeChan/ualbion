@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000} „Stavím domy z rostlin. Určitě jste jich tu už spoustu viděli.“",
+  "1": "„Skeima Din, nechcete být prostředníky v tom sporu mezi národy, co tu nejspíš brzy vypukne?“ {BLOK010} „O jaký spor jde?“ {BLOK011} „Jestli vám to pomůže, tak rádi.“ {BLOK012} „Na to bohužel nemáme čas.“{WORDconflict}",
+  "2": "„To je nebezpečný postoj. Jste tu přece hosté, a jestli ten spor opravdu vypukne, určitě se dotkne i vás.“",
+  "3": "„To by pomohlo nám všem, tím jsem si úplně jistý. Vždycky je dobré mít pár diplomatických přátel, kteří nikomu nestraní.“",
+  "4": "„Zatím nevíme nic jistého. Ale jestli Kontos své lidi opravdu přesvědčil, že je svatyně nebezpečná, určitě proti ní něco podniknou. A to znamená, že buď poruší naše tabu, nebo půjdou ještě dál a dojde na přímý útok na nás. To jsou všechno jen dohady, ale kdo ví? Naše svatyně nebezpečná není. Kvůli tabu vám to bohužel dokázat nemůžu, ale ti podivní tvorové přicházejí odjinud. Přiznávám ovšem, že odkud, to nevím ani já.“ {WORDcreatures}{WORDshrine}{WORDtaboo}",
+  "5": "„Ano, tam radši nechoďte. Konáme tam náboženské obřady. Je to pro nás velmi posvátné místo.“",
+  "6": "„Tohle tabu platí, co si pamatuju. Má to historický důvod, ale ten bych vám teď radši nevysvětloval.“",
+  "7": "„Ano?“",
+  "8": "„Nikdo z nás neví, odkud se ti tvorové berou. Nejspíš mají magický původ a nejvíc jich je poblíž naší svatyně. Ale nikdy z naší svatyně NEVYŠLI.“"
+}

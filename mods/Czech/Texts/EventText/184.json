@@ -1,0 +1,23 @@
+{
+  "0": "{BLOK000} „Simuluju pár poruch, abych vyzkoušel záložní systémy.“ {WORDreserve systems}",
+  "1": "„Nazdar, chlape! Chceš mě zdržovat od práce? Dobrý nápad!“ {BLOK010}„Ahoj, Joe! Viděl jsi ty lidi z ostrahy hned vedle?“ {BLOK011}„Joe! Takhle jsi naposled vypadal po tom flámu v Ósace, těsně před startem.“",
+  "2": "„Jo, hlídají vchod do místnosti COM. Nafoukanci.“ {BLOK010}„To mi povídej. Znáš mě, vždycky jsem byl zvědavý. Rád bych se na ten nepořádek v místnosti COM podíval.“",
+  "3": "„Hm, vím, jak kolem těch čmuchalů projít. Můžu ti ukázat vstup na servisní palubu. Tudy bys měl ty chlapy z ostrahy obejít a dostat se do místnosti COM. Co ty na to?“ {WORDservice deck}{BLOK010}„Dobrý nápad! Jdeme na to!“ {BLOK011}„Ále, asi to za tu námahu nestojí. Nechám to být.“",
+  "4": "„Dobře. Hele, za stěnovými panely se zelenými řadami světel jsou vstupy na servisní palubu. Jeden najdeš v místnosti na sever odsud, vpravo nahoře. Přístupový kód pro tuhle palubu je ‚1042‘. Za panelem je žebřík dolů. Tam si musíš najít cestu k servisnímu výstupu do prostoru COM.“ {WORDservice deck}",
+  "5": "„Tohle není Tom, jakého jsem znával. No, dej vědět, kdyby sis to rozmyslel.“",
+  "6": "„Servisní paluba leží pod hlavní palubou, na které teď jsme. Je do ní servisní vstup a používají ji hlavně roboti a my technici, když si ty plechovky s něčím neporadí. ^ Musíš si uvědomit, že servisní paluba je dělaná hlavně pro roboty. V podlaze je spousta spínacích desek a podobných vymožeností, které ovládají průchody. Když někde uvázneš, prostě se rozhlédni po spínačích. Však ty na to přijdeš.“",
+  "7": "„Uf. Ani mi to nepřipomínej. Teď před přistáním se topím v práci. Ale ten náš maraton se saké v Ósace za to aspoň stál, haha!“",
+  "8": "„Ahoj, Tome. Tak co, chceš se té ostraze přece jen vyhnout?“ {BLOK010}„Dobře, dobře! Dostal jsi mě. Tak co máš za nápad?“",
+  "9": "„Tak co, viděl jsi něco zajímavého?“ {WORDservice deck}{BLOK010}„Neměl jsem štěstí. Zkusím to později.“ {BLOK011}„Jaký že je ten kód k servisnímu vstupu?“",
+  "10": "„Pamatuj, zkoušej spínače a drž se poblíž servisních robotů – půjde to.“",
+  "11": "„Ty jo! Bouchačka, to je síla! Nikomu ji neukazuj, nebo ti ji hned seberou.“",
+  "12": "„To jsi tu věc nemohl schovat na servisní palubě a pak si pro ni dojít z druhé strany? No, teď už je pozdě.“",
+  "13": "„Ále, rutina, jen je jí hodně. Simuluju ty nejnepravděpodobnější nehody, ale lodní systémy si s nimi hravě poradí.“",
+  "14": "„Tak co, viděl jsi něco zajímavého?“ {BLOK010}„No, nadsvětelná jednotka COM vypadá fakt zle. A představ si, našel jsem tam pistoli!“",
+  "15": "„Viděl jsi něco zajímavého?“ {BLOK010} „No, nadsvětelná jednotka COM vypadá fakt zle. A představ si, našel jsem tam pistoli! Jenže mi ji ostraha sebrala, protože cesta zpátky ze servisní paluby byla zavřená.“",
+  "16": "„Á, malý záchvat sklerózy, co? Přístupový kód je ‚1042‘. Hodně štěstí!“",
+  "17": "„Viděl jsi něco zajímavého?“ {BLOK010}„Nadsvětelná jednotka COM je úplně zničená. Snoopyho ostatky už odnesli.“",
+  "18": "„Nic dalšího vzrušujícího jsi nenašel? To je vážně škoda.“",
+  "19": "{BLOK000}„Co mi řekneš o...“ {BLOK001}„Podívej se na tohle...“ {BLOK004}„Tak zatím!“ {BLOK005}„Co děláš?“",
+  "20": "„Opatruj se, Tome.“"
+}

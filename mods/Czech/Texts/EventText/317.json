@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000} „Jsem Birrh, léčitel, a tady na ostrově umění léčit i učím. Vypadáte zvědavě. Co chcete vědět?“ {WORDEns}",
+  "1": "„Ens je to, díky čemu žiješ. Ens je tvé já. Ens je to, čím se lišíš od mrtvých i od všech ostatních věcí, které existují.“{BLOK010}„Takže Ens je duše člověka?“",
+  "2": "„Ne. Duše je pojem z Animenknova třídění. Podle Bathriga mají duši jen lidé. Zvířata ji prý nemají. Mají v tomhle smyslu duši Iskajové? Těžko říct. Duše každopádně není nic víc než Animenknův pokus Ens si pro sebe zařadit a zaškatulkovat. Kdybyste chtěli Ens shrnout svými slovy, museli byste říct, že je to duše a svědomí dohromady. Ens se ale samozřejmě rozdělit nedá. ^ ^ A když řeknu, že tvá duše je tělo tvého Ens a tvé svědomí jeho činy, je to myslím nejlepší vysvětlení, jakému se vaším způsobem myšlení dá porozumět. Ale nikdy nezapomeň, že tělo se nedá oddělit od svých činů.“ {WORDBathrig}",
+  "3": "„Bathrig... Nemohu popřít, že na té bytosti je něco uchvacujícího. Nikdo neobrátil Animebonu proti ní samé lstivěji. Jeho slova zněla jako svoboda a jako Animebona, a co říkal, byl Animenkna.“ {WORDAnimebona}{WORDAnimenkna}",
+  "4": "„Přeji vám zdraví a pokojné Ens.“ {WORDEns}{BLOK010}„Potřebujeme tě jako léčitele, Birrhu.“",
+  "5": "„Buďte zdrávi. Snad získáváte vědění, bez kterého semeno nevznikne.“ {WORDseed}{BLOK010}„Potřebujeme tě jako léčitele, Birrhu.“",
+  "6": "„Jak vidím, ještě jste se nevydali do středu nebezpečí, na Toronto. Požehnání Animebony buď s vámi.“ {WORDAnimebona}{WORDToronto}{BLOK010}„Potřebujeme tě jako léčitele, Birrhu.“",
+  "7": "„Ale jistě! Jak vám mohu pomoci?“{BLOK010}„Jsou mezi námi zranění.“ {BLOK011} „Potřebujeme vyléčit nemoc.“{BLOK012}„Máme potíže s prokletým předmětem.“{BLOK013}„Není to tak zlé, promiň. Musíme jít.“",
+  "8": "„Samozřejmě. Sbohem.“",
+  "9": "„Ve většině tělesných neduhů se vyznám. Když budete potřebovat pomoc, kdykoli za mnou přijďte.“"
+}

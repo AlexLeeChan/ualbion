@@ -1,0 +1,10 @@
+{
+  "0": "{BLOK000}„Jsem bojovnice.“{WORDa warrior?}",
+  "1": "„Togi Din, cizinci. Co chcete?“",
+  "2": "„Nic neříkejte! Já vím, že vám to u ženy připadá zvláštní! I když se u nás ženy většinou starají o dům a děti, ta, která má vůli a sílu, může dělat, co chce. Jen se na mě podívejte, v boji zvládnu každého chlapa a spoustu těch, co si mysleli, že na mě mají, jsem poslala rovnou k léčiteli!“{BLOK010} „Ferino, nechceš mě trochu pocvičit v boji nablízko?“",
+  "4": "„Togi Din! Nechcete si trochu zacvičit?“{BLOK010}„Ano, trochu cviku v boji nablízko se mi hodí!“",
+  "5": "{INK 001}„Dobrá, {LEAD}{NAME}, dej mi {PRIC} zlatých a naučím tě pár bojových triků, o kterých se ti ani nesnilo!“",
+  "6": "Ferina možná zní namyšleně, ale své řemeslo umí. {LEAD}{NAME} s ní nějakou dobu cvičí a cítí, že boj nablízko teď zvládá líp.",
+  "7": "„Zase se stav, {LEAD}{NAME}, jestli se budeš chtít něco naučit. Sbohem!“",
+  "8": "{LEAD}{NAME} předává požadovanou částku. Výcvik s Ferinou začíná."
+}

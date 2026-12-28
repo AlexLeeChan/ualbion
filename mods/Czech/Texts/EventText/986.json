@@ -1,0 +1,11 @@
+{
+  "1": "„Co pro tebe můžu udělat, Tome?“{BLOK010}„Nepověděla bys mi něco o svém životě?“",
+  "2": "„No, můj život vždycky řídila jen Animebona, Entita, i když mi to pokaždé štěstí nepřineslo. ^ ^ Někdy mívám vidění a dostávám od Entity nejasná poselství. V malé vesnici, kde jsem vyrostla, jsem už jako dítě stála stranou, protože se lidé mých transů báli. ^ ^ Ve čtrnácti jsem utekla z domova a potkala Frilla, který byl zrovna na cestách v Belovenu. Poznal mé zvláštní nadání a přivedl mě do společenství Dji Cantos.“ {WORDAnimebona}{WORDEntity}{WORDtransport caves}",
+  "3": "„To bys můj příběh opravdu chtěl slyšet podruhé? No, když myslíš: ^ ^ Můj život vždycky řídila jen Animebona, Entita, i když mi to pokaždé štěstí nepřineslo. ^ ^ Někdy mívám vidění a dostávám od Entity nejasná poselství. V malé vesnici, kde jsem vyrostla, jsem už jako dítě stála stranou, protože se lidé mých transů báli. ^ ^ Ve čtrnácti jsem utekla z domova a potkala Frilla, který byl zrovna na cestách v Belovenu. Poznal mé zvláštní nadání a přivedl mě do společenství Dji Cantos. ^ ^ Od té doby vím, co je štěstí a bezpečí. A jsem ráda, že naší výpravou můžu svému společenství i našemu světu vrátit něco z toho, co jim dlužím.“{WORDAnimebona}{WORDEntity}{WORDtransport caves}",
+  "4": "„Ty jeskyně jsou střediska síly, kterým Entita požehnala. Díky ní tam poutník dorazí k cíli a nemusí projít cestu, která k němu vede. Dokud jsem s vámi já a amulet Bohyně, můžete se za velmi krátkou chvíli dostat i do nejodlehlejších koutů světa.“ {WORDamulet of the goddess}",
+  "5": "„Ten amulet nosí jen členové Dji Cantos, Osvícení. Nemůžu ho dát z ruky a ani to neudělám. ^ ^ Amulet otvírá skalní brány označené okem Bohyně. Jinak se do přepravních jeskyní nedostanete.“",
+  "6": "{BLOK000}„Co mi můžeš říct o...“{BLOK004}„Díky za rozhovor.“",
+  "7": "„Promiň, {LEAD}{NAME}, ale tenhle amulet patří mně. Nikomu ho nedám.“",
+  "8": "Když se {LEAD}{NAME} pokouší tu věc Harriet vzít, Harriet se probere a slabě řekne:",
+  "9": "„Ten amulet radši nechám tam, kam patří.“"
+}

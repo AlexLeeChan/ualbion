@@ -1,0 +1,9 @@
+{
+  "0": "{BLOK000} „Jsem členem Rady spravedlivých. Dohlížím na to, aby všechno běželo hladce.“",
+  "1": "„Vítejte v Belovenu. Jsem Gard, člen Rady spravedlivých.“ {WORDcouncil}{WORDtown hall}",
+  "2": "„Ještě něco? Mám dost práce. Za chvíli máme další zasedání rady.“ {WORDtown hall}{WORDcouncil}",
+  "3": "„Jsem jeden ze tří radních. Můj kolega se jmenuje Riko a pak je tu ještě Perron. Riko je trochu mlčenlivý, ale je to skvělý chlap. Měl bych se taky zmínit, že Perron je dost přecitlivělý a všude vidí strašidla. Nenechte se jím znepokojit. A nakonec je tu Herras, předseda rady. Můžete navštívit nás všechny. Doufám, že se vám v našem krásném městě bude líbit. Postaráme se, aby byl váš pobyt co nejpříjemnější. Kdybyste něco potřebovali, dejte mi vědět. Jsem tu vždycky pro vás.“ {WORDRiko}{WORDPerron}{WORDGard}",
+  "4": "„Další dva členové rady jsou Riko a Perron.“",
+  "5": "„To jsem já.“",
+  "6": "„Klidně se tu porozhlédněte. Naše radnice je opravdu velká.“"
+}

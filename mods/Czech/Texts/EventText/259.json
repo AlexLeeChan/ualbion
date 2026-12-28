@@ -1,0 +1,9 @@
+{
+  "0": "{BLOK000} „Stavím domy z rostlin. Určitě jste jich tu už spoustu viděli.“",
+  "1": "„Lidé??? Vy si sem ještě troufáte? Dejte si pozor, poslední dobou o vás nemáme zrovna vysoké mínění.“ {WORDopinion}",
+  "2": "„O lidech slyšíme jen samé špatné věci. Diví vás to? Co byste říkali vy, kdyby vám někdo nestydatě vzal to nejcennější, co máte? Obklíčili to místo válečníky a, co já vím, nejspíš už do naší svatyně vnikli a znesvětili ji. A ti tvorové stejně přicházejí odjinud. Mýlíte se! A my se budeme bránit. Nevzdáme se, ani kdyby to znamenalo válku! Nedivte se, když už tu nic nekoupíte. Své nepřátele rozhodně podporovat nebudeme.“ {WORDhumans} {WORDshrine}{WORDtaboo}{WORDcreatures}",
+  "3": "„Máte ve skupině lidi!“",
+  "4": "„Budeme ji bránit, to je jisté.“",
+  "5": "„Tohle tabu platí, co si pamatuju. Má to historické důvody, které vám teď vysvětlovat nebudu. A Kontos se svými stoupenci ho porušil!“",
+  "7": "„Nikdo z nás neví, odkud se ti tvorové berou. Nejspíš mají magický původ a nejvíc jich je poblíž naší svatyně. Ale nikdy z naší svatyně NEVYŠLI.“"
+}

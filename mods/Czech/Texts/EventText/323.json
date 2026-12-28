@@ -1,0 +1,10 @@
+{
+  "1": "„Ahoj! To jsem rád, že jste se tu zastavili!“{BLOK010}„Tak co, jak se ti žije tady venku, mimo Toronto?“{BLOK011}„Jak ti to jde s dokumentem?“{BLOK012}„Musíme jít. Měj se, Joe!“",
+  "2": "„Paráda! Ta planeta je ještě lepší, než jak jsi ji popisoval, Tome. Nikdy jsem nebyl žádný milovník přírody, ale tohle je neuvěřitelné. Hofstedt a zdejší lidi se o mě dobře starají, ještě chvíli to tu vydržím!“",
+  "3": "„Moc dobře. Tady je toho k natáčení! Nejtěžší je dostat to do pár minut, aby naši lidi na Torontu rychle pochopili, jak neuvěřitelně krásný svět tohle je. A taky musíme počítat s tím, že se AI pokusí přenos přerušit.“",
+  "4": "„Tak ahoj. A ať ti nic neuteče, Tome!“",
+  "5": "„Ahoj! Tak teď jde do tuhého, co? Poslouchejte: vím, že žádný velký bojovník nejsem, ale cestou k reaktoru Toronta se určitě můžu hodit. Jestli chcete, půjdu s vámi.“{BLOK010}„Máš pravdu, Joe. Tvoje znalosti nám určitě pomůžou. Pojď s námi!“ {BLOK011}„Ještě si rozmýšlíme, koho vezmeme s sebou. Počkej prosím chvilku.“",
+  "6": "„Tak jo!“ {INK 001}Joe se přidává ke společníkům.",
+  "7": "„Když myslíš. Možná bude pro moje zdraví lepší, když zůstanu tady. ^ ^ Mějte se.“",
+  "8": "{INK 001}Skupina už je plná!{INK 002}„Hele, vždyť už je vás celá banda. Na mě nezbylo místo.“"
+}

@@ -1,5 +1,5 @@
 {
-  // The files with the texts are made by src/Tools/Translation. Each of them can be missing or incomplete.
+  // The files with the texts are made by src/Tools/Translation. Each of them can be missing or incomplete. About the rights see README.md
   "special.SystemStrings": {
     "Files": { "Texts/system.json": { "Language": "CZECH" } },
     "Loader": "textPatch", "Container": "raw", "Optional": true, "IsReadOnly": true
@@ -46,7 +46,7 @@
     "Loader": "textPatch", "Container": "dir", "Pattern": "{id:000}.json", "Optional": true, "IsReadOnly": true
   },
 
-  // Pictures with letters: the button to leave a screen, in the size of the original and in that of the HD mods, and the last animation
+  // Pictures with letters, which aren't in the repository, as they are made from those of the game: the button to leave a screen, in the size of the original and in that of the HD mods, and the last animation
   "coregfx.37-39": {
     "Files": {
       "Texts/Pictures/x4": { "Language": "CZECH", "ForScale": 4, "LogicalScale": 4 },

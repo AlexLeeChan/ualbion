@@ -1,0 +1,23 @@
+{
+  "0": "{BLOK000}„Díky vám pořád stojím v čele Dji-Kas, přátelé.“",
+  "1": "„Umíte si představit, že k němu mám smíšené pocity. Ani z přátelství by nikdo neměl ničit život druhému.“",
+  "2": "„Naše magie má v tomto světě hluboké kořeny. Tak například skoro ke každému kouzlu potřebujeme zvláštní druh semen, do kterých soustředíme sílu svého ducha. Na své rozmanité umění jsme hrdí. Naše magie umí tvořit i ničit, zraňovat i léčit. ^ Členy našeho cechu poznáte podle barevného vzoru na srsti.“ {WORDseed}{WORDhealing}{WORDFasiir}{WORDguild house}",
+  "3": "{INK 001} Fasiir vypadá pobaveně. {INK 002} „Nuže, právě s ním mluvíte!“",
+  "4": "„Magie se nerodí v samotném semeni, ale v duchu Dji-Kas. Semeno mu jen pomáhá se soustředit. Semena pocházejí ze vzácné rostliny jménem Triifalai, to znamená ‚Trii Bohyně‘. Prodávají se v domě cechu.“{WORDTrii}{WORDGoddess}",
+  "5": "„Hned u vchodu do domu cechu najdete Stri Rejiru, mistryni léčitelského umění. Ta dokáže vaše zranění vyléčit.“",
+  "6": "„To je jméno rostliny, která dává semena, a těch si velmi ceníme.“{WORDseed}",
+  "8": "„Ach, stavitelé. Naše cechy spolu občas vycházejí trochu hůř. Některé z jejich nejnadanějších členů táhne naše umění, a tak přestupují k nám. A musím přiznat, že si moc nerozumím s Akiirem, nejvyšším Stri Tvůrců. Je mezi námi stará řevnivost.“ {WORDguild}{WORDAkiir}",
+  "9": "„Dům cechu stojí v jihozápadním koutě Jirinaaru už dlouho. Postavili ho sami Dji-Kas a bydlí v něm mnoho členů cechu a všichni Dra.“{WORDDra}",
+  "10": "„Snažím se Akiirovi odpustit, protože na něj dolehlo něco strašného. Určitě nebyl sám sebou.“",
+  "11": "„Ještě jednou vám děkuju, že jste nás zbavili podezření z vraždy Akiira!“",
+  "13": "„To je moje jméno, správně.“",
+  "14": "„To je moje jméno, správně.“",
+  "15": "„Tou vraždou pro mě začalo zlé období. Naštěstí se vám podařilo všechno vyjasnit, přátelé.“",
+  "21": "„Dsarii-ma, přátelé! Především vám děkuju, že jste tu strašnou věc s Akiirem vyjasnili! Musel být úplně zoufalý, když se dozvěděl, že brzy zemře! ^ Ale díky vám je mé jméno čisté. Za to, co jste pro mě udělali, se vám nikdy nedokážu odvděčit. Přijměte prosím aspoň tenhle malý dárek. Třeba se vám na cestách bude hodit. Dlouho jsem ho držel pod zámkem, protože je to nebezpečná zbraň. Nejspíš ji vyrobil lidský mág. U vás je ale určitě v dobrých rukou.“ ^ ^ {INK 001} Fasiir podává dýku s čepelí ze zeleného krystalu.",
+  "22": "„Můžu vám ještě nějak pomoci, přátelé?“ {WORDBradir}{WORDAkiir}{BLOK010}{INK 001} Sira: {INK 002} „Chtěla bych si prohloubit znalosti, Fasiire.“",
+  "23": "„Můžu vám ještě nějak pomoci, přátelé?“ {WORDBradir}{WORDAkiir}",
+  "24": "„Dsarii-ma a vítejte, přátelé. Můžu vám nějak pomoci?“ {WORDBradir}{WORDAkiir}{BLOK010}{INK 001} Sira: {INK 002} „Chtěla bych si prohloubit znalosti, Fasiire.“",
+  "25": "„Kriis, ten mizerný skorrek! Pořád ho drží Stiriikové. Je to těžký případ. To, co udělal, je mírně řečeno neodpustitelné.“",
+  "26": "„Dsarii-ma a vítejte, přátelé. Můžu vám pomoci?“ {WORDBradir}{WORDAkiir}",
+  "27": "„Ale jistě, Siro, rád tě budu učit. A samozřejmě zadarmo.“"
+}

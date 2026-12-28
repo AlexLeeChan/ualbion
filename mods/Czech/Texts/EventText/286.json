@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„Býval jsem brusič diamantů. Jenže teď se mi tak třesou ruce, že už tu práci dělat nemůžu. A tak aspoň sbírám tyhle krásné drahokamy.“",
+  "1": "„Vy jste opravdu chtěli za mnou?“{BLOK010}„Ano, můžeš nám pomoct?“",
+  "2": "{WORDKonny}„Vy jste opravdu chtěli za mnou?“{BLOK010}„Ano, můžeš nám pomoct?“{BLOK011}„Posílá nás Konny. Prý znáš cestu přes pás balvanů.“",
+  "3": "„Lituju, myslím, že vám pomoct nemůžu.“",
+  "4": "„Konny vás posílá? ^ ^ Ach ano, o jedné cestě přes pás balvanů vím. Můžu vás dokonce dovést ke vchodu. Rád bych za to ovšem malou odměnu. Slušel by se drahokam. Nezapomeňte, že sami ten vchod nejspíš nenajdete. Tak co vy na to?“{BLOK010}„Ano, rádi.“{BLOK011}„Ty jsi ale vydřiduch!“ {BLOK012}„Vzal bys zlaté?“",
+  "5": "„Skeima Din, cestu už myslím znáte.“",
+  "6": "„To je skvělé. Navrhuju, abychom se sešli v šest hodin večer před městskou bránou. Počkám na vás venku za městem. Čekat budu nejvýš hodinu, tak buďte přesní. A nezapomeňte na drahokam!“",
+  "7": "„Cože? Nemám už pravidelný příjem, a přitom mám sbírku diamantů. Z čeho to mám platit?“ {BLOK010} „To přece není náš problém, ne?“",
+  "8": "„V tomhle případě ano!“",
+  "9": "„Ne – já obchodovat neumím. Když kupuju drahokamy, vždycky nakonec zaplatím dvojnásobek, protože neumím smlouvat.“"
+}

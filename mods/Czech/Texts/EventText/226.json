@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000} „Nechci se chlubit, ale jsem nejváženější a nejschopnější mág v okolí. Už mnoho let se zabývám náboženskými teoriemi... Proč vám to vůbec říkám? Na takové informace zjevně nemáte potřebné vědomosti.“",
+  "1": "„Nevidíte, že mám práci? Nesnáším, když mě někdo vyrušuje při přípravě projevu. Tak co chcete?“{WORDspeech}{WORDKounos}",
+  "2": "„Zase vy? Poslyšte. Jsem opravdu velmi společenský člověk, ale nemám čas zabývat se každým cizincem, který tudy prochází. A zvlášť ne, když připravuju projev. Takže jestli mi chcete něco říct, tak stručně.“ {WORDspeech}{WORDKounos}",
+  "3": "„Čas od času musím lidem v Kounosu rozšířit všeobecné vzdělání. Pořádám kvůli tomu něco jako bohoslužbu... to slovo snad pochopíte i vy. Mí bratři z kmene už tak získali velké vědomosti. Jsou mi za to vděční, a podle mě právem. Jsem přece v tomhle oboru mimořádná kapacita a s Kounosem a jeho obyvateli to myslím jen dobře. Dávám jejich životu smysl a víru. Teď mají pro co žít, a věřte mi, to je rozhodující.“{WORDbelieve}",
+  "4": "„Nemyslím, že dokážete základy celého našeho náboženství pochopit za pár minut. Řeknu vám to tedy jen v hrubých rysech: nejdůležitější je v něm vláda našeho Nejvyššího pána a neustálé zdokonalování naší kultury.“{WORDreligion}",
+  "5": "„Svěřovat tajemství magie cizincům je nebezpečné. Proto vám víc neřeknu, i když se považuju za jednoho z nejschopnějších učitelů. Nehledě na to, že na nějaké vyučování opravdu nemám čas. Ale kvůli tomu jste snad nepřišli, ne?“",
+  "6": "„Asi jste si už všimli, že tu žijeme velmi tradičně. Prospívá nám to, můžeme se soustředit na své náboženství a na to, co je v životě důležité.“",
+  "7": "„S kým si myslíte, že mluvíte?“",
+  "8": "„S tím nemám nic společného. Co s tím chcete? Zahoďte to – je to bezcenný padělek.“",
+  "9": "„To je útržek listiny. Proč by mě měl zajímat? Co s ním chcete? Bez druhé části je k ničemu.“"
+}

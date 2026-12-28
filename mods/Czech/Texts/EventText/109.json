@@ -1,0 +1,14 @@
+{
+  "0": "{BLOK000}„Jmenuju se Krinn. V klanu Jižního větru jsem Stri lovu. Starám se o výcvik mladých lovců.“{WORDhunt}{WORDtraining}{WORDStri}",
+  "1": "„Dsarii-ma, hosté našeho domu.“",
+  "2": "„Dsarii-ma, návštěvníci. Přejete si ode mě ještě něco?“",
+  "3": "„Většina z našeho klanu je pořád na lovu divokých býložravců nebo šelem, třeba krondirů a warniaků. Já už na lov tři roky nechodím. Na to jsem moc starý, vždyť už je mi osmatřicet. Klan mi nedávno nabídl, že mě radě navrhne na rituál Sebai. Byla to pro mě velká čest, ale odmítl jsem.“ {WORDcouncil}{WORDSebai}{WORDclan}{WORDwarniak}{WORDkrondir}{BLOK010} „Ty jsi rituál odmítl, Krinne? Smíme se zeptat proč?“",
+  "4": "„To je věc mého osobního přesvědčení. Všeobecně se má za to, že novorozenec ještě nemá vlastní osobnost. Mně by to přesto připadalo, jako bych zhasil něčí život. ^ A kromě toho jsem prožil plný život a jeho konce se nebojím.“",
+  "5": "„Jak jsem vám vysvětlil, v mém věku už raději zůstávám tady, v tomhle krásném domě.“ {WORDhouse}",
+  "6": "„Mám spoustu zkušeností, takže můžu mladé lovce naučit všechno, co potřebují, i jak lovit šelmy, třeba krondiry a warniaky.“ {WORDkrondir}{WORDwarniak}",
+  "7": "„Jak už víte, učím mladé lovce všechno, co potřebují, aby přežili a vraceli se s kořistí.“",
+  "8": "„Ach ano, slyšel jsem o vraždě Akiira. Hodně štěstí při vašem lovu!“",
+  "9": "„Sbohem.“",
+  "10": "„Warniak je obrovský okřídlený obratlovec. Vzadu má příšerně jedovaté žihadlo. Jeho jed může raněného ochromit nebo připravit o rozum. ^ ^ Přesto se warniakové občas loví. Mají totiž v těle kulovitou zásobu minerálů, ze které se vyrábějí léky. Obchodníci platí za warniačí koule vysoké ceny!“",
+  "11": "„Krondir je obrovská šelma, která většinou chodí po dvou. Je nesmírně silný a v boji strašlivý. Naštěstí jsou krondirové většinou samotáři. Jejich maso se skoro nedá jíst a hodí se nanejvýš jako návnada na jiné šelmy. Na čele má ale krondir roh s útvarem, který se podobá našemu Trii. To je velmi oblíbená ozdoba. Dostanete za ni dobrou cenu.“{WORDTrii}"
+}

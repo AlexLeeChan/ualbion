@@ -1,0 +1,19 @@
+{
+  "0": "{BLOK000}„Jsem rybář a námořník.“ {WORDsailor}",
+  "1": "„Togi Din, cizinci. Co pro vás může prostý námořník udělat?“{BLOK010}„Togi Din, Garrisi! Potřebujeme se dostat přes moře na Maini, do té země na východě.“ {WORDsailor}{WORDsea voyage}",
+  "3": "„Máte k té plavbě povolení od Tharnose?“",
+  "4": "„Na plavbu je všechno připravené. Jakmile od vás dostanu dvě stě zlatých, můžeme vyrazit.“",
+  "5": "„Á, Tharnosovo povolení. Výborně. Jestli máte těch dvě stě zlatých u sebe, můžeme vyplout.“",
+  "6": "„S hrdostí můžu říct, že jsem ještě nikdy nepřišel o pasažéra. A jsem nejlepší rybář ve vsi!“",
+  "9": "„Než si od vás za cestu vezmu peníze, musím nejdřív vidět povolení od Tharnose.“",
+  "10": "„Výborně. Tak hned vyplujeme.“",
+  "14": "„Dobrá. Tak zatím.“",
+  "15": "„Promluvte si s Tharnosem. Za malou laskavost vám povolení určitě dá.“",
+  "16": "„Tak hodně štěstí při shánění zlata.“",
+  "17": "„Togi Din! To jsem nečekal, že vás zase uvidím! Jestli potřebujete znovu na moře, rád vám posloužím!“{BLOK010}„Ano, proč ne. Tady je 200 zlatých.“{BLOK011}„Ne, děkujeme. Možná později.“",
+  "18": "„Togi Din! To jsem nečekal, že vás zase uvidím! Jestli potřebujete znovu na moře, rád vám posloužím!“{BLOK010}„Ne, děkujeme. Zrovna na to nemáme dost zlata.“",
+  "19": "Garris je zkušený námořník, a tak i tahle plavba probíhá klidně a bez potíží. {LEAD}{NAME} a ostatní brzy v pořádku přistávají v Belovenu.",
+  "20": "„Samozřejmě. Plavba stojí 200 zlatých. Každý cestující ale musí mít povolení od Tharnose. Promluvte si s ním o té plavbě. Najdete ho v jeho domě uprostřed vesnice.“{BLOK010}„Zlato i povolení už máme! Můžeme vyplout.“{BLOK011}„Máme všechno, co potřebujeme, ale chtěli bychom se tu ještě chvíli zdržet.“",
+  "21": "„Samozřejmě. Plavba stojí 200 zlatých. Každý cestující ale musí mít povolení od Tharnose. Promluvte si s ním o té plavbě. Najdete ho v jeho domě uprostřed vesnice.“{BLOK010}„Povolení od Tharnose ještě nemáme!“",
+  "22": "„Samozřejmě. Plavba stojí 200 zlatých. Každý cestující ale musí mít povolení od Tharnose. Promluvte si s ním o té plavbě. Najdete ho v jeho domě uprostřed vesnice.“{BLOK010}„Ještě nemáme dost zlata, vrátíme se později.“"
+}

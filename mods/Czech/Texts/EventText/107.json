@@ -1,0 +1,11 @@
+{
+  "0": "{BLOK000}„Copak jsem neříkal, že jsem hlavní kuchař klanu?“{WORDclan}",
+  "1": "„Á, hosté z ciziny. Dsarii-ma! Jmenuju se Gridri a v našem domě velím kuchyni.“{WORDkitchen}",
+  "2": "„Vařil jsem rád, už když jsem byl malý – na dítě dost neobvyklá záliba. Dnes o sobě můžu říct, že patřím k nejlepším kuchařům v Jirinaaru.“{WORDJirinaar}{BLOK010}„Vzbudil jsi naši zvědavost, Gridri. Nebude moc troufalé poprosit o malou ukázku tvého umění?“ {BLOK011}„Víš, vaše kuchyně je pro lidi trochu moc ostrá.“",
+  "3": "„Je mi líto, {LEAD}{NAME}, ale docházejí mi zásoby.“",
+  "4": "„S největší radostí. Tady je specialita, sušené maso obalené v bylinkách. Dlouho vydrží a na cesty je jako stvořená.“ ^ ^ {INK 001}{LEAD}{NAME} dostává od Gridriho šest dávek jídla.",
+  "5": "„Ale prosím vás! Pestré koření je na dobrém jídle to nejdůležitější! Na ty ostřejší recepty si určitě brzy zvyknete.“",
+  "6": "„No, jak jsem řekl, jsem hrdý na to, že mě počítají k nejlepším kuchařům v Jirinaaru.“{BLOK010}„Vzbudil jsi naši zvědavost, Gridri. Nebude moc troufalé poprosit o malou ukázku tvého umění?“{BLOK011}„Víš, vaše kuchyně je pro lidi trochu moc ostrá.“",
+  "7": "„Dsarii-ma! Rád vás zase vidím! Co pro vás můžu udělat?“{WORDkitchen}",
+  "8": "„Ach, Klirna, ta je šikovná a rychle se učí.“"
+}

@@ -1,0 +1,12 @@
+{
+  "0": "{BLOK000}„Jsem důstojník ostrahy v hodnosti plukovníka.“",
+  "1": "„Jděte dál, tady není nic k vidění.“ {BLOK010}„Co se stalo? Určitě tu nestojíte jen tak pro radost.“",
+  "2": "„O nehodě inspektora s nadsvětelnou jednotkou COM jste určitě slyšel. Místnost COM je až do odvolání uzavřená.“ {WORDCOM room}",
+  "3": "„Místnost zůstane pro posádku uzavřená, dokud nebude jisté, že od té vadné jednotky nehrozí nebezpečí. A dost otázek.“",
+  "4": "„Nebuďte drzý, Driscolle. Pro vás pořád ještě pane plukovníku!“",
+  "5": "{HIGH}„Zbláznil jste se?“ ^ {NORS}„Okamžitě tu zbraň odevzdejte! Tohle se do vašeho osobního spisu zapíše, Driscolle, a pořádně, to vám slibuju.“ ^ ^ {INK 001}Priver Tomovi zbraň bere.",
+  "6": "„Co ještě chcete? Za povídání nás neplatí.“ {WORDCOM room}",
+  "7": "„Zmizte odsud, Driscolle. S výtržníky, jako jste vy, se bavit nebudu.“",
+  "8": "{BLOK000}„Co mi řeknete o...“{BLOK001}„Podívejte se na tohle...“{BLOK004}„Na shledanou.“{BLOK005}„Co tu máte na starosti?“",
+  "9": "„Na shledanou.“"
+}
