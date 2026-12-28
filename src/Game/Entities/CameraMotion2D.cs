@@ -167,7 +167,7 @@ public class CameraMotion2D : ServiceComponent<IMapView>, IMapView
     {
         if (_tick == 0 && _target is { } target)
         {
-            var way = target - new Vector2(_position.X, _position.Y);
+            var way = target - new Vector2(_position.X, _position.Y) - (_glideTicks > 0 ? _glide : Vector2.Zero); // From where the scene wants it
             _step = new Vector2(GetStep(way.X), GetStep(way.Y)) / TicksPerPicture;
         }
 

@@ -172,6 +172,34 @@ public class CameraGlideTests(ITestOutputHelper output)
         Expect(38, 3);
     }
 
+    /// <summary>
+    /// Nobody has locked the camera, so the scene sends it away and the party draws it back, by an eighth of the way in whole pixels (script 40).
+    /// The way back counts from where the scene wants the camera: 4 - 1, 7 - 1, 10 - 2, 12 - 2
+    /// </summary>
+    [GameDataFact]
+    public void ThePartyDrawsItBackTest()
+    {
+        var game = Start("Map.201 125 104");
+        game.Run(2);
+        game.Exchange.Raise(new StopClockEvent(), null);
+        Frame(game, 1 / 1000.0f);
+        var start = Place(game);
+        var view = game.Exchange.Resolve<UAlbion.Game.Entities.IMapView>();
+        var original = view.Original.From;
+        foreach (var expected in new[] { 3, 6, 8, 10 })
+        {
+            game.Exchange.Raise(new SceneCameraMoveEvent(0, 4), null);
+            var update = game.Exchange.RaiseA(new GameUpdateEvent(1), null);
+            for (int i = 0; i < 3; i++) Frame(game, 1 / 60.0f);
+            Assert.True(update.IsCompleted);
+            Assert.Equal(expected, Place(game).Y - start.Y, 0.02f);
+            Assert.Equal(expected, view.Original.From.Y - original.Y, 0.02f);
+        }
+
+        for (int i = 0; i < 20; i++) Frame(game, 1 / 60.0f); // A text stands
+        Assert.Equal(10, Place(game).Y - start.Y, 0.02f);
+    }
+
     /// <summary>Whoever sends the camera somewhere else doesn't want the rest of the old way. What the original shows is known at once</summary>
     [GameDataTheory]
     [InlineData("scene")]
