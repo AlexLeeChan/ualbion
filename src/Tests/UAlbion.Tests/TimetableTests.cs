@@ -1,0 +1,170 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UAlbion.Api.Eventing;
+using UAlbion.Config;
+using UAlbion.Core;
+using UAlbion.Core.Events;
+using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.Maps;
+using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Ids;
+using UAlbion.Formats.MapEvents;
+using UAlbion.Formats.ScriptEvents;
+using UAlbion.Game;
+using UAlbion.Game.Events;
+using UAlbion.Game.State;
+using Xunit;
+
+namespace UAlbion.Tests;
+
+/// <summary>
+/// People with a daily plan come to every square of it, and only when it is time. Otherwise a party that arrives in the ten minutes of the morning in which
+/// Joe stands beside the bed is locked in for good in the sickbay of the Toronto
+/// </summary>
+[Collection(GameDataCollection.Name)]
+public class TimetableTests
+{
+    static readonly MapId Ship = Base.Map.TorontoDiscoveryWithJoe;
+    const int Joe = 0, Arrival = 0, DoorIsShut = 2, DoorOpens = 4, JoeJoins = 7; // Person and event chains of this map
+
+    static HeadlessGame Begin()
+    {
+        var game = new HeadlessGame(true);
+        game.Do("new_game Map.TorontoBegin 31 76");
+        game.Finish(() => game.State.CanSave, "the beginning");
+        game.Observer.Errors.Clear();
+        return game;
+    }
+
+    static void Raise(HeadlessGame game, string text) => game.Exchange.Raise(Event.Parse(text, out var error) ?? throw new FormatException(error), null);
+
+    static void SetTime(HeadlessGame game, string time) =>
+        game.Exchange.Raise(new SetTimeEvent { Time = game.State.Time.Date + TimeSpan.Parse(time) }, null);
+
+    /// <param name="frame">How long every picture takes, in seconds</param>
+    static bool PlayUntil(HeadlessGame game, Func<bool> isDone, float seconds, float frame = 1 / 30.0f)
+    {
+        for (float t = 0; t < seconds && !isDone(); t += frame)
+        {
+            game.Exchange.Raise(new BeginFrameEvent(), null);
+            game.Exchange.Raise(new EngineUpdateEvent(frame), null);
+            game.Exchange.Raise(new LayoutEvent(), null);
+            game.Exchange.FlushQueuedEvents();
+            game.Exchange.Raise(new DismissMessageEvent(), null);
+        }
+
+        return isDone();
+    }
+
+    static HeadlessGame WakeUp(string arrival)
+    {
+        var game = Begin();
+        SetTime(game, arrival);
+        Raise(game, $"teleport {Ship} 22 9 North 255 0");
+        Assert.Equal(Ship, game.Exchange.Resolve<IMapManager>().Current.MapId);
+        game.Run(1);
+        Assert.True(PlayUntil(game, () => game.State.CanSave, 60));
+        return game;
+    }
+
+    static IEnumerable<int> ChainsOff(HeadlessGame game) => new[] { Arrival, DoorIsShut, DoorOpens, JoeJoins }.Where(x => game.State.IsChainDisabled(Ship, (ushort)x));
+    static List<string> Changes(HeadlessGame game) => game.State.PermanentMapChanges.Where(x => x.MapId == Ship).Select(x => $"{x.X},{x.Y} {x.ChangeType} {x.Layers} {x.Value}").Order().ToList();
+    static (int, int) Party(HeadlessGame game) => game.Exchange.Resolve<IMapManager>().Current.PartyPosition;
+
+    // From the bed through the door
+    static void WalkToTheCorridor(HeadlessGame game)
+    {
+        Raise(game, $"teleport {Ship} 34 13 South 255 0");
+        for (int i = 0; i < 200 && Party(game).Item2 < 20; i++)
+        {
+            Raise(game, "party_move 0 1");
+            game.Run(1 / 30.0f);
+            Raise(game, "dismiss_message");
+        }
+    }
+
+    [GameDataTheory]
+    [InlineData("07:29")]
+    [InlineData("07:31")]
+    [InlineData("07:34")]
+    [InlineData("07:43")]
+    [InlineData("12:00")]
+    [InlineData("23:10")]
+    public void JoeComesInTheMorningWheneverThePartyArrives(string arrival)
+    {
+        var game = WakeUp(arrival);
+        Assert.Equal(["Tom"], game.Members);
+        Assert.Equal([Arrival], ChainsOff(game));
+        Assert.False(game.State.IsNpcDisabled(Ship, Joe));
+        WalkToTheCorridor(game);
+        Assert.InRange(Party(game).Item2, 13, 16);
+
+        SetTime(game, "07:20");
+        Assert.True(PlayUntil(game, () => game.Members.Contains("Joe") && game.State.CanSave, 60));
+        Assert.Equal([Arrival, DoorIsShut, DoorOpens, JoeJoins], ChainsOff(game));
+        WalkToTheCorridor(game);
+        Assert.Equal((34, 20), Party(game));
+        Assert.Empty(game.Observer.Errors);
+    }
+
+    /// <summary>However slow the PC is, he comes through the door. A step takes 0.4 seconds there</summary>
+    [GameDataTheory]
+    [InlineData(0.004f)]
+    [InlineData(0.1f)]
+    [InlineData(0.5f)]
+    [InlineData(1.7f)]
+    [InlineData(4)]
+    public void NobodySkipsASquareBecausePicturesTakeLong(float frame)
+    {
+        var game = WakeUp("12:00");
+        var squares = new List<(int, int)>();
+        game.Exchange.Attach(new AdHocComponent("squares", x => x.On<NpcEnteredTileEvent>(e => squares.Add((e.X, e.Y)))));
+        SetTime(game, "07:20");
+        Assert.True(PlayUntil(game, () => game.Members.Contains("Joe"), 5000 * frame, frame));
+
+        // All squares of his plan. On 34,17, where he turns, only for a moment: there he already opens the door
+        Assert.Equal([(31, 17), (32, 17), (33, 17), (34, 17), (34, 16), (34, 15), (34, 14), (34, 13), (34, 12), (33, 12)], squares.Take(10)); // Then the scene leads him
+        Assert.Equal([Arrival, DoorIsShut, DoorOpens, JoeJoins], ChainsOff(game));
+    }
+
+    /// <summary>After a rest nobody runs through everything he would have done</summary>
+    [GameDataFact]
+    public void AfterAJumpOfTheClockEverybodyTakesOneStep()
+    {
+        var game = WakeUp("12:00");
+        var squares = new List<(int, int)>();
+        SetTime(game, "06:00");
+        game.Run(0.1f);
+        game.Exchange.Attach(new AdHocComponent("squares", x => x.On<NpcEnteredTileEvent>(e => squares.Add((e.X, e.Y)))));
+        SetTime(game, "07:20");
+        game.Run(0.1f);
+        Assert.Equal([(31, 17)], squares);
+        SetTime(game, "06:00");
+        game.Run(0.1f);
+        Assert.Equal([(31, 17), (63, 21)], squares);
+        Assert.Equal([Arrival], ChainsOff(game));
+
+        // And those who walk about as they like
+        Raise(game, "teleport Map.Jirinaar 60 60 North 255 0");
+        game.Run(1);
+        var people = Enumerable.Range(0, game.State.Npcs.Count).Select(i => game.State.Npcs[i]).Where(x => x is { MovementType: NpcMovement.RandomWander, Id.IsNone: false }).ToList();
+        Assert.NotEmpty(people);
+        var before = people.Select(x => (x.MoveToX, x.MoveToY)).ToList();
+        game.Exchange.Raise(new SetTimeEvent { Time = game.State.Time.AddHours(8) }, null);
+        game.Exchange.Raise(new FastClockEvent(1), null);
+        Assert.All(people.Zip(before), x => Assert.True(Math.Abs(x.First.MoveToX - x.Second.MoveToX) <= 1 && Math.Abs(x.First.MoveToY - x.Second.MoveToY) <= 1));
+    }
+
+    [GameDataTheory]
+    [InlineData(0.02f, 0.02f)]
+    [InlineData(0.05f, 0.05f)]
+    [InlineData(5, 4 / 60.0f)]
+    public void AfterALongPictureTheClockGoesOnAsFarAsThoseWhoWalk(float frame, float counted)
+    {
+        var game = WakeUp("12:00");
+        var time = game.State.Time;
+        game.Exchange.Raise(new EngineUpdateEvent(frame), null);
+        Assert.Equal(counted * 187.5, (game.State.Time - time).TotalSeconds, 0.1);
+    }
+}

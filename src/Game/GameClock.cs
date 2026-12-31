@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using UAlbion.Api.Eventing;
 using UAlbion.Core;
 using UAlbion.Core.Events;
@@ -11,7 +12,8 @@ namespace UAlbion.Game;
 
 public class GameClock : ServiceComponent<IClock>, IClock
 {
-    const long TicksPerStep = GameTime.SecondsPerStep * System.TimeSpan.TicksPerSecond;
+    const int MaxTicksPerFrame = 4;
+    const long TicksPerStep = GameTime.SecondsPerStep * TimeSpan.TicksPerSecond;
     readonly List<(AlbionTaskCore Task, float ExpiryTimeSeconds)> _activeTimers = [];
     readonly SetTimeEvent _setTimeEvent = new();
     readonly CycleCacheEvent _cycleCacheEvent = new();
@@ -111,11 +113,14 @@ public class GameClock : ServiceComponent<IClock>, IClock
 
         if (IsRunning)
         {
+            var tickDurationSeconds = 1.0f / ReadVar(V.Game.Time.FastTicksPerSecond);
             var state = Resolve<IGameState>();
             if (state != null)
             {
                 var lastGameTime = state.Time;
-                var newGameTime = lastGameTime.AddSeconds(e.DeltaSeconds * ReadVar(GameTime.Speed(TryResolve<IMapManager>()?.Current?.MapType ?? MapType.TwoD)));
+                // After a picture that has taken long the clock of the game goes on no further than those who walk, see below. In the original the time
+                // goes by in pictures too. Otherwise people would skip the squares they come to in the meantime, and what happens there
+                var newGameTime = lastGameTime.AddSeconds(Math.Min(e.DeltaSeconds, MaxTicksPerFrame * tickDurationSeconds) * ReadVar(GameTime.Speed(TryResolve<IMapManager>()?.Current?.MapType ?? MapType.TwoD)));
                 _setTimeEvent.Time = newGameTime;
                 ((IComponent) state).Receive(_setTimeEvent, this);
 
@@ -126,9 +131,9 @@ public class GameClock : ServiceComponent<IClock>, IClock
                 // hitch silently dropped poison/fatigue/buff ticks). Count integer boundaries via
                 // floored absolute units; cap the catch-up so a debugger pause can't storm events.
                 const int MaxCatchup = 48;
-                int minuteBoundaries = (int)((long)(newGameTime - System.DateTime.MinValue).TotalMinutes - (long)(lastGameTime - System.DateTime.MinValue).TotalMinutes);
-                int hourBoundaries = (int)((long)(newGameTime - System.DateTime.MinValue).TotalHours - (long)(lastGameTime - System.DateTime.MinValue).TotalHours);
-                int stepBoundaries = (int)((newGameTime - System.DateTime.MinValue).Ticks / TicksPerStep - (lastGameTime - System.DateTime.MinValue).Ticks / TicksPerStep);
+                int minuteBoundaries = (int)((long)(newGameTime - DateTime.MinValue).TotalMinutes - (long)(lastGameTime - DateTime.MinValue).TotalMinutes);
+                int hourBoundaries = (int)((long)(newGameTime - DateTime.MinValue).TotalHours - (long)(lastGameTime - DateTime.MinValue).TotalHours);
+                int stepBoundaries = (int)((newGameTime - DateTime.MinValue).Ticks / TicksPerStep - (lastGameTime - DateTime.MinValue).Ticks / TicksPerStep);
                 int dayBoundaries = (newGameTime.Date - lastGameTime.Date).Days;
 
                 for (int i = 0; i < minuteBoundaries && i < MaxCatchup * 60; i++)
@@ -154,11 +159,9 @@ public class GameClock : ServiceComponent<IClock>, IClock
             }
 
             _elapsedTimeThisGameFrame += e.DeltaSeconds;
-            var tickDurationSeconds = 1.0f / ReadVar(V.Game.Time.FastTicksPerSecond);
-
             // If the game was paused for a while don't try and catch up
-            if (_elapsedTimeThisGameFrame > 4 * tickDurationSeconds)
-                _elapsedTimeThisGameFrame = 4 * tickDurationSeconds;
+            if (_elapsedTimeThisGameFrame > MaxTicksPerFrame * tickDurationSeconds)
+                _elapsedTimeThisGameFrame = MaxTicksPerFrame * tickDurationSeconds;
 
             while (_elapsedTimeThisGameFrame >= tickDurationSeconds && IsRunning)
             {
