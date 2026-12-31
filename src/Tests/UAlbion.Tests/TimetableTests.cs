@@ -204,4 +204,58 @@ public class TimetableTests
         Assert.False(game.Exchange.Resolve<IClock>().IsRunning);
         Assert.True(game.State.CanSave);
     }
+
+    /// <summary>What an older version has left behind: Joe is with Tom, and the door is shut for good</summary>
+    [GameDataFact]
+    public void TheDoorIsOpenInOlderSavedGames()
+    {
+        var asItShouldBe = WakeUp("12:00");
+        SetTime(asItShouldBe, "07:20");
+        Assert.True(PlayUntil(asItShouldBe, () => asItShouldBe.Members.Contains("Joe"), 60));
+        Assert.Equal(4, Changes(asItShouldBe).Count);
+
+        var game = WakeUp("12:00");
+        game.Do($"chain_off Set {JoeJoins}");
+        game.Do($"modify_npc_off Set {Joe}");
+        WalkToTheCorridor(game);
+        Assert.InRange(Party(game).Item2, 13, 16);
+
+        for (int i = 0; i < 2; i++) // Loaded, saved and loaded again
+        {
+            PartyRulesTests.WithSavedGame(game, () => game.Do($"load_game {PartyRulesTests.SaveSlot}"));
+            Assert.Equal([Arrival, DoorIsShut, DoorOpens, JoeJoins], ChainsOff(game));
+            Assert.Equal(Changes(asItShouldBe), Changes(game));
+        }
+
+        WalkToTheCorridor(game);
+        Assert.Equal((34, 20), Party(game));
+    }
+
+    [GameDataTheory]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, false, false)] // Joe hasn't come yet
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, true, false)] // He has come through the door
+    public void OnlyThoseWhoAreLockedInAreHelped(bool hasJoined, bool isGone, bool isOpen, bool isHelped)
+    {
+        var game = Begin();
+        SavedGame build(bool isOurs)
+        {
+            var save = new SavedGame { MapId = Ship, IsFlagPlaceKnown = isOurs };
+            save.SetChainDisabled(Ship, JoeJoins, hasJoined);
+            save.SetNpcDisabled(Ship, Joe, isGone);
+            save.SetChainDisabled(Ship, DoorIsShut, isOpen);
+            save.SetChainDisabled(Ship, DoorOpens, isOpen);
+            return save;
+        }
+
+        var ours = build(true);
+        Assert.Equal(isHelped, SickbayDoorRepair.Repair(ours, game.Assets) != null);
+        Assert.Equal(isHelped ? 4 : 0, ours.PermanentMapChanges.Count);
+        Assert.Null(SickbayDoorRepair.Repair(ours, game.Assets)); // Once is enough
+
+        var unknown = build(false); // Can be from the original
+        Assert.Null(SickbayDoorRepair.Repair(unknown, game.Assets));
+        Assert.Empty(unknown.PermanentMapChanges);
+    }
 }

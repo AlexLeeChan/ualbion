@@ -871,6 +871,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
+        if (SickbayDoorRepair.Repair(loaded, Assets) is { } door) // Looks whether there is a mark, the others can add it
+            Info(door);
         if (ChainChangeRepair.Repair(loaded, Assets) is { } chains) // First, as all of them look at the mark
             Info(chains);
         if (SpellNumberRepair.Repair(loaded, Assets, Resolve<ISpellManager>()) is { } spells)
