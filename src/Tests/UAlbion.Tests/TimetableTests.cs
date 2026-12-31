@@ -167,4 +167,41 @@ public class TimetableTests
         game.Exchange.Raise(new EngineUpdateEvent(frame), null);
         Assert.Equal(counted * 187.5, (game.State.Time - time).TotalSeconds, 0.1);
     }
+
+    static TriggerChainEvent Chain(HeadlessGame game, params IEvent[] events)
+    {
+        var map = game.Exchange.Resolve<IMapManager>().Current.MapId;
+        var nodes = events.Select((x, i) => new EventNode((ushort)i, x)).ToArray();
+        for (int i = 0; i < nodes.Length - 1; i++) nodes[i].Next = nodes[i + 1];
+        return new TriggerChainEvent(new ScriptEventSet(new ScriptId(AssetType.Script, 1), map.ToMapText(), nodes), 0, new EventSource(map, TriggerType.Default));
+    }
+
+    /// <summary>Somebody comes to a square in the middle of a scene, and what happens there is a scene as well. The original plays it at once and then goes on with the first one</summary>
+    [GameDataTheory]
+    [InlineData(1)]
+    [InlineData(10)]
+    [InlineData(30)] // With the last tick of the first one
+    public void ASceneInTheMiddleOfAScene(int tick)
+    {
+        var game = WakeUp("12:00");
+        int ticks = 0, first = 0, second = 0, begin = 0;
+        game.Exchange.Attach(new AdHocComponent("ticks", x => x.On<FastClockEvent>(_ =>
+        {
+            if (++ticks != tick)
+                return;
+
+            begin = ticks;
+            var inner = game.Exchange.RaiseA(Chain(game, new GameUpdateEvent(4), new GameUpdateEvent(4)), null);
+            inner.OnCompleted(() => second = ticks);
+        })));
+
+        game.Exchange.Raise(new StopClockEvent(), null);
+        var outer = game.Exchange.RaiseA(Chain(game, new GameUpdateEvent(10)), null);
+        outer.OnCompleted(() => first = ticks);
+        Assert.True(PlayUntil(game, () => first > 0, 10));
+        Assert.Equal(begin + 24, second); // 8 rounds of 3 ticks
+        Assert.Equal(54, first);
+        Assert.False(game.Exchange.Resolve<IClock>().IsRunning);
+        Assert.True(game.State.CanSave);
+    }
 }

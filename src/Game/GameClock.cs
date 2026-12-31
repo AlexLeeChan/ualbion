@@ -19,14 +19,20 @@ public class GameClock : ServiceComponent<IClock>, IClock
     readonly CycleCacheEvent _cycleCacheEvent = new();
     readonly FastClockEvent _fastClockEvent = new(1);
 
-    AlbionTaskCore _currentUpdate;
+    // An event chain that somebody sets off in the middle of a scene has a scene of its own, and the first one waits for it
+    readonly Stack<PendingUpdate> _updates = [];
     float _elapsedTimeThisGameFrame;
-    int _ticksRemaining;
     int _stoppedFrames;
     int _totalFastTicks;
     float _stoppedMs;
     bool _isRunning;
     bool _isOver;
+
+    sealed class PendingUpdate(int ticks)
+    {
+        public AlbionTaskCore Task { get; } = new("GameClock.GameUpdateEvent");
+        public int Ticks { get; set; } = ticks;
+    }
 
     public GameClock()
     {
@@ -43,8 +49,7 @@ public class GameClock : ServiceComponent<IClock>, IClock
         {
             _isOver = false;
             // Otherwise the clock of the next game would stop when the update is over
-            _currentUpdate = null;
-            _ticksRemaining = 0;
+            _updates.Clear();
             IsRunning = false;
         });
         OnAsync<WallClockTimerEvent>(StartTimer);
@@ -52,17 +57,16 @@ public class GameClock : ServiceComponent<IClock>, IClock
         OnAsync<GameUpdateEvent>(e =>
         {
             if (IsRunning) { Warn($"Ignoring {e} - clock paused"); return AlbionTask.CompletedTask; }
-            if (_currentUpdate != null) { Warn($"Ignoring {e} - already running another update event"); return AlbionTask.CompletedTask; }
 
             // Behind pictures and animations the map stands still (Script_MainLoop)
             if (_isOver || e.Cycles <= 0 || TryResolve<IVideoManager>() is { IsMapFrozen: true })
                 return AlbionTask.CompletedTask;
 
             GameTrace.Log.ClockUpdating(e.Cycles);
-            _currentUpdate = new AlbionTaskCore("GameClock.GameUpdateEvent");
-            _ticksRemaining = e.Cycles * ReadVar(V.Game.Time.FastTicksPerUpdate);
+            var update = new PendingUpdate(e.Cycles * ReadVar(V.Game.Time.FastTicksPerUpdate));
+            _updates.Push(update);
             IsRunning = true;
-            return _currentUpdate.UntypedTask;
+            return update.Task.UntypedTask;
         });
     }
 
@@ -182,20 +186,24 @@ public class GameClock : ServiceComponent<IClock>, IClock
 
     void RaiseTick()
     {
-        GameTrace.Log.FastTick(_totalFastTicks++);
-        Raise(_fastClockEvent);
-        if (_ticksRemaining <= 0)
+        _updates.TryPeek(out var update);
+        if (update is not { Ticks: <= 0 }) // Otherwise only somebody else had to come to an end first, see below
+        {
+            GameTrace.Log.FastTick(_totalFastTicks++);
+            Raise(_fastClockEvent);
+            if (update == null)
+                return;
+
+            update.Ticks--;
+        }
+
+        // Has this tick set off an event chain? Then whoever has asked for the update goes on when the chain is over and the clock runs again
+        if (update.Ticks > 0 || !IsRunning || !_updates.TryPeek(out var current) || current != update)
             return;
 
-        _ticksRemaining --;
-        if (_ticksRemaining > 0)
-            return;
-
+        _updates.Pop();
         IsRunning = false;
         GameTrace.Log.ClockUpdateComplete();
-
-        var currentUpdate = _currentUpdate;
-        _currentUpdate = null;
-        currentUpdate.Complete();
+        update.Task.Complete();
     }
 }
