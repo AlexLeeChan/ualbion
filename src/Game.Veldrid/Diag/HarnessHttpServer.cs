@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Core;
@@ -112,6 +113,26 @@ public sealed class HarnessHttpServer : Component, IDisposable
     int _switches;
     double _mostWork; // Of the thread of the game for one picture, in ms, since it was asked for last. Windows counts in steps of 15.6
 
+    (int Number, string Map, int Pictures, Usage Began, string Text) _load; // The last map: from the order to load it until its first two pictures are ready
+
+    void NotePicture(Usage now)
+    {
+        if (_load.Pictures is 0 or > 2)
+            return;
+
+        var (ms, use) = now.Since(_load.Began);
+        _load.Text += System.FormattableString.Invariant($"{(_load.Pictures == 1 ? "" : ",")}\"ms{_load.Pictures}\":{ms:0.0},\"use{_load.Pictures}\":\"{use}\"");
+        _load.Text += System.FormattableString.Invariant($",\"parts{_load.Pictures}\":{{") + string.Join(",", LoadTimes.End().Select(x => System.FormattableString.Invariant($"\"{x.Name}\":{x.Ms:0.0}"))) + "}";
+        if (_load.Pictures++ == 1)
+        {
+            LoadTimes.Begin();
+            _longestFrame = default;
+            _lastPresent = default;
+        }
+    }
+
+    string DescribeLoad() => $"{{\"number\":{_load.Number},\"map\":{JsonString(_load.Map)},\"isDone\":{(_load.Pictures > 2 ? "true" : "false")}{(string.IsNullOrEmpty(_load.Text) ? "" : "," + _load.Text)},{DescribeTimes().TrimEnd(',')}}}";
+
     string DescribeTimes()
     {
         var result = System.FormattableString.Invariant($"\"switchMs\":{_switch.Ms:0.0},\"switchUse\":\"{_switch.Text}\",\"switches\":{_switches},\"longestFrameMs\":{_longestFrame.Ms:0.0},\"longestUse\":\"{_longestFrame.Text}\",\"mostWork\":{_mostWork:0.0},");
@@ -148,10 +169,17 @@ public sealed class HarnessHttpServer : Component, IDisposable
         On<EngineUpdateEvent>(_ => Pump());
         On<UAlbion.Game.ToggleHdGraphicsEvent>(_ => (_switchBegan, _hasSwitched) = (Usage.Now(), false));
         On<PicturesChangedEvent>(_ => _hasSwitched = true);
+        On<UnloadMapEvent>(_ => // The first thing the map manager does
+        {
+            _load = (_load.Number + 1, "", 0, Usage.Now(), "");
+            LoadTimes.Begin();
+        });
+        On<MapInitEvent>(_ => (_load.Pictures, _load.Map) = (1, TryResolve<UAlbion.Game.IMapManager>()?.Current?.MapId.ToString())); // The next picture shows it
         On<PreSwapBuffersEvent>(_ =>
         {
             FulfillScreenshots();
             var now = Usage.Now();
+            NotePicture(now);
             if (_lastPresent.Time != 0 && now.Since(_lastPresent) is var frame)
             {
                 if (frame.Ms > _longestFrame.Ms) _longestFrame = frame;
@@ -282,6 +310,7 @@ public sealed class HarnessHttpServer : Component, IDisposable
         {
             case "GET /healthz":         WriteJson(ctx, Healthz()); break;
             case "GET /state":           WriteJson(ctx, BuildState()); break;
+            case "GET /load":            WriteJson(ctx, DescribeLoad()); break;
             case "GET /ui":              WriteJson(ctx, BuildUiTree()); break;
             case "GET /labyrinth":       WriteJson(ctx, BuildLabyrinthDump()); break;
             case "GET /collisionscan":   WriteJson(ctx, BuildCollisionScan()); break;

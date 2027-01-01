@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using UAlbion.Api;
 using UAlbion.Api.Visual;
 
@@ -146,7 +147,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
 
     /// <summary>Puts it together now, and not when somebody asks for it. For another thread, as long as nobody else has it</summary>
     /// <param name="token">Nobody wants it any more. It ends before the next layer, and whoever asks for the picture after all gets a whole one</param>
-    public void Prepare(CancellationToken token = default) => Rebuild(token);
+    public void Prepare(CancellationToken token = default) => Rebuild(1, token); // Its caller has several threads already
 
     public void RebuildAll() // Just for unit tests
     {
@@ -154,22 +155,25 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         Rebuild();
     }
 
-    void Rebuild(CancellationToken token = default)
+    static int ThreadCount => Math.Clamp(Environment.ProcessorCount / 2, 1, 8); // Somebody waits
+
+    void Rebuild(int threads = 0, CancellationToken token = default)
     {
         using var _ = PerfTracker.FrameEvent("6.1.2.1 Rebuild MultiTextures");
         if (!_isMetadataDirty)
             return;
 
+        using var part = LoadTimes.Of("walls and floors");
         bool isWhole = false;
         try
         {
-            RebuildAll(token);
+            RebuildAll(threads == 0 ? ThreadCount : threads, token);
             isWhole = true;
         }
         finally { _isMetadataDirty |= !isWhole; }
     }
 
-    void RebuildAll(CancellationToken token)
+    void RebuildAll(int threads, CancellationToken token)
     {
         RebuildLayout();
 
@@ -179,22 +183,28 @@ public class CompositedTexture : IReadOnlyTexture<uint>
             _texture = new ArrayTexture<uint>(Id, Name, Width, Height, _layerSizes.Count);
         }
 
-        foreach (var lsi in _logicalSubImages)
+        // Each has a layer of its own, so nobody gets in the way of another
+        var palette = Palette.Texture;
+        var layers = _logicalSubImages.SelectMany(x => Enumerable.Range(0, x.Frames).Select(i => (Image: x, Frame: i))).Where(x => _layerLookup.ContainsKey(new LayerKey(x.Image.Id, x.Frame))).ToList();
+        void rebuild((LogicalSubImage Image, int Frame) x)
         {
-            for (int i = 0; i < lsi.Frames; i++)
+            var (lsi, i) = x;
+            Span<uint> toBuffer = _texture.GetMutableLayerBuffer(_layerLookup[new LayerKey(lsi.Id, i)]).Buffer;
+            uint empty = lsi.IsAlphaTested ? 0 : 0xff000000;
+            if (lsi.Tint is { } tint) // Coloured glass
+                empty = palette.GetRegionBuffer(i % palette.Height).Buffer[tint] & 0xffffff | 0x80000000;
+            toBuffer.Fill(empty);
+            RebuildLayer(lsi, i, toBuffer, palette, empty);
+        }
+
+        if (threads > 1)
+            Parallel.ForEach(layers, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = token }, rebuild);
+        else
+            foreach (var layer in layers)
             {
                 token.ThrowIfCancellationRequested();
-                if (_layerLookup.TryGetValue(new LayerKey(lsi.Id, i), out var destinationLayer))
-                {
-                    Span<uint> toBuffer = _texture.GetMutableLayerBuffer(destinationLayer).Buffer;
-                    uint empty = lsi.IsAlphaTested ? 0 : 0xff000000;
-                    if (lsi.Tint is { } tint) // Coloured glass
-                        empty = Palette.Texture.GetRegionBuffer(i % Palette.Texture.Height).Buffer[tint] & 0xffffff | 0x80000000;
-                    toBuffer.Fill(empty);
-                    RebuildLayer(lsi, i, toBuffer, Palette.Texture, empty);
-                }
+                rebuild(layer);
             }
-        }
 
         // Only correct for all sub-images when they share one scale. The ones that do not are only used through texture coordinates.
         TextureScale.Set(this, _logicalSubImages.Max(x => x.Scale));

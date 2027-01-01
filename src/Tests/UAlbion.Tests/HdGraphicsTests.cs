@@ -50,15 +50,23 @@ public sealed class HdGraphicsTests : IDisposable
     sealed class HdFactAttribute : FactAttribute { public HdFactAttribute() { if (HdMods.Length == 0) Skip = "Needs the mods with HD pictures"; } }
     sealed class HdTheoryAttribute : TheoryAttribute { public HdTheoryAttribute() { if (HdMods.Length == 0) Skip = "Needs the mods with HD pictures"; } }
 
-    public HdGraphicsTests() => PictureStore.MemoryOfProgram = () => 500L << 20;
+    readonly Func<long> _rubbish = PictureStore.Rubbish;
+    readonly Func<bool> _isPcFull = PictureStore.IsPcFull;
+
+    /// <summary>What else runs on this PC, or has run in this program before, is not the business of these tests</summary>
+    public HdGraphicsTests() => (PictureStore.MemoryOfProgram, PictureStore.Rubbish, PictureStore.IsPcFull) = (() => 500L << 20, () => 0, () => false);
 
     public void Dispose()
     {
         PictureStore.MemoryOfProgram = () => Environment.WorkingSet;
+        PictureStore.Rubbish = _rubbish;
+        PictureStore.IsPcFull = _isPcFull;
+        UAlbion.Game.Assets.AssetCache.Now = () => DateTime.UtcNow;
         HeadlessGame.Mods = ["Albion"];
         HeadlessGame.IsHidden = null;
         HeadlessGame.Settings = null;
         HeadlessGame.Full = false;
+        HeadlessGame.IsReadingAhead = false;
         HeadlessGame.Random = null;
         if (GameDataFactAttribute.BasePath != null && Directory.Exists(MadeUpFolder))
             Directory.Delete(MadeUpFolder, true);
@@ -1004,6 +1012,30 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.True(program.Store.KeepsBoth);
     }
 
+    /// <summary>The graphics card is full, the memory isn't: pictures of former maps only go from the card, so nothing is read a second time</summary>
+    [HdFact]
+    public void AFullGraphicsCardDoesntEmptyTheMemory()
+    {
+        var opened = Watch();
+        var program = new Program(HdMods, true, memory: 100000);
+        Travel(program);
+        long all = program.Store.BytesOnCard;
+        HeadlessGame.IsReadingAhead = true;
+        program = new Program(HdMods, true, memory: 100000);
+        program.Game.Exchange.Attach(new Card(all / 2 * 3));
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        program.Prepare();
+        var before = Kept(program).Where(x => x.IsHd).ToList();
+        opened.Clear();
+        Travel(program);
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        Assert.True(program.Store.KeepsBoth);
+        Assert.InRange(program.Store.BytesOnCard, 1, all / 4 * 3);
+        Assert.Empty(opened.Where(x => x.Contains("HD_", StringComparison.Ordinal)));
+        Assert.Empty(before.Except(Kept(program)));
+        Assert.DoesNotContain(PicturesOf(program), x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0 && (bool)x.GetType().GetField("IsOnCard")!.GetValue(x)!);
+    }
+
     static long BytesOf(Program program)
     {
         return PicturesOf(program).Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
@@ -1037,7 +1069,7 @@ public sealed class HdGraphicsTests : IDisposable
 
         if (memory > 0) program.Prepare();
         Assert.Equal(System.Runtime.GCLatencyMode.Interactive, System.Runtime.GCSettings.LatencyMode);
-        program.Toggle();
+        if (!program.Mods.IsHd) program.Toggle(); // Otherwise it was quicker
         Assert.True(program.Mods.IsHd);
     }
 
@@ -1187,15 +1219,20 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.Equal(1, program.Toggle());
     }
 
-    /// <summary>Another game begins with its own pictures, whatever was kept or was being read for the last one</summary>
-    [HdFact]
-    public void AnotherGameBeginsAfresh()
+    /// <summary>Another game has the pictures that are there, as no game changes them, and whatever was being read for the last one doesn't get in its way</summary>
+    [HdTheory]
+    [InlineData("new_game Map.Jirinaar 45 54")]
+    [InlineData("synth_scenario jirinaar")]
+    public void AnotherGameBeginsAfresh(string another)
     {
+        var opened = Watch(); // Before the program, it only looks at the start who wants to know
         var program = new Program(HdMods, true, "Map.Jirinaar 45 54");
         program.Prepare();
+        Assert.Contains(opened, x => x.Contains("HD_3d", StringComparison.Ordinal));
         program.Do("new_game Map.TorontoBegin 31 76");
-        Assert.InRange(program.Store.MapCount, 0, 1);
-        program.Do("new_game Map.Jirinaar 45 54"); // In the middle of reading
+        opened.Clear();
+        program.Do(another); // In the middle of reading
+        Assert.DoesNotContain(opened, x => x.Contains("HD_3d", StringComparison.Ordinal));
         program.Prepare();
         program.Toggle();
         Assert.False(program.Mods.IsHd);
@@ -1313,8 +1350,11 @@ public sealed class HdGraphicsTests : IDisposable
 
         List<string> play(int locked)
         {
+            isLocked = false;
+            var program = new Program(HdMods, isHd, memory: memory); // Errors from before its first picture are lost
             isLocked = locked > 0;
-            var program = new Program(HdMods, isHd, "Map.Jirinaar 45 54", memory);
+            program.Do("new_game Map.Jirinaar 45 54");
+            for (byte n = 0; n < 96; n++) program.Game.Raise(new NpcOffEvent(n)); // They walk about
             if (memory > 0) program.Prepare();
             if (!isHd) program.Toggle();
             for (int i = 1; i <= 3; i++)
@@ -1325,7 +1365,7 @@ public sealed class HdGraphicsTests : IDisposable
                 if (locked > 0)
                 {
                     Assert.All(tried, x => Assert.True(x.Value == 1, $"{x.Key} {x.Value} times"));
-                    Assert.Equal(i == locked || isLocked, tried.Count > 0); // Those that were damaged, and nothing afterwards
+                    Assert.True((i == locked || isLocked) == tried.Count > 0, $"visit {i} of {locked}: {tried.Count} files"); // Those that were damaged, and nothing afterwards
                 }
             }
 
@@ -1408,4 +1448,368 @@ public sealed class HdGraphicsTests : IDisposable
             Assert.Empty(program.Game.Game.Observer.Errors);
         }
     }
+
+    // ---------------------------------------------------------------------------------------------------------------- Read ahead
+
+    static void WaitUntil(Program program, Func<bool> isDone, string what)
+    {
+        for (int i = 0; i < 12000 && !isDone(); i++) { program.Game.Frame(); Thread.Sleep(5); }
+        Assert.True(isDone(), $"{what}: {program.Store.StateAhead}");
+    }
+
+    static bool IsRead(Program program, IEnumerable<AssetId> ids) => ids.All(x => program.Mods.GetPicture(x, true) != null);
+    static List<AssetId> OfMap(Program program, MapId map)
+    {
+        var ahead = new PicturesAhead(program.Mods, program.Game.Exchange.Resolve<UAlbion.Api.IFileSystem>(), program.Game.Exchange.Resolve<IPathResolver>());
+        return ahead.Plan(map).TakeWhile(x => x.Id.Type is not (AssetType.CoreGfx or AssetType.Slab)).Select(x => x.Id).ToList();
+    }
+
+    /// <summary>The maps that this one leads to come first. Whoever goes there waits for no file, and the graphics card has nothing of them before</summary>
+    [HdFact]
+    public void WhereThisMapLeadsIsReadAhead()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var opened = Watch();
+        var program = new Program(["HD_3dWalls", "HD_3dFloors"], true, "Map.JirinaarTownHall 10 10");
+        var town = OfMap(program, Base.Map.Jirinaar);
+        Assert.True(town.Count > 30, $"{town.Count}");
+        WaitUntil(program, () => IsRead(program, town), "the town");
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "the rest");
+        program.Prepare();
+        Assert.NotEmpty(opened);
+        opened.Clear();
+        program.Do("teleport Map.Jirinaar 45 54 North 255 0");
+        Assert.Empty(opened);
+        Assert.Contains(program.Etm.Maps.Single().Pictures, x => x.Texture != null && x.Texture == program.Mods.GetPicture(town[0], true)?.Asset);
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>Two minutes of play: the cache lets go of whatever nobody has asked for and nobody else holds</summary>
+    static void LetTimePass(Program program)
+    {
+        for (int i = 1; i <= 2; i++)
+        {
+            var now = DateTime.UtcNow.AddMinutes(i);
+            UAlbion.Game.Assets.AssetCache.Now = () => now;
+            program.Game.Raise(new CycleCacheEvent());
+            for (int j = 0; j < 3; j++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        }
+
+        program.Game.Raise(new CycleCacheEvent());
+    }
+
+    static List<(AssetId Id, bool IsHd)> Kept(Program program) =>
+        [.. ((System.Collections.IDictionary)typeof(PictureStore).GetField("_pictures", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(program.Store)!).Keys.Cast<(AssetId, bool)>()];
+
+    /// <summary>Whatever the store keeps can still be found after minutes of play, whoever has read it: ahead, for this map, for the next one, or the game by itself</summary>
+    [HdTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatWasReadAheadIsStillThereAfterMinutes(bool isHd)
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var opened = Watch();
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        var (town, far) = (OfMap(program, Base.Map.Jirinaar), OfMap(program, Base.Map.Kenget));
+        var assets = program.Game.Exchange.Resolve<IAssetManager>();
+        program.Game.Exchange.Resolve<IPictureStore>().Fetch((UAlbion.Formats.Assets.Maps.BaseMapData)assets.LoadMap(Base.Map.Kenget));
+        var shown = town.Where(x => x.Type == AssetType.Wall).Take(3).ToList();
+        foreach (var id in shown) Assert.NotNull(assets.LoadTexture(id));
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        program.Prepare();
+        if (!isHd) program.Toggle();
+        var kept = Kept(program);
+        Assert.True(kept.Count(x => x.IsHd) > 1000, $"{kept.Count}");
+        Assert.All(shown, x => Assert.Contains((x, true), kept));
+        Assert.All(far, x => Assert.Contains((x, true), kept));
+
+        LetTimePass(program);
+        Assert.Empty(kept.Where(x => program.Mods.GetPicture(x.Id, x.IsHd) == null));
+        if (!isHd) program.Toggle();
+        opened.Clear();
+        program.Do("teleport Map.Jirinaar 45 54 North 255 0");
+        Assert.Empty(opened);
+        program.Prepare();
+        LetTimePass(program);
+        Assert.Empty(Kept(program).Where(x => program.Mods.GetPicture(x.Id, x.IsHd) == null)); // Those of a map that was shown too
+    }
+
+    /// <summary>A file is locked for a moment while it is read ahead, and the party goes to another map before the picture is taken. The one of the original only stands in for it until then</summary>
+    [HdFact]
+    public void ALockedPictureReadAheadIsTriedAgain()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        bool isLocked = true;
+        int hits = 0;
+        HidingFileSystem.IsDamaged = x =>
+        {
+            if (!Volatile.Read(ref isLocked) || !x.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !x.Contains("HD_3dWalls", StringComparison.Ordinal)) return false;
+            Interlocked.Increment(ref hits);
+            return true;
+        };
+        try
+        {
+            var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+            program.Prepare();
+            int before = Volatile.Read(ref hits); // Those of this map
+            System.Threading.Tasks.Task<PicturesAheadBatch> reading() => (System.Threading.Tasks.Task<PicturesAheadBatch>)typeof(PictureStore).GetField("_readingAhead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(program.Store);
+            bool isHalf(AssetId id, object picture) => ((ITexture)program.Mods.LoadOriginal(id)).Width == ((ITexture)picture).Width;
+            List<AssetId> damaged = [];
+            for (int i = 0; i < 20000 && damaged.Count == 0; i++)
+            {
+                program.Game.Frame();
+                Thread.Sleep(1);
+                if (Volatile.Read(ref hits) == before || reading() is not { } work) continue;
+                work.Wait();
+                damaged = [.. work.Result.Pictures.Where(x => x.AssetId.Type == AssetType.Wall && isHalf(x.AssetId, x.Asset)).Select(x => x.AssetId)];
+            }
+
+            Volatile.Write(ref isLocked, false);
+            Assert.NotEmpty(damaged); // Nobody has taken them yet
+            program.Do("load_map Map.TorontoBegin");
+            WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+            Assert.All(damaged, x => Assert.False(isHalf(x, program.Mods.GetPicture(x, true).Asset), $"{x}"));
+        }
+        finally { HidingFileSystem.IsDamaged = null; }
+    }
+
+    /// <summary>The party goes to another map while the last pictures of a plan are on their way. They, or the failure to read them, say nothing about the plan of the new map</summary>
+    [HdTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThePlanOfTheMapBeforeDoesntEndTheNewOne(bool isRead)
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var reading = typeof(PictureStore).GetField("_readingAhead", any)!;
+        WaitUntil(program, () => reading.GetValue(program.Store) is System.Threading.Tasks.Task, "a batch");
+        ((System.Threading.Tasks.Task)reading.GetValue(program.Store)).Wait();
+        typeof(PictureStore).GetMethod("BeginPlan", any)!.Invoke(program.Store, null); // As on a new map
+        reading.SetValue(program.Store, isRead
+            ? System.Threading.Tasks.Task.FromResult(new PicturesAheadBatch([], [], false, true))
+            : System.Threading.Tasks.Task.FromException<PicturesAheadBatch>(new IOException("only a test")));
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        Assert.DoesNotContain(OfMap(program, Base.Map.Jirinaar), x => program.Mods.GetPicture(x, true) == null);
+    }
+
+    /// <summary>While there is room, the pictures of this map come before anybody opens another map. Somebody could be waiting for them</summary>
+    [HdFact]
+    public void NoOtherMapIsReadBeforeThePicturesOfThisOne()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(PictureStore).GetMethod("BeginPlan", any)!.Invoke(program.Store, null);
+        typeof(PictureStore).GetField("_readingAhead", any)!.SetValue(program.Store, null);
+        for (int i = 0; i < 2000 && typeof(PictureStore).GetField("_readingAhead", any)!.GetValue(program.Store) == null; i++)
+        {
+            Assert.Null(typeof(PictureStore).GetField("_findingNear", any)!.GetValue(program.Store));
+            program.Game.Frame();
+            Thread.Sleep(1);
+        }
+
+        Assert.NotNull(typeof(PictureStore).GetField("_readingAhead", any)!.GetValue(program.Store));
+        WaitUntil(program, () => (bool)typeof(PictureStore).GetField("_isNearKnown", any)!.GetValue(program.Store)!, "the marks");
+        Assert.StartsWith("all", program.Store.StateAhead, StringComparison.Ordinal);
+    }
+
+    /// <summary>Most of the time of the first map was that .NET runs new loops slowly at first. No test can see that here, it has a program of its own</summary>
+    [Fact]
+    public void TheProgramDoesntBeginWithSlowLoops()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "src", "UAlbion", "UAlbion.csproj"))) root = root.Parent;
+        Assert.NotNull(root);
+        Assert.Contains("<TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>", File.ReadAllText(Path.Combine(root.FullName, "src", "UAlbion", "UAlbion.csproj")), StringComparison.Ordinal);
+    }
+
+    /// <summary>The memory of the whole PC is full, whoever has it: nothing more is read ahead, and what is there stays. On the next map it is tried again</summary>
+    [HdFact]
+    public void AFullPcStopsReadingAheadUntilTheNextMap()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        bool isFull = false;
+        PictureStore.IsPcFull = () => isFull;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("reading", StringComparison.Ordinal), "reading");
+        isFull = true;
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("no room", StringComparison.Ordinal), "no room");
+        var before = Kept(program);
+        Assert.InRange(before.Count(x => x.IsHd), 1, 1000);
+        isFull = false;
+        for (int i = 0; i < 300; i++) { program.Game.Frame(); Thread.Sleep(5); }
+        Assert.StartsWith("no room", program.Store.StateAhead, StringComparison.Ordinal); // Nobody asks all the time
+        Assert.Empty(before.Where(x => program.Mods.GetPicture(x.Id, x.IsHd) == null));
+
+        program.Do("load_map Map.TorontoBegin");
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>There is little memory: on every map of a journey the neighbours are there, or nothing is left that counts less. Also if the plan of the map before is still being worked at</summary>
+    [HdTheory]
+    [InlineData(1600, false)]
+    [InlineData(2048, false)]
+    [InlineData(2048, true)]
+    public void WithLittleMemoryTheNeighboursComeFirst(int limit, bool isHasty)
+    {
+        HeadlessGame.IsReadingAhead = true;
+        PictureStore.MemoryOfProgram = () => 0;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", limit);
+        PictureStore.MemoryOfProgram = () => (500L << 20) + BytesOf(program);
+        bool isOver() => program.Store.StateAhead.StartsWith("no room", StringComparison.Ordinal) || program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal);
+        WaitUntil(program, isOver, "the limit");
+        var field = typeof(PictureStore).GetField("_readingAhead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        int whole = 0;
+        foreach (var name in new[] { "Kenget", "JirinaarTownHall", "TorontoBegin", "Jirinaar", "HunterClanCellar", "Nakiridaani", "Kenget" })
+        {
+            if (isHasty) // Something far is being read at this moment
+            {
+                program.Do("load_map Map.TorontoBegin");
+                PictureStore.MemoryOfProgram = () => 0;
+                WaitUntil(program, () => field.GetValue(program.Store) is System.Threading.Tasks.Task<PicturesAheadBatch> { IsCompletedSuccessfully: true, Result: { IsNear: false, Pictures.Count: > 0, IsLast: false } } || isOver(), "something far");
+                PictureStore.MemoryOfProgram = () => (500L << 20) + BytesOf(program);
+            }
+
+            program.Do($"load_map Map.{name}");
+            program.Prepare();
+            WaitUntil(program, isOver, $"the limit on {name}");
+            var ahead = new PicturesAhead(program.Mods, program.Game.Exchange.Resolve<UAlbion.Api.IFileSystem>(), program.Game.Exchange.Resolve<IPathResolver>());
+            var near = ahead.FindNear(program.Game.Exchange.Resolve<IMapManager>().Current.MapId, CancellationToken.None).Result;
+            int missing = near.Count(x => program.Mods.GetPicture(x, true) == null);
+            int far = PicturesOf(program).Count(x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0 && !near.Contains(((AssetLoadResult)x.GetType().GetField("Picture")!.GetValue(x)!).AssetId));
+            Assert.True(missing == 0 || far == 0, $"{name}: {missing} of {near.Count} neighbours are missing, {far} far ones are there, {BytesOf(program) >> 20} MB {program.Store.StateAhead} {string.Join(" ", near.Where(x => program.Mods.GetPicture(x, true) == null).Take(30))}");
+            var wrong = PicturesOf(program).Where(x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0).Select(x => (Id: ((AssetLoadResult)x.GetType().GetField("Picture")!.GetValue(x)!).AssetId, IsNear: (bool)x.GetType().GetField("IsNear")!.GetValue(x)!)).Where(x => x.IsNear != near.Contains(x.Id)).ToList();
+            Assert.True(wrong.Count == 0, $"{name}: {wrong.Count} pictures have the wrong mark, the next one that needs room would throw away the wrong ones: {string.Join(" ", wrong.Take(10))}");
+            if (missing == 0) whole++;
+            Assert.InRange(BytesOf(program) >> 20, 0, limit);
+        }
+
+        Assert.True(whole > 0); // Otherwise it says nothing about the neighbours
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>A film runs or the menu is there, nobody has begun a game: it goes on all the same</summary>
+    [HdFact]
+    public void ReadingAheadNeedsNoGameAndAFilmDoesNotStopIt()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        PictureStore.MemoryOfProgram = () => 9000L << 20;
+        var program = new Program(HdMods, true);
+        Assert.Equal(0, CountAhead(program));
+        PictureStore.MemoryOfProgram = () => 500L << 20;
+        program.Do("load_map Map.Jirinaar"); // It asks again on every map
+        for (int i = 0; i < 600 && !program.Store.State.StartsWith("reading", StringComparison.Ordinal); i++) program.Game.Frame();
+        Assert.StartsWith("reading", program.Store.State); // What this map needs is on its way, and nobody takes it while the film runs. Everything else waited for that
+        _ = program.Game.Exchange.RaiseA(new PlayFilmEvent(Base.Video.Intro), null);
+        int before = CountAhead(program);
+        for (int i = 0; i < 3000 && CountAhead(program) < before + 50; i++) { program.Game.Frame(); Thread.Sleep(5); Assert.True(program.Game.Exchange.Resolve<IVideoManager>().IsFilmRunning); }
+        Assert.True(CountAhead(program) >= before + 50, program.Store.StateAhead);
+    }
+
+    /// <summary>While the player waits for a map nobody reads anything else</summary>
+    [HdFact]
+    public void WhoeverWaitsComesFirst()
+    {
+        var program = new Program(HdMods, true);
+        var ids = AssetMapping.Global.EnumerateAssetsOfType(AssetType.ItemGfx).Concat(AssetMapping.Global.EnumerateAssetsOfType(AssetType.Slab)).Where(program.Mods.IsInHd).Take(2).ToList();
+        Assert.NotEmpty(ids);
+        program.Game.Exchange.Raise(new UnloadMapEvent(), null);
+        var quiet = program.Mods.ReadPictures(true, ids, true, CancellationToken.None);
+        Assert.Equal(ids.Count, program.Mods.ReadPictures(true, ids, false, CancellationToken.None).Result.Count);
+        Assert.False(quiet.Wait(300));
+        program.Game.Exchange.Raise(new EngineUpdateEvent(0.01f), null);
+        Assert.True(quiet.Wait(30000));
+        Assert.Equal(ids.Count, quiet.Result.Count);
+    }
+
+    static int CountAhead(Program program) => PicturesOf(program).Count(x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0);
+
+    /// <summary>With little memory nothing is read ahead, and with a little more what is near counts more than what is far. The game goes on in any case</summary>
+    [HdFact]
+    public void ReadingAheadKeepsToTheLimit()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        PictureStore.MemoryOfProgram = () => 0;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 1200);
+        PictureStore.MemoryOfProgram = () => (500L << 20) + BytesOf(program);
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("no room", StringComparison.Ordinal), "the limit");
+        Assert.True(CountAhead(program) > 20);
+        Assert.InRange(BytesOf(program) >> 20, 50, 700);
+
+        // Far away. What it leads to is read now, and others have gone for it
+        program.Do("teleport Map.Kenget 20 20 North 255 0");
+        var near = OfMap(program, program.Game.Exchange.Resolve<IMapManager>().Current.MapId);
+        program.Prepare();
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("no room", StringComparison.Ordinal), "the limit after the journey");
+        Assert.True(IsRead(program, near));
+        Assert.InRange(BytesOf(program) >> 20, 50, 700);
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
+    /// <summary>What a map shows is fetched by several threads if nobody has it yet. It is the same as if it had been read one after the other</summary>
+    [HdFact]
+    public void AMapThatIsNotThereYetIsFetched()
+    {
+        var program = new Program(HdMods, true, memory: 0);
+        var town = OfMap(program, Base.Map.Jirinaar);
+        Assert.False(IsRead(program, town));
+        program.Game.Exchange.Resolve<IPictureStore>().Fetch((UAlbion.Formats.Assets.Maps.BaseMapData)program.Game.Exchange.Resolve<IAssetManager>().LoadMap(Base.Map.Jirinaar));
+        var needed = town.Where(x => x.Type is AssetType.Wall or AssetType.WallOverlay or AssetType.Floor or AssetType.Object3D).ToList();
+        Assert.True(needed.Count > 20);
+        Assert.True(IsRead(program, needed));
+    }
+
+    /// <summary>And the map asks for that. Otherwise the thread of the game would read them alone, one after the other</summary>
+    [HdFact]
+    public void AMapFetchesItsPictures()
+    {
+        var threads = new HashSet<int>();
+        HeadlessGame.IsHidden = x =>
+        {
+            if (x.Contains("HD_3dWalls", StringComparison.Ordinal) && x.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) lock (threads) threads.Add(Environment.CurrentManagedThreadId);
+            return false;
+        };
+        var program = new Program(HdMods, true, memory: 0); // So nobody reads anything beside the game
+        threads.Clear();
+        program.Do("load_map Map.Jirinaar");
+        Assert.True(threads.Count > 1, $"{threads.Count}");
+    }
+
+    /// <summary>For the fields of the original it looks for hundreds of sheets and maps of dungeons that don't exist. Once is enough</summary>
+    [GameDataFact]
+    public void TheAutosaveLooksOnlyOnce()
+    {
+        int files = 0;
+        HeadlessGame.IsHidden = _ => { Interlocked.Increment(ref files); return false; };
+        var program = new Program([], false);
+        int save() { int before = Volatile.Read(ref files); program.Do($"save_game {PartyRulesTests.SaveSlot} test"); return Volatile.Read(ref files) - before; }
+        try
+        {
+            save();
+            int again = save();
+            Assert.InRange(again, 0, 100);
+        }
+        finally
+        {
+            var path = program.Game.Exchange.Resolve<IPathResolver>().ResolvePath($"$(SAVES)/SAVE.{PartyRulesTests.SaveSlot}");
+            foreach (var x in new[] { "", ".words", ".png", ".time" }) File.Delete(path + x);
+        }
+    }
+
+    [Fact]
+    public void TheNearestMapsComeFirst()
+    {
+        MapId map(int x) => new(AssetType.Map, x);
+        var next = new Dictionary<MapId, MapId[]> { [map(1)] = [map(2), map(3), MapId.None], [map(2)] = [map(1), map(4)], [map(3)] = [map(4), map(5)], [map(4)] = [], [map(5)] = [map(1)] };
+        Assert.Equal([(map(1), 0), (map(2), 1), (map(3), 1), (map(4), 2), (map(5), 2)], PicturesAhead.ByDistance(map(1), x => next[x]));
+    }
+
+    [Theory]
+    [InlineData(2, 1024)]
+    [InlineData(8, 2048)]
+    [InlineData(16, 4096)]
+    [InlineData(64, 6144)]
+    public void SmallerComputersKeepLess(long gigabytes, int expected) => Assert.Equal(expected, PictureStore.AutomaticLimit(gigabytes << 30));
 }

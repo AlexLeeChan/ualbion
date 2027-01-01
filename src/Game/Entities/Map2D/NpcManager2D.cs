@@ -28,7 +28,8 @@ class NpcManager2D : Component
     readonly LogicalMap2D _logicalMap;
     readonly Container _sceneObjects;
     readonly Npc2D[] _npcs;
-    long _lastStep = -1;
+    long _step; // The one that everybody is taking
+    bool _isArriving; // Not all of them have looked yet what there is where the step begins
 
     public NpcManager2D(LogicalMap2D logicalMap2D, Container sceneObjects)
     {
@@ -87,31 +88,56 @@ class NpcManager2D : Component
         var time = state.Time;
         int pause = state.MonsterPause;
         long now = time.Ticks / TicksPerStep;
-        int passed = _lastStep < 0 ? 0 : (int)Math.Clamp(now - _lastStep, 0, StepsPerDay - 1);
-        _lastStep = now;
-        for (int i = passed - 1; i >= 0; i--)
+        foreach (var npc in _npcs)
+            if (npc != null && !_isArriving) // Otherwise it is still the same moment
+                npc.IsOnNewSquare = false; // Of all of them, before the first one looks who stands where he comes to
+
+        // While somebody plays, the clock never skips a step. When it was set, or after a rest, it is a single step all the same: nobody runs through
+        // all that he would have done meanwhile, and those with a daily plan are at once where they have to be at the new time
+        if (now != _step)
+        {
+            _step = now;
             foreach (var npc in _npcs)
-                if (npc is { IsActive: true } && (i == 0 || !npc.HasPath)) // After a rest nobody is so many squares further on his round trip
-                    npc.BeginStep(StepOfDay(now - i), pause);
+                if (npc is { IsActive: true })
+                    npc.BeginStep(StepOfDay(now), pause);
+
+            // At first everybody is exactly where the last step has led him, as in the original, where a picture always falls on that moment.
+            // Whoever comes to a square from the west or north and leaves it to the west or north is there at no other time, see Npc2D.Place
+            foreach (var npc in _npcs)
+                if (npc is { IsActive: true })
+                    npc.Arrive();
+            _isArriving = true;
+        }
+
+        // When one of them begins a talk or a fight, it is the turn of the others as soon as the clock runs again, and nobody goes on before. Whoever has had his turn doesn't get another
+        if (_isArriving)
+        {
+            if (!React(pause))
+                return;
+            _isArriving = false;
+        }
 
         float progress = (float)(time.Ticks % TicksPerStep) / TicksPerStep;
         foreach (var npc in _npcs)
-        {
-            if (npc is not { IsActive: true })
-                continue;
+            if (npc is { IsActive: true })
+                npc.Move(progress);
 
-            npc.IsOnNewSquare = false; // Of all of them, before the first one looks who stands where he comes to
-            npc.Move(progress);
-        }
+        React(pause);
+    }
 
+    /// <returns>False when a fight or a talk has begun, or the map is over. The others have to wait</returns>
+    bool React(int pause)
+    {
         foreach (var npc in _npcs)
         {
-            if (!IsSubscribed || !Resolve<IClock>().IsRunning) // A fight or a talk has begun, the others have to wait
-                return;
+            if (!IsSubscribed || !Resolve<IClock>().IsRunning)
+                return false;
 
             if (npc is { IsActive: true })
                 npc.React(pause);
         }
+
+        return IsSubscribed && Resolve<IClock>().IsRunning;
     }
 
     static int StepOfDay(long step) => (int)(step % StepsPerDay);
@@ -187,6 +213,7 @@ class NpcManager2D : Component
     {
         var game = Resolve<IGameState>();
         bool initialise = game.MapIdForNpcs != _logicalMap.Id;
+        _step = game.Time.Ticks / TicksPerStep;
 
         for (var index = 0; index < _logicalMap.Npcs.Count; index++)
         {

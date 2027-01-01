@@ -37,7 +37,7 @@ public sealed class AssetLocator : ServiceComponent<IAssetLocator>, IAssetLocato
             return metaLoader.Serdes(null, null, context);
         }
 
-        using ISerdes s = Search(pathResolver, context, annotationWriter, filesSearched);
+        using ISerdes s = Find(pathResolver, context, annotationWriter, filesSearched);
         if (s == null)
             return null;
 
@@ -48,7 +48,14 @@ public sealed class AssetLocator : ServiceComponent<IAssetLocator>, IAssetLocato
         if (loader == null)
             throw new InvalidOperationException($"Could not instantiate loader \"{context.Node.Loader}\" required by asset {context.AssetId}");
 
+        using var _ = LoadTimes.Of("decoding");
         return loader.Serdes(null, s, context);
+    }
+
+    ISerdes Find(IPathResolver pathResolver, AssetLoadContext context, TextWriter annotationWriter, List<string> filesSearched)
+    {
+        using var _ = LoadTimes.Of("reading");
+        return Search(pathResolver, context, annotationWriter, filesSearched);
     }
 
     ISerdes Search(IPathResolver pathResolver, AssetLoadContext context, TextWriter annotationWriter, List<string> filesSearched)

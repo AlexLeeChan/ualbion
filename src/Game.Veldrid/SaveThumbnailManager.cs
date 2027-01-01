@@ -2,6 +2,7 @@ using System;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
+using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Core.Events;
@@ -73,6 +74,7 @@ public class SaveThumbnailManager : Component
         if (TryResolve<IGameState>()?.CanSave == false)
             return;
 
+        using var _ = LoadTimes.Of("picture of the saved game");
         Capture(); // Saved while one walks: it is still there
         Image<Bgra32> snapshot;
         lock (_lock)

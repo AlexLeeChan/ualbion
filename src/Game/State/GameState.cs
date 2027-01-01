@@ -709,7 +709,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     AlbionTask NewGame(MapId mapId, ushort x, ushort y)
     {
         EndSession();
-        Raise(new ReloadAssetsEvent()); // Make sure we don't end up with cached assets from the last game.
+        Raise(new ReloadAssetsEvent { KeepsPictures = true }); // Make sure we don't end up with cached assets from the last game.
         _game = new SavedGame
         {
             MapId = mapId,
@@ -762,7 +762,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     async AlbionTask BuildSyntheticScenarioCore(SyntheticScenario spec)
     {
         EndSession();
-        Raise(new ReloadAssetsEvent());
+        Raise(new ReloadAssetsEvent { KeepsPictures = true });
         _game = new SavedGame
         {
             MapId = spec.Map,
@@ -871,6 +871,8 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         if (loaded == null)
             return AlbionTask.CompletedTask;
 
+        if (SickbayDoorRepair.Repair(loaded, Assets) is { } door) // Looks whether there is a mark, the others can add it
+            Info(door);
         if (ChainChangeRepair.Repair(loaded, Assets) is { } chains) // First, as all of them look at the mark
             Info(chains);
         if (SpellNumberRepair.Repair(loaded, Assets, Resolve<ISpellManager>()) is { } spells)
@@ -1086,6 +1088,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     }
 
     // Things we work out again after loading, but which the original expects to find in the file
+    readonly HashSet<AssetId> _notInOriginal = []; // Looking for all of them takes several pictures of the game, and it saves on every map
     void FillInOriginalFields()
     {
         var members = _party.StatusBarOrder.Select(x => x.Id).ToList();
@@ -1117,18 +1120,21 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         for (int id = 1; id < 300; id++)
         {
             var sheetId = new SheetId(AssetType.PartySheet, id);
-            if (!_game.Sheets.ContainsKey(sheetId) && Assets.LoadSheet(sheetId) is { } sheet)
-                _game.Sheets[sheetId] = sheet;
+            if (_game.Sheets.ContainsKey(sheetId) || _notInOriginal.Contains(sheetId))
+                continue;
+
+            if (Assets.LoadSheet(sheetId) is { } sheet) _game.Sheets[sheetId] = sheet;
+            else _notInOriginal.Add(sheetId);
         }
 
         for (int id = 100; id < 400; id++)
         {
             var automapId = new AutomapId(id);
-            if (_game.Automaps.TryGetValue(automapId, out var bytes) && bytes.Length > 0)
+            if (_game.Automaps.TryGetValue(automapId, out var bytes) && bytes.Length > 0 || _notInOriginal.Contains(automapId))
                 continue;
 
-            if (Assets.LoadAutomap(automapId) is { } automap)
-                _game.Automaps[automapId] = automap.AsBytes;
+            if (Assets.LoadAutomap(automapId) is { } automap) _game.Automaps[automapId] = automap.AsBytes;
+            else _notInOriginal.Add(automapId);
         }
     }
 
@@ -1182,7 +1188,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         var npcMapType = TryResolve<IMapManager>()?.Current?.MapType ?? UAlbion.Formats.Assets.Maps.MapType.TwoD;
         var path = IdToPath(id);
         SafeWriting how;
-        try { how = WriteSave(disk, path, spellManager, npcMapType); }
+        try
+        {
+            using var _ = LoadTimes.Of("saving");
+            how = WriteSave(disk, path, spellManager, npcMapType);
+        }
         catch (Exception ex) when (!UAlbion.Core.CoreUtil.IsCriticalException(ex)) // What was there before still is, or a copy of this one
         {
             Error($"The game could not be saved in place {id}: {ex.Message}");

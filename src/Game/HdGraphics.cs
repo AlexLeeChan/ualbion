@@ -24,10 +24,11 @@ public sealed class HdGraphics : GameComponent
     float _remaining; // Of the result
     float _waited;
 
-    public HdGraphics()
+    /// <param name="isReadingAhead">All HD pictures of the game, beside it, from the start of the program on</param>
+    public HdGraphics(bool isReadingAhead = false)
     {
         AttachChild(_sign);
-        _store = AttachChild(new PictureStore());
+        _store = AttachChild(new PictureStore { IsReadingAhead = isReadingAhead });
         On<ToggleHdGraphicsEvent>(_ =>
         {
             if (TryResolve<IModApplier>()?.HasHd != true)
@@ -46,7 +47,7 @@ public sealed class HdGraphics : GameComponent
     /// <summary>The next switch works at once</summary>
     public bool IsReady => _store.IsReady;
 
-    public string Describe() => FormattableString.Invariant($"{_store.MapCount} maps, {_store.BytesOnCard >> 20} MB on the graphics card {_store.State}");
+    public string Describe() => FormattableString.Invariant($"{_store.MapCount} maps, {_store.BytesOnCard >> 20} MB on the graphics card {_store.State} | ahead {_store.StateAhead}");
 
     void Update(float seconds)
     {

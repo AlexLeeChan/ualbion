@@ -72,13 +72,8 @@ public class DungeonMap : GameComponent, IMap
             if (_labyrinthData == null)
                 return;
 
-            foreach (var wall in _labyrinthData.Walls.Where(x => x != null))
-                foreach (var id in wall.Overlays.Select(x => (AssetId)x.SpriteId).Prepend(wall.SpriteId))
-                    e.Ids.Add(id);
-            foreach (var floor in _labyrinthData.FloorAndCeilings.Where(x => x != null)) e.Ids.Add((AssetId)floor.SpriteId);
-            foreach (var thing in _labyrinthData.Objects.Where(x => x != null)) e.Ids.Add((AssetId)thing.Id);
-            e.Ids.Add((AssetId)_labyrinthData.BackgroundId);
-            if (e.IsAnnounced) MapPictures.AddFights(e, _mapData, Assets);
+            MapPictures.Add(e.Ids, _labyrinthData);
+            if (e.IsAnnounced) MapPictures.AddFights(e.Ids, _mapData, Assets.LoadMonsterGroup, Assets.LoadSheet);
         });
         On<PrepareMapPicturesEvent>(_ =>
         {

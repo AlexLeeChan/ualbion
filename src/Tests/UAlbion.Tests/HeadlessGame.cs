@@ -39,6 +39,8 @@ sealed class HeadlessGame
     static bool _isInitialised;
     /// <summary>With everything that Albion.cs has: every screen with its own bar, the real menu, sound, clock, compass, eye and autosave</summary>
     public static bool Full { get; set; }
+    /// <summary>All HD pictures are read beside the game, as in the program</summary>
+    public static bool IsReadingAhead { get; set; }
 
     /// <summary>
     /// Where the games of the tests look for settings. Nothing is there, so they have the usual ones: with the settings of whoever plays on
@@ -92,7 +94,7 @@ sealed class HeadlessGame
         State = new GameState();
         Observer = new TestObserver(!isComplete);
         Maps = isComplete ? null : new TestMapManager();
-        if (Full) Exchange.Attach(new HoverKeeper()).Attach(new HdGraphics());
+        if (Full) Exchange.Attach(new HoverKeeper()).Attach(new HdGraphics(IsReadingAhead));
         Exchange
             .Register<ICommonColors>(new CommonColors())
             .Register<IBatchManager<SpriteKey, SpriteInfo>>(new BatchManager<SpriteKey, SpriteInfo>(static (key, f) => f.CreateSpriteBatch(key)))

@@ -4,8 +4,10 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Game.Events;
 using static System.FormattableString;
 
@@ -29,6 +31,9 @@ public class AssetCache : Component
     readonly Dictionary<string, Dictionary<AssetId, Entry>> _langCache = [];
     readonly Dictionary<AssetId, Entry> _cache = [];
     readonly Dictionary<AssetId, Entry> _others = []; // Of the other set, HD or not, without any language
+
+    /// <summary>Tests say something else</summary>
+    public static Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
 
     public AssetCache()
     {
@@ -55,8 +60,7 @@ public class AssetCache : Component
                     }
                 }
 
-                var utcNow = DateTime.UtcNow;
-                var threshold = utcNow.AddSeconds(30);
+                var threshold = Now().AddSeconds(-30); // Whatever has been used since stays
 
                 Cycle(_cache, threshold);
                 Cycle(_others, threshold);
@@ -78,13 +82,14 @@ public class AssetCache : Component
             }
         });
 
-        On<ReloadAssetsEvent>(_ =>
+        On<ReloadAssetsEvent>(e =>
         {
             lock (_syncRoot)
             {
-                _cache.Clear();
-                _others.Clear();
-                _langCache.Clear();
+                static bool isPicture(Entry x) => (x.Strong ?? x.Weak.Target as AssetLoadResult)?.Asset is ITexture or ITileGraphics;
+                foreach (var cache in _langCache.Values.Append(_cache).Append(_others))
+                    foreach (var id in cache.Where(x => !e.KeepsPictures || !isPicture(x.Value)).Select(x => x.Key).ToList())
+                        cache.Remove(id);
             }
         });
 
@@ -179,7 +184,7 @@ public class AssetCache : Component
     public void AddOther(AssetLoadResult result)
     {
         lock (_syncRoot)
-            _others[result.AssetId] = new Entry { LastAccessed = DateTime.UtcNow, Strong = result, Weak = new WeakReference(result) };
+            _others[result.AssetId] = new Entry { LastAccessed = Now(), Strong = result, Weak = new WeakReference(result) };
     }
 
     public void ClearOthers()
@@ -226,23 +231,18 @@ public class AssetCache : Component
             if (cache == null || !cache.TryGetValue(key, out var entry))
                 return null;
 
-            entry.LastAccessed = DateTime.UtcNow;
+            entry.LastAccessed = Now();
             return entry.Strong ?? (AssetLoadResult)entry.Weak.Target;
         }
     }
 
-    public void Add(AssetId id, string language, object asset, AssetNode node)
+    public void Add(AssetId id, string language, object asset, AssetNode node) => Add(new AssetLoadResult(id, asset, node), language);
+
+    /// <summary>Whoever holds this object keeps it in here as well, however long nobody asks for it</summary>
+    public void Add(AssetLoadResult result, string language)
     {
+        ArgumentNullException.ThrowIfNull(result);
         lock (_syncRoot)
-        {
-            var cache = GetOrAddCache(language);
-            var loadResult = new AssetLoadResult(id, asset, node);
-            cache[id] = new Entry
-            {
-                LastAccessed = DateTime.UtcNow,
-                Strong = loadResult,
-                Weak = new WeakReference(loadResult)
-            };
-        }
+            GetOrAddCache(language)[result.AssetId] = new Entry { LastAccessed = Now(), Strong = result, Weak = new WeakReference(result) };
     }
 }

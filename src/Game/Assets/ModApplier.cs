@@ -121,10 +121,11 @@ public class ModApplier : GameComponent, IModApplier
         return Task.Run(IReadOnlyDictionary<AssetId, AssetLoadResult> () =>
         {
             // Enough to be five times as quick as one after the other, and the game has the rest
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4), CancellationToken = token };
+            var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, isQuiet ? 4 : 8), CancellationToken = token };
             var result = new ConcurrentDictionary<AssetId, AssetLoadResult>();
             Parallel.ForEach(wanted.Where(IsInHd).Distinct(), options, id => QuietWork.Do(isQuiet, () =>
             {
+                if (isQuiet) QuietWork.WaitWhilePaused(token);
                 try
                 {
                     if (LoadAssetInternal(id, null, isHd: isHd) is { Asset: not null and not Exception } picture)
@@ -168,7 +169,7 @@ public class ModApplier : GameComponent, IModApplier
     public void AddPicture(AssetLoadResult picture, bool isHd)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        if (isHd == IsHd) _assetCache.Add(picture.AssetId, null, picture.Asset, picture.Node);
+        if (isHd == IsHd) _assetCache.Add(picture, null);
         else _assetCache.AddOther(picture);
     }
 
@@ -323,7 +324,11 @@ public class ModApplier : GameComponent, IModApplier
                 if (unfit.Count > 0)
                     Info($"[Language] {id}: {unfit.Count} texts are not corrected, as they are others than in the edition that was corrected: {TextPatch.DescribeNumbers(unfit)}");
             }
-            else asset = patch.Apply(asset);
+            else
+            {
+                using (LoadTimes.Of("painting"))
+                    asset = patch.Apply(asset);
+            }
         }
 
         // The editions of the original don't have all the same texts. A set of another edition is complete, but a few texts of it can be missing

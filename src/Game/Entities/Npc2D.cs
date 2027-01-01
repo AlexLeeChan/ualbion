@@ -228,6 +228,23 @@ public class Npc2D : GameComponent
         }
 
         var old = new Vector2(_state.PixelX, _state.PixelY);
+        Place(progress);
+        bool hasMoved = old != new Vector2(_state.PixelX, _state.PixelY);
+        if (hasMoved || (_mapData.Flags & MapNpcFlags.Unk5) != 0)
+            _state.MovementTick++;
+
+        SyncSprite();
+    }
+
+    /// <summary>To the square where the step begins</summary>
+    internal void Arrive()
+    {
+        if (!IsLedByScript)
+            Place(0);
+    }
+
+    void Place(float progress)
+    {
         if (_state is { OldX: 0, OldY: 0 } or { MoveToX: 0, MoveToY: 0 })
         {
             (_state.PixelX, _state.PixelY) = (0, 0);
@@ -241,11 +258,6 @@ public class Npc2D : GameComponent
         // Whoever goes to the west or north counts for the next square from the start, the others when they arrive
         _state.X = (ushort)(_state.PixelX / _moveSettings.TileWidth);
         _state.Y = (ushort)(_state.PixelY / _moveSettings.TileHeight);
-        bool hasMoved = old != new Vector2(_state.PixelX, _state.PixelY);
-        if (hasMoved || (_mapData.Flags & MapNpcFlags.Unk5) != 0)
-            _state.MovementTick++;
-
-        SyncSprite();
     }
 
     void FollowScript()

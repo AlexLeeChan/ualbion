@@ -96,6 +96,8 @@ public class MapManager : GameServiceComponent<IMapManager>, IMapManager
         if (mapData == null)
             return null;
 
+        if (mapData is BaseMapData map)
+            TryResolve<IPictureStore>()?.Fetch(map);
         var scene3d = Resolve<ISceneManager>().GetScene(SceneId.World3D);
 
         return mapData switch

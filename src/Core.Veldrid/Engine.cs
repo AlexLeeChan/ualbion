@@ -80,6 +80,7 @@ public sealed class Engine : ServiceComponent<IVeldridEngine, IEngine>, IVeldrid
         On<SetBackendEvent>(e => _newBackend = e.Value);
         On<GarbageCollectionEvent>(e =>
         {
+            using var _ = LoadTimes.Of("collecting garbage");
             if (!e.IsThorough)
             {
                 GC.Collect();
