@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -43,6 +44,9 @@ public readonly record struct PictureColours(IPalette Palette, MapId Map)
         yield return on(Base.Map.Unnamed9, (Base.Palette)14, (MapObjectId)Base.DungeonObject.Stalagmactite);
     }
 
+    /// <summary>It is shown with the palette of the map. Monsters have that of the fight</summary>
+    public static bool DependsOnMap(AssetId id) => id.Type is AssetType.Wall or AssetType.WallOverlay or AssetType.Floor or AssetType.Object3D or AssetType.BackgroundGfx;
+
     public static bool IsSpoiled(AssetId picture, MapId map, PaletteId palette) => Spoiled.Contains((picture, map, palette));
     public static IReadOnlyCollection<(AssetId Picture, MapId Map, PaletteId Palette)> AllSpoiled => Spoiled;
 
@@ -58,6 +62,7 @@ public readonly record struct PictureColours(IPalette Palette, MapId Map)
     public static void Prepare(IEnumerable<(ITexture Picture, PictureColours Colours)> pictures, bool isQuiet, CancellationToken token)
     {
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, isQuiet ? 4 : 8), CancellationToken = token };
-        Parallel.ForEach(pictures.Where(x => x.Colours.Palette != null && x.Picture is PaletteShadedTexture), options, x => QuietWork.Do(isQuiet, () => x.Colours.Of(x.Picture)));
+        var wanted = Partitioner.Create(pictures.Where(x => x.Colours.Palette != null && x.Picture is PaletteShadedTexture), EnumerablePartitionerOptions.NoBuffering); // In this order
+        Parallel.ForEach(wanted, options, x => QuietWork.Do(isQuiet, () => x.Colours.Of(x.Picture)));
     }
 }

@@ -41,7 +41,7 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
     public bool HasHd => false;
     public bool IsHd => false;
     public bool IsInHd(AssetId id) => false;
-    public System.Threading.Tasks.Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, System.Threading.CancellationToken token) => throw new NotImplementedException();
+    public System.Threading.Tasks.Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, System.Threading.CancellationToken token, System.Action<AssetLoadResult> afterwards = null) => throw new NotImplementedException();
     public void SwitchHd(bool isHd) { }
     public AssetLoadResult GetPicture(AssetId id, bool isHd) => null;
     public void AddPicture(AssetLoadResult picture, bool isHd) { }

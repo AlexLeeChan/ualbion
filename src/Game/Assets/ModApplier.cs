@@ -115,7 +115,7 @@ public class ModApplier : GameComponent, IModApplier
     public bool IsHd { get; private set; }
     public bool IsInHd(AssetId id) => _hdMods.Any(x => x.AssetConfig.GetAssetInfo(id).Any());
 
-    public Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token)
+    public Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token, Action<AssetLoadResult> afterwards = null)
     {
         var wanted = ids.ToList();
         return Task.Run(IReadOnlyDictionary<AssetId, AssetLoadResult> () =>
@@ -129,7 +129,10 @@ public class ModApplier : GameComponent, IModApplier
                 try
                 {
                     if (LoadAssetInternal(id, null, isHd: isHd) is { Asset: not null and not Exception } picture)
+                    {
                         result[id] = picture;
+                        afterwards?.Invoke(picture);
+                    }
                 }
                 catch (Exception e) when (!CoreUtil.IsCriticalException(e)) { } // Whoever needs it tries again, and tells what is wrong
             }));

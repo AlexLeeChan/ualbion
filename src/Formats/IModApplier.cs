@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
@@ -40,7 +41,8 @@ public interface IModApplier : IComponent
 
     /// <summary>Reads what the other pictures would be, beside the game. Nothing changes by that. Whatever can't be read is missing in the result</summary>
     /// <param name="isQuiet">Nobody waits for them</param>
-    Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token);
+    /// <param name="afterwards">What the thread that has read a picture does with it at once</param>
+    Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token, Action<AssetLoadResult> afterwards = null);
 
     /// <summary>From now on the others are found. Whoever holds a picture has to be told, see PicturesChangedEvent</summary>
     void SwitchHd(bool isHd);

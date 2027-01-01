@@ -302,4 +302,28 @@ public class MapColoursTests
         Assert.Same(picture, new PictureColours(assets.LoadPalette((PaletteId)(Base.Palette)13), (MapId)Base.Map.DeviceMaker3D3).Of(picture));
         Assert.Same(picture, PictureColours.AsTheyAre.Of(picture));
     }
+
+    /// <summary>Who stands beside a map finds its pictures with its colours already, so going there takes no longer than before</summary>
+    [HdFact]
+    public void TheNextMapsGetTheirColoursAhead()
+    {
+        var game = Open();
+        var assets = game.Exchange.Resolve<IAssetManager>();
+        var mods = game.Exchange.Resolve<IModApplier>();
+        var goal = (MapId)Base.Map.DeviceMaker3D3;
+        var from = AssetMapping.Global.EnumerateAssetsOfType(AssetType.Map).Select(x => assets.LoadMap(x)).OfType<BaseMapData>()
+            .First(x => x.Id != goal && x.Events.Select(y => y.Event).OfType<Formats.MapEvents.TeleportEvent>().Any(y => y.MapId == goal)).Id;
+        AssetId kossotto = (MapObjectId)Base.DungeonObject.BeardyCelt2;
+        mods.AddPicture(mods.ReadPictures(true, [kossotto], false, default).Result[kossotto], true);
+        var picture = (PaletteShadedTexture)mods.GetPicture(kossotto, true).Asset;
+        var colours = new PictureColours(assets.LoadPalette((PaletteId)(Base.Palette)13), goal);
+        var ahead = new PicturesAhead(mods, game.Exchange.Resolve<Api.IFileSystem>(), game.Exchange.Resolve<IPathResolver>());
+
+        ahead.Colour(from, () => false, default).Wait();
+        Assert.Null(colours.Find(picture)); // No room
+        ahead.Colour(from, () => true, default).Wait();
+        Assert.NotNull(colours.Find(picture));
+        Assert.Same(colours.Find(picture), colours.Of(picture));
+        Assert.Same(picture.For(colours.Palette, true), colours.Of(picture)); // His own colours there
+    }
 }

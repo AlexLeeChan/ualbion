@@ -341,6 +341,22 @@ public class PaletteShadedTextureTests
         }
     }
 
+    [Fact]
+    public void OnlyTheLastPlacesAreKept()
+    {
+        var picture = BuildMixed().Picture;
+        TestPalette other(int i) => new((uint)i, [Elsewhere.Select(x => x ^ (uint)i).ToArray()]);
+        var first = picture.For(other(1));
+        for (int i = 2; i <= 6; i++)
+        {
+            Assert.NotSame(first, picture.For(other(i)));
+            Assert.Same(first, picture.Find(other(1))); // Still asked for
+        }
+
+        Assert.Null(picture.Find(other(3)));
+        Assert.NotNull(picture.Find(other(6)));
+    }
+
     /// <summary>A smooth face with entries 1 and 2 mixed must not become a chequered one that the original there hasn't got as sharply</summary>
     [Fact]
     public void AMixtureOfSimilarEntriesBecomesSoft()

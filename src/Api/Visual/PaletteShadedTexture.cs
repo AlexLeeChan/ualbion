@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,7 +30,7 @@ public class PaletteShadedTexture : SimpleTexture<uint>
 
     const int Rows = 256;
     const int FirstCommonIndex = 192; // The same in all palettes, lamps among them
-    const int MostVersions = 2; // E.g. a map, and the one before
+    const int MostVersions = 3; // E.g. a map, the one before and the next one
     const float LeastDetail = 0.4f, MostDetail = 2.2f;
 
     sealed record Version(uint[] Colours, bool[] Moving, bool IsOwn, PaletteShadedTexture Picture);
@@ -147,9 +149,16 @@ public class PaletteShadedTexture : SimpleTexture<uint>
 
         var moving = MovingEntries(palette);
         lock (_syncRoot)
-            foreach (var old in _versions)
-                if (old.IsOwn == keepsColours && colours.SequenceEqual(old.Colours) && moving.AsSpan().SequenceEqual(old.Moving))
-                    return old.Picture;
+            for (int i = 0; i < _versions.Count; i++)
+            {
+                var old = _versions[i];
+                if (old.IsOwn != keepsColours || !colours.SequenceEqual(old.Colours) || !moving.AsSpan().SequenceEqual(old.Moving))
+                    continue;
+                _versions.RemoveAt(i); // The one that nobody has asked for the longest time goes first
+                _versions.Add(old);
+                return old.Picture;
+            }
+
         return null;
     }
 
@@ -161,40 +170,76 @@ public class PaletteShadedTexture : SimpleTexture<uint>
         return moving;
     }
 
-    static Vector4 ToVector(uint colour) => new(colour & 0xff, colour >> 8 & 0xff, colour >> 16 & 0xff, 1);
-    static uint ToColour(Vector4 x)
-    {
-        x = Vector4.Clamp(x, Vector4.Zero, new Vector4(255)) + new Vector4(0.5f);
-        return (uint)x.X | (uint)x.Y << 8 | (uint)x.Z << 16 | 0xff000000;
-    }
+    static readonly Vector4 Weights = new(0.299f, 0.587f, 0.114f, 0); // How light a colour looks
+    static readonly Vector4 Darkest = new(Bias, Bias, Bias, 0), Brightest16 = new(255 + Bias, 255 + Bias, 255 + Bias, 0);
 
-    static float Light(Vector4 colour) => 0.299f * colour.X + 0.587f * colour.Y + 0.114f * colour.Z + Bias;
+    /// <summary>The colours from here on are all <see cref="Bias"/> brighter than they are</summary>
+    static Vector4 ToVector(uint colour) => Unpack(colour & 0xffffff) + Darkest;
+    static uint ToColour(Vector4 x) => Pack(x - Darkest + new Vector4(0.5f)) | 0xff000000;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static Vector4 Unpack(uint x) => Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalar(x).AsByte())).AsInt32()).AsVector4();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static uint Pack(Vector4 x)
+    {
+        var whole = Vector128.ConvertToInt32(x.AsVector128()).AsUInt32(); // Cut off, not rounded
+        var narrow = Vector128.Narrow(whole, whole);
+        return Vector128.Narrow(narrow, narrow).AsUInt32().ToScalar();
+    }
 
     bool[] Recolour(int frame, Version version)
     {
-        var used = new bool[Rows];
-        var original = _original.GetRegionBuffer(frame);
-        var from = GetRegionBuffer(frame);
-        var to = version.Picture.GetMutableRegionBuffer(frame);
         var solid = _solid[frame];
-        uint[] colours = version.Colours;
+        var allowed = new bool[Rows]; // What a texel may turn to if its own entry is much too dark for the new colour
+        var painted = new Vector4[Rows]; // What the three numbers of a texel are multiplied with
+        var shown = new Vector4[Rows];
+        var back = new Vector4[Rows]; // And from the colour to the numbers
+        var brightest = new Vector4[Rows];
+        for (int i = 0; i < Rows; i++)
+        {
+            allowed[i] = i < FirstCommonIndex && solid[i] && !version.Moving[i];
+            painted[i] = ToVector(_painted[i]) / Neutral;
+            shown[i] = ToVector(version.Colours[i]);
+            back[i] = new Vector4(Neutral / shown[i].X, Neutral / shown[i].Y, Neutral / shown[i].Z, 0);
+            brightest[i] = shown[i] * 255 / Neutral;
+        }
+
+        var used = new bool[Rows];
+        Recolour(_original.GetRegionBuffer(frame), GetRegionBuffer(frame), version.Picture.GetMutableRegionBuffer(frame), version, solid, allowed, painted, shown, back, brightest, used);
+        return used;
+    }
+
+    // The first map after the start needs it quickest: without this the program would begin with a slow version of it
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    static void Recolour(
+        ReadOnlyImageBuffer<byte> original,
+        ReadOnlyImageBuffer<uint> from,
+        ImageBuffer<uint> to,
+        Version version,
+        bool[] solid,
+        bool[] allowed,
+        Vector4[] painted,
+        Vector4[] shown,
+        Vector4[] back,
+        Vector4[] brightest,
+        bool[] used)
+    {
         int w = original.Width, h = original.Height;
+        bool isOwn = version.IsOwn;
+        var moving = version.Moving;
 
-        // What a texel may turn to if its own entry is much too dark for the new colour
-        var allowed = new bool[Rows];
-        for (int i = 0; i < FirstCommonIndex; i++)
-            allowed[i] = solid[i] && !version.Moving[i];
-
-        // The original with both palettes. The transparent pixels count nothing
+        // The original with both palettes. W is 1, and the transparent pixels count nothing
         var here = new Vector4[w * h];
         var there = new Vector4[w * h];
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-                if (original.Buffer[y * original.Stride + x] is var index && solid[index])
-                    (here[y * w + x], there[y * w + x]) = (ToVector(_painted[index]), ToVector(colours[index]));
+        if (!isOwn)
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (original.Buffer[y * original.Stride + x] is var index && solid[index])
+                        (here[y * w + x], there[y * w + x]) = (painted[index] * Neutral + Vector4.UnitW, shown[index] + Vector4.UnitW);
 
         var columns = new (int Left, int Right, float Part)[from.Width];
-        for (int x = 0; x < from.Width; x++)
+        for (int x = 0; x < columns.Length; x++)
             columns[x] = Between(x, from.Width, w);
 
         var hereRow = new Vector4[w];
@@ -204,39 +249,45 @@ public class PaletteShadedTexture : SimpleTexture<uint>
             var (top, bottom, down) = Between(y, from.Height, h);
             for (int x = 0; x < w; x++)
             {
-                hereRow[x] = Vector4.Lerp(here[top * w + x], here[bottom * w + x], down);
-                thereRow[x] = Vector4.Lerp(there[top * w + x], there[bottom * w + x], down);
+                hereRow[x] = here[top * w + x] + (here[bottom * w + x] - here[top * w + x]) * down;
+                thereRow[x] = there[top * w + x] + (there[bottom * w + x] - there[top * w + x]) * down;
             }
 
             int oy = y * h / from.Height;
-            for (int x = 0; x < from.Width; x++)
+            var source = from.Buffer.Slice(y * from.Stride, from.Width);
+            var target = to.Buffer.Slice(y * to.Stride, from.Width);
+            for (int x = 0; x < source.Length; x++)
             {
-                uint texel = from.Buffer[y * from.Stride + x];
-                byte index = PaletteIndex(texel);
-                if (solid[index])
+                uint texel = source[x];
+                uint index = texel >> 24;
+                if (!solid[index])
                 {
-                    uint colour = Shade(texel, _painted);
-                    if (!version.IsOwn)
-                    {
-                        var (left, right, part) = columns[x];
-                        var a = Vector4.Lerp(hereRow[left], hereRow[right], part);
-                        var b = Vector4.Lerp(thereRow[left], thereRow[right], part);
-                        (a, b) = a.W > 0.001f ? (a / a.W, b / b.W) : (ToVector(_painted[index]), ToVector(colours[index])); // At the edge the replacement may be a little larger
-                        float detail = Math.Clamp(Light(ToVector(colour)) / Light(a), LeastDetail, MostDetail);
-                        colour = ToColour((b + new Vector4(Bias)) * detail - new Vector4(Bias));
-                    }
-
-                    if (index < FirstCommonIndex && (version.IsOwn ? version.Moving[index] || IsOutOfReach(colour, colours[index]) : !version.Moving[index] && IsOutOfReach(colour, colours[index])))
-                        index = FindAllowed(colour, index, original, x * w / from.Width, oy, version, allowed);
-                    texel = Encode(colour, colours[index], index);
+                    used[index] = true;
+                    target[x] = texel;
+                    continue;
                 }
 
-                used[PaletteIndex(texel)] = true;
-                to.Buffer[y * to.Stride + x] = texel;
+                var colour = Vector4.Min(Vector4.Max(Unpack(texel) * painted[index], Darkest), Brightest16);
+                if (!isOwn)
+                {
+                    var (left, right, part) = columns[x];
+                    var a = hereRow[left] + (hereRow[right] - hereRow[left]) * part;
+                    var b = thereRow[left] + (thereRow[right] - thereRow[left]) * part;
+                    if (a.W <= 0.001f)
+                        (a, b) = (painted[index] * Neutral + Vector4.UnitW, shown[index] + Vector4.UnitW); // At the edge the replacement may be a little larger
+                    float detail = Vector4.Dot(colour, Weights) * a.W / Vector4.Dot(a, Weights); // W of both is the same
+                    colour = Vector4.Min(Vector4.Max(b * (Math.Min(Math.Max(detail, LeastDetail), MostDetail) / a.W), Darkest), Brightest16);
+                }
+
+                var missing = Vector4.Max(colour - brightest[index], Vector4.Zero);
+                bool isOut = Vector4.Dot(missing, missing) > Unreachable;
+                if (index < FirstCommonIndex && (isOwn ? moving[index] || isOut : !moving[index] && isOut))
+                    index = FindAllowed(ToColour(colour), (byte)index, original, x * w / from.Width, oy, version, allowed);
+
+                used[index] = true;
+                target[x] = Pack(Vector4.Min(colour * back[index] + new Vector4(0.5f), new Vector4(255))) | index << 24;
             }
         }
-
-        return used;
     }
 
     static (int Left, int Right, float Part) Between(int place, int size, int originalSize)

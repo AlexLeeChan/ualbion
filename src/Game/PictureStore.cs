@@ -99,6 +99,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     bool _hasMissed; // Somebody else had it, and it was gone before we could keep it
     bool _hasAll; // Every picture there is
     bool _hasCollectedAhead;
+    bool _isColouredAhead;
     float _pauseAhead;
     long _credit; // What has gone for something nearer, and Windows doesn't know it yet
     int _order;
@@ -328,7 +329,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
 
         switch (id.Type)
         {
-            case AssetType.Wall or AssetType.WallOverlay or AssetType.Floor or AssetType.Object3D or AssetType.BackgroundGfx:
+            case var _ when PictureColours.DependsOnMap(id):
                 return new PictureColours(Assets.LoadPalette(map.PaletteId), map.Id);
 
             case AssetType.MonsterGfx:
@@ -361,15 +362,19 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
             MapPictures.Add(ids, labyrinth);
         MapPictures.Add(ids, map);
-        var wanted = ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone && HasTwo(mods, x) && mods.GetPicture(x, true) == null).ToList();
+        var colours = ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone && HasTwo(mods, x)).ToDictionary(x => x, x => ColoursOf(x, map));
+        var wanted = colours.Keys.Where(x => mods.GetPicture(x, true) == null).ToList();
         using var _ = LoadTimes.Of("waiting for the pictures");
         if (wanted.Count >= 2)
-            foreach (var picture in mods.ReadPictures(true, wanted, false, CancellationToken.None).GetAwaiter().GetResult().Values) // Its threads need nothing of this one
+            foreach (var picture in mods.ReadPictures(true, wanted, false, CancellationToken.None, x => colours[x.AssetId].Of(TextureOf(x))).GetAwaiter().GetResult().Values) // Its threads need nothing of this one
                 mods.AddPicture(picture, true);
 
-        using var __ = LoadTimes.Of("colours of the map");
-        PictureColours.Prepare(ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone)
-            .Select(x => (mods.GetPicture(x, true) is { } picture ? TextureOf(picture) : null, ColoursOf(x, map))).ToList(), false, CancellationToken.None);
+        // Beside what the map does meanwhile. Whoever needs one that isn't ready waits for this one alone, or does it himself. The walls and floors are needed first
+        var pictures = colours.OrderBy(x => !IsPartOfAnother(x.Key))
+            .Select(x => (Picture: mods.GetPicture(x.Key, true) is { } picture ? TextureOf(picture) : null, Colours: x.Value))
+            .Where(x => x.Picture != null && x.Colours.Find(x.Picture) == null).ToList();
+        if (pictures.Count > 0)
+            _colouring = Task.Run(() => PictureColours.Prepare(pictures, false, CancellationToken.None)); // Look tells if it went wrong
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Everything else
@@ -377,6 +382,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     void BeginPlan()
     {
         (_plan, _isPlanOver, _isPlanNear, _hasCollectedAhead, _credit, _findingNear, _isNearKnown, _hasMissed) = (null, false, true, false, 0, null, false, false);
+        _isColouredAhead = false;
         if (!_hasAll) StateAhead = "begins";
     }
 
@@ -406,6 +412,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             return;
 
         _ahead ??= new PicturesAhead(mods, Resolve<IFileSystem>(), Resolve<IPathResolver>());
+        ColourAhead();
         _plan ??= _ahead.Plan(MapOfPlan).GetEnumerator();
         if (_hasAll || _isPlanOver) // Whoever needs room later looks at the marks
         {
@@ -413,6 +420,18 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         }
         else if (HasRoomAhead())
             _readingAhead = _ahead.Read(_plan, _cancelAhead.Token);
+    }
+
+    /// <summary>What the maps next to this one need is there: now with the colours that it has there, too</summary>
+    void ColourAhead()
+    {
+        if (_isColouredAhead || !(_hasAll || _isPlanOver || !_isPlanNear) || TryResolve<IMapManager>()?.Current is not { } current || !ReadVar(V.User.Gameplay.HdMapColours))
+            return;
+
+        _isColouredAhead = true;
+        var (visit, limit) = (_visit, Limit);
+        _ahead.Colour(current.MapId, () => visit == _visit && !IsPcFull() && MemoryOfProgram() < limit, _cancelAhead.Token)
+            .ContinueWith(x => Error($"The colours for the next maps can't be prepared: {x.Exception?.GetBaseException().Message}"), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
     MapId MapOfPlan => TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None;
