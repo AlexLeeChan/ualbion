@@ -140,18 +140,30 @@ public class TimetableTests
         map.Npcs[second].Waypoints = map.Npcs[Joe].Waypoints;
         map.Npcs[second].Flags |= MapNpcFlags.MoveA2;
         game.State.Npcs[second].MovementType = NpcMovement.Waypoints;
+
+        // Something happens when somebody comes to Joe. But they have come in the same moment, as in the original, where the marks of all are taken away only once
+        var joe = game.State.Npcs[Joe];
+        int entry = map.GetFirstNode(JoeJoins); // A chain that isn't switched off
+        var events = Enumerable.Repeat<IEvent>(new GameUpdateEvent(1), entry + 1).ToArray();
+        (joe.EventSet, joe.EventIndex, joe.Triggers) = (Chain(game, events).EventSet, (ushort)entry, joe.Triggers | TriggerTypes.Npc);
         var squares = new List<(int Who, int X, int Y)>();
-        game.Exchange.Attach(new AdHocComponent("squares", x => x.On<NpcEnteredTileEvent>(e =>
+        int meetings = 0;
+        game.Exchange.Attach(new AdHocComponent("squares", x =>
         {
-            squares.Add((e.NpcNum, e.X, e.Y));
-            if (isTalking && e is { NpcNum: Joe, X: 34, Y: 17 })
-                game.Exchange.RaiseA(Chain(game, new WallClockTimerEvent(0.5f)), null);
-        })));
+            x.On<TriggerChainEvent>(e => { if (e.EventSet == joe.EventSet) meetings++; });
+            x.On<NpcEnteredTileEvent>(e =>
+            {
+                squares.Add((e.NpcNum, e.X, e.Y));
+                if (isTalking && e is { NpcNum: Joe, X: 34, Y: 17 })
+                    game.Exchange.RaiseA(Chain(game, new WallClockTimerEvent(0.5f)), null);
+            });
+        }));
         SetTime(game, "07:20:01.3");
         Assert.True(PlayUntil(game, () => game.Members.Contains("Joe"), 60));
         (int, int)[] way = [(31, 17), (32, 17), (33, 17), (34, 17), (34, 16), (34, 15), (34, 14), (34, 13), (34, 12)];
         foreach (int who in new[] { Joe, second })
             Assert.Equal(way, squares.Where(x => x.Who == who).Select(x => (x.X, x.Y)).Take(way.Length));
+        Assert.Equal(0, meetings);
     }
 
     /// <summary>After a rest nobody runs through everything he would have done</summary>

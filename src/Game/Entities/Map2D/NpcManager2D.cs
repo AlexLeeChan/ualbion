@@ -89,7 +89,7 @@ class NpcManager2D : Component
         int pause = state.MonsterPause;
         long now = time.Ticks / TicksPerStep;
         foreach (var npc in _npcs)
-            if (npc != null)
+            if (npc != null && !_isArriving) // Otherwise it is still the same moment
                 npc.IsOnNewSquare = false; // Of all of them, before the first one looks who stands where he comes to
 
         // While somebody plays, the clock never skips a step. When it was set, or after a rest, it is a single step all the same: nobody runs through
