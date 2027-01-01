@@ -41,6 +41,7 @@ public sealed class ShaderCache(string shaderCachePath) : Component, IShaderCach
         ArgumentNullException.ThrowIfNull(vertex);
         ArgumentNullException.ThrowIfNull(fragment);
 
+        using var part = LoadTimes.Of("shaders");
         lock (_syncRoot)
         {
             var cacheKey = vertex.Name + "|" + fragment.Name;

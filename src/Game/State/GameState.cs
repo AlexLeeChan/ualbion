@@ -1184,7 +1184,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         var npcMapType = TryResolve<IMapManager>()?.Current?.MapType ?? UAlbion.Formats.Assets.Maps.MapType.TwoD;
         var path = IdToPath(id);
         SafeWriting how;
-        try { how = WriteSave(disk, path, spellManager, npcMapType); }
+        try
+        {
+            using var _ = LoadTimes.Of("saving");
+            how = WriteSave(disk, path, spellManager, npcMapType);
+        }
         catch (Exception ex) when (!UAlbion.Core.CoreUtil.IsCriticalException(ex)) // What was there before still is, or a copy of this one
         {
             Error($"The game could not be saved in place {id}: {ex.Message}");

@@ -163,6 +163,7 @@ public class CompositedTexture : IReadOnlyTexture<uint>
         bool isWhole = false;
         try
         {
+        using var part = LoadTimes.Of("walls and floors");
             RebuildAll(token);
             isWhole = true;
         }

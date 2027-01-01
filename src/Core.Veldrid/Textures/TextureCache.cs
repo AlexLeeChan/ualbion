@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using UAlbion.Api;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Visual;
 using UAlbion.Core.Veldrid.Events;
@@ -241,7 +242,8 @@ sealed class TextureCache<T> : Component, IDisposable where T : TextureHolder
                         {
                             version = key.Version;
                             texture?.Dispose();
-                            texture = _textureFactory(device, key); // TODO: More efficient updates, partial updates etc
+                            using (LoadTimes.Of("sending to the card"))
+                                texture = _textureFactory(device, key); // TODO: More efficient updates, partial updates etc
                             holder.DeviceTexture = texture;
                             _cache[key] = new(holderRef, texture, version);
                             _uploads++;

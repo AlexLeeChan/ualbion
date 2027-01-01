@@ -323,7 +323,11 @@ public class ModApplier : GameComponent, IModApplier
                 if (unfit.Count > 0)
                     Info($"[Language] {id}: {unfit.Count} texts are not corrected, as they are others than in the edition that was corrected: {TextPatch.DescribeNumbers(unfit)}");
             }
-            else asset = patch.Apply(asset);
+            else
+            {
+                using (LoadTimes.Of("painting"))
+                    asset = patch.Apply(asset);
+            }
         }
 
         // The editions of the original don't have all the same texts. A set of another edition is complete, but a few texts of it can be missing
