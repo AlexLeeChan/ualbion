@@ -241,4 +241,28 @@ public class PaletteShadedTextureTests
                     Assert.Equal(e.Buffer[y / Scale * e.Stride + x / Scale], h.Buffer[y * h.Stride + x]);
         }
     }
+
+    /// <summary>Whoever asks for the walls gets them from several threads, and beside the game it is one. Both make the same</summary>
+    [Fact]
+    public void SeveralThreadsMakeTheSameWalls()
+    {
+        CompositedTexture build()
+        {
+            var wall = new CompositedTexture(null, "wall", new TestPalette(0, [HolePalette, Day], (1, 2)));
+            for (int i = 1; i < 60; i++)
+            {
+                wall.AddTexture(i, WithHole(i % 16, HolePalette[1]), 0, 0, 5, i % 2 == 0, tint: (byte?)(i % 3 == 0 ? 1 : null));
+                wall.AddTexture(i, Indexed(4, 1, 1, (byte)(i % 6), 0, 1), 0, 0, 0, i % 2 == 0);
+            }
+
+            return wall;
+        }
+
+        var (one, several) = (build(), build());
+        one.Prepare();
+        Assert.True(one.ArrayLayers > 60);
+        Assert.Equal(one.ArrayLayers, several.ArrayLayers);
+        for (int i = 0; i < one.ArrayLayers; i++)
+            Assert.Equal(one.GetLayerBuffer(i).Buffer.ToArray(), several.GetLayerBuffer(i).Buffer.ToArray());
+    }
 }
