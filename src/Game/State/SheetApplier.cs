@@ -32,7 +32,13 @@ public class SheetApplier : Component
             context.LastEventResult = result;
     }
 
-    public void Apply(IDataChangeEvent e, CharacterSheet sheet)
+    /// <summary>What is bad for somebody. Not that he flees, and not that he is tired: that is his own business</summary>
+    const PlayerConditions Harm = ~(PlayerConditions.Fleeing | PlayerConditions.Exhausted);
+
+    /// <param name="e">What happens</param>
+    /// <param name="sheet">To whom</param>
+    /// <param name="isProtected">God mode: nothing takes his life points away or harms him in another way. The chains of events go on as if it had</param>
+    public void Apply(IDataChangeEvent e, CharacterSheet sheet, bool isProtected = false)
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -46,10 +52,10 @@ public class SheetApplier : Component
             case ChangeAttributeEvent attribEvent:  ApplyAttribute(sheet, attribEvent); break;
             case ChangeSkillEvent skillEvent:       ApplySkill(sheet, skillEvent); break;
             case ChangeLanguageEvent languageEvent: ApplyLanguage(sheet, languageEvent); break;
-            case ChangeStatusEvent statusEvent:     ApplyStatus(sheet, statusEvent); break;
+            case ChangeStatusEvent statusEvent:     ApplyStatus(sheet, statusEvent, isProtected); break;
             case ChangeItemEvent itemEvent:         ApplyItem(sheet, itemEvent); break;
             case ChangeSpellsEvent spellsEvent:     ApplySpells(sheet, spellsEvent); break;
-            case DataChangeEvent generic:           ApplyGeneric(sheet, generic); break;
+            case DataChangeEvent generic:           ApplyGeneric(sheet, generic, isProtected); break;
             default: throw new ArgumentOutOfRangeException(nameof(e));
         }
 
@@ -61,7 +67,7 @@ public class SheetApplier : Component
         Raise(new SheetChangedEvent(sheet.Id));
     }
 
-    void ApplyGeneric(CharacterSheet sheet, DataChangeEvent generic)
+    void ApplyGeneric(CharacterSheet sheet, DataChangeEvent generic, bool isProtected)
     {
         var amount = RollAmount(generic.IsRandom, generic.Amount);
 
@@ -70,6 +76,12 @@ public class SheetApplier : Component
             case ChangeProperty.Health:
                 int before = sheet.Combat.LifePoints.Current;
                 sheet.Combat.LifePoints.Apply(generic.Operation, amount, GetBonus(sheet, sheet.Combat.LifePoints, x => x.LpMaxBonus));
+                if (isProtected && sheet.Combat.LifePoints.Current < before)
+                {
+                    sheet.Combat.LifePoints.Current = (ushort)before;
+                    break;
+                }
+
                 LifeChecks(sheet, before);
                 // Whoever gets life points wakes up (Do_healing), whether he had lost the last one or an event had said that he is unconscious
                 if (sheet.Combat.LifePoints.Current > before)
@@ -82,7 +94,14 @@ public class SheetApplier : Component
 
             case ChangeProperty.MaxHealth:
                 before = sheet.Combat.LifePoints.Current;
+                int most = sheet.Combat.LifePoints.Max;
                 sheet.Combat.LifePoints.ApplyToMax(generic.Operation, amount);
+                if (isProtected && sheet.Combat.LifePoints.Max < most)
+                {
+                    (sheet.Combat.LifePoints.Max, sheet.Combat.LifePoints.Current) = ((ushort)most, (ushort)before);
+                    break;
+                }
+
                 LifeChecks(sheet, before);
                 break;
 
@@ -195,7 +214,7 @@ public class SheetApplier : Component
         }
     }
 
-    static void ApplyStatus(CharacterSheet sheet, ChangeStatusEvent statusEvent)
+    static void ApplyStatus(CharacterSheet sheet, ChangeStatusEvent statusEvent, bool isProtected)
     {
         var condition = statusEvent.Status.ToFlag();
         var before = sheet.Combat.Conditions;
@@ -211,6 +230,9 @@ public class SheetApplier : Component
             NumericOperation.Toggle => before ^ condition,
             _ => before
         };
+
+        if (isProtected)
+            sheet.Combat.Conditions &= before | ~Harm;
 
         // Exhaustion carries stat penalties that apply on set and revert on cure —
         // hooked here so every path (48 h fatigue, rest, Recuperation) gets them.

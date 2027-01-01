@@ -25,7 +25,7 @@ public sealed class CockpitPartyPanel
 
         var dbg = UserVars.Instance.Debug;
         bool god = _owner.ReadFlag(dbg.GodMode);
-        if (ImGui.Checkbox("God mode (party takes no combat damage)", ref god))
+        if (ImGui.Checkbox("God mode (no harm by fights, traps, fire, heat or poison; spells paid with life points still cost them)", ref god))
             _owner.WriteFlag(dbg.GodMode, god);
         bool osk = _owner.ReadFlag(dbg.OneShotKill);
         if (ImGui.Checkbox("One-shot kill (monsters die in one hit)", ref osk))

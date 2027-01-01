@@ -123,7 +123,7 @@ public class FieldMagic : GameComponent
         int talent = caster.Effective.Attributes.MagicTalent.Current;
         if (price > 0)
         {
-            Raise(new DataChangeEvent(caster.Id, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)price));
+            Raise(new PayWithLifeEvent(caster.Id, (ushort)price));
             Raise(new SetContextEvent(ContextType.Subject, caster.Id));
             Raise(new DescriptionTextEvent(tf.Format(Base.SystemText.Magic_XUsedLifePointsForMagic)));
         }

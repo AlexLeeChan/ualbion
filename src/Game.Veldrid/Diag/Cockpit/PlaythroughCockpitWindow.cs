@@ -153,7 +153,7 @@ public sealed class PlaythroughCockpitWindow : Component, IImGuiWindow
     {
         var settings = TryResolve<ISettings>();
         if (settings != null)
-            v.Write(settings, value); // in-memory only (no SaveSettingsEvent) → resets on restart
+            v.Write(settings, value); // Written to the file with the next SaveSettingsEvent, at the latest when the game is closed
     }
 
     /// <summary>Read a null-terminated ImGui InputText byte buffer as a string.</summary>
