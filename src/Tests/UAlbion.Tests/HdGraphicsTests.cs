@@ -1008,6 +1008,30 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.True(program.Store.KeepsBoth);
     }
 
+    /// <summary>The graphics card is full, the memory isn't: pictures of former maps only go from the card, so nothing is read a second time</summary>
+    [HdFact]
+    public void AFullGraphicsCardDoesntEmptyTheMemory()
+    {
+        var opened = Watch();
+        var program = new Program(HdMods, true, memory: 100000);
+        Travel(program);
+        long all = program.Store.BytesOnCard;
+        HeadlessGame.IsReadingAhead = true;
+        program = new Program(HdMods, true, memory: 100000);
+        program.Game.Exchange.Attach(new Card(all / 2 * 3));
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        program.Prepare();
+        var before = Kept(program).Where(x => x.IsHd).ToList();
+        opened.Clear();
+        Travel(program);
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        Assert.True(program.Store.KeepsBoth);
+        Assert.InRange(program.Store.BytesOnCard, 1, all / 4 * 3);
+        Assert.Empty(opened.Where(x => x.Contains("HD_", StringComparison.Ordinal)));
+        Assert.Empty(before.Except(Kept(program)));
+        Assert.DoesNotContain(PicturesOf(program), x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0 && (bool)x.GetType().GetField("IsOnCard")!.GetValue(x)!);
+    }
+
     static long BytesOf(Program program)
     {
         return PicturesOf(program).Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
@@ -1545,6 +1569,26 @@ public sealed class HdGraphicsTests : IDisposable
         finally { HidingFileSystem.IsDamaged = null; }
     }
 
+    /// <summary>The party goes to another map while the last pictures of a plan are on their way. They, or the failure to read them, say nothing about the plan of the new map</summary>
+    [HdTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThePlanOfTheMapBeforeDoesntEndTheNewOne(bool isRead)
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var reading = typeof(PictureStore).GetField("_readingAhead", any)!;
+        WaitUntil(program, () => reading.GetValue(program.Store) is System.Threading.Tasks.Task, "a batch");
+        ((System.Threading.Tasks.Task)reading.GetValue(program.Store)).Wait();
+        typeof(PictureStore).GetMethod("BeginPlan", any)!.Invoke(program.Store, null); // As on a new map
+        reading.SetValue(program.Store, isRead
+            ? System.Threading.Tasks.Task.FromResult(new PicturesAheadBatch([], [], false, true))
+            : System.Threading.Tasks.Task.FromException<PicturesAheadBatch>(new IOException("only a test")));
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        Assert.DoesNotContain(OfMap(program, Base.Map.Jirinaar), x => program.Mods.GetPicture(x, true) == null);
+    }
+
     /// <summary>There is little memory: on every map of a journey the neighbours are there, or nothing is left that counts less. Also if the plan of the map before is still being worked at</summary>
     [HdTheory]
     [InlineData(1600, false)]
@@ -1578,6 +1622,8 @@ public sealed class HdGraphicsTests : IDisposable
             int missing = near.Count(x => program.Mods.GetPicture(x, true) == null);
             int far = PicturesOf(program).Count(x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0 && !near.Contains(((AssetLoadResult)x.GetType().GetField("Picture")!.GetValue(x)!).AssetId));
             Assert.True(missing == 0 || far == 0, $"{name}: {missing} of {near.Count} neighbours are missing, {far} far ones are there, {BytesOf(program) >> 20} MB {program.Store.StateAhead} {string.Join(" ", near.Where(x => program.Mods.GetPicture(x, true) == null).Take(30))}");
+            var wrong = PicturesOf(program).Where(x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0).Select(x => (Id: ((AssetLoadResult)x.GetType().GetField("Picture")!.GetValue(x)!).AssetId, IsNear: (bool)x.GetType().GetField("IsNear")!.GetValue(x)!)).Where(x => x.IsNear != near.Contains(x.Id)).ToList();
+            Assert.True(wrong.Count == 0, $"{name}: {wrong.Count} pictures have the wrong mark, the next one that needs room would throw away the wrong ones: {string.Join(" ", wrong.Take(10))}");
             if (missing == 0) whole++;
             Assert.InRange(BytesOf(program) >> 20, 0, limit);
         }
