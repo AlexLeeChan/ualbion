@@ -9,7 +9,7 @@ F11 shows the original pictures or the HD ones during the game; the options have
 - its folder name begins with `HD_`, for example `mods/HD_Sprites`, or
 - its `modinfo.json` has `"IsHd": true`, as this example folder.
 
-Both sets are kept in memory, so that the switch is quick. The setting `User.Gameplay.HdMemory` (in MB, 3072 unless you change it) says how much the whole program may have for that; of the graphics card's memory it takes at most half.
+Both sets are kept in memory, so that the switch is quick. The setting `User.Gameplay.HdMemory` (in MB) says how much the whole program may have for that. Unless you change it, it is a quarter of the memory of the PC, 1 to 6 GB. Of the graphics card's memory it takes at most half, and never more than 3 GB. The pictures of all maps are read beside the game as long as there is room; with 0 nothing is kept and nothing is read in advance.
 
 ## Making one
 
