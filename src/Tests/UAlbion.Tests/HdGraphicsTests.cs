@@ -1610,6 +1610,16 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.StartsWith("all", program.Store.StateAhead, StringComparison.Ordinal);
     }
 
+    /// <summary>Most of the time of the first map was that .NET runs new loops slowly at first. No test can see that here, it has a program of its own</summary>
+    [Fact]
+    public void TheProgramDoesntBeginWithSlowLoops()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "src", "UAlbion", "UAlbion.csproj"))) root = root.Parent;
+        Assert.NotNull(root);
+        Assert.Contains("<TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>", File.ReadAllText(Path.Combine(root.FullName, "src", "UAlbion", "UAlbion.csproj")), StringComparison.Ordinal);
+    }
+
     /// <summary>There is little memory: on every map of a journey the neighbours are there, or nothing is left that counts less. Also if the plan of the map before is still being worked at</summary>
     [HdTheory]
     [InlineData(1600, false)]

@@ -7,6 +7,8 @@
     <Platforms>AnyCPU</Platforms>
     <AnalysisMode>Recommended</AnalysisMode>
     <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
+    <!-- Otherwise .NET runs the loops over pixels slowly at first, just when the pictures of the first map are made: 1.9 s instead of 0.5 on map 198 -->
+    <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
     <_SkipUpgradeNetAnalyzersNuGetWarning>true</_SkipUpgradeNetAnalyzersNuGetWarning>
   </PropertyGroup>
 
