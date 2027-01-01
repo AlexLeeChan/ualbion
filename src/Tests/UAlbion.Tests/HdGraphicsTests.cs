@@ -1467,6 +1467,22 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.True(CountAhead(program) >= before + 50, program.Store.StateAhead);
     }
 
+    /// <summary>While the player waits for a map nobody reads anything else</summary>
+    [GameDataFact]
+    public void WhoeverWaitsComesFirst()
+    {
+        var program = new Program(HdMods, true);
+        var ids = AssetMapping.Global.EnumerateAssetsOfType(AssetType.ItemGfx).Concat(AssetMapping.Global.EnumerateAssetsOfType(AssetType.Slab)).Where(program.Mods.IsInHd).Take(2).ToList();
+        Assert.NotEmpty(ids);
+        program.Game.Exchange.Raise(new UnloadMapEvent(), null);
+        var quiet = program.Mods.ReadPictures(true, ids, true, CancellationToken.None);
+        Assert.Equal(ids.Count, program.Mods.ReadPictures(true, ids, false, CancellationToken.None).Result.Count);
+        Assert.False(quiet.Wait(300));
+        program.Game.Exchange.Raise(new EngineUpdateEvent(0.01f), null);
+        Assert.True(quiet.Wait(30000));
+        Assert.Equal(ids.Count, quiet.Result.Count);
+    }
+
     static int CountAhead(Program program) => PicturesOf(program).Count(x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0);
 
     /// <summary>With little memory nothing is read ahead, and with a little more what is near counts more than what is far. The game goes on in any case</summary>

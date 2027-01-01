@@ -102,6 +102,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     {
         On<EngineUpdateEvent>(e =>
         {
+            QuietWork.Resume();
             _sinceMap += e.DeltaSeconds;
             _sinceLook += e.DeltaSeconds;
             ReadAhead(e.DeltaSeconds);
@@ -117,7 +118,11 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
                 ForgetOthers();
             }
         });
-        On<UnloadMapEvent>(_ => TryAgain());
+        On<UnloadMapEvent>(_ =>
+        {
+            QuietWork.Pause(); // Until the next picture of the game: now the player waits
+            TryAgain();
+        });
         After<LoadMapEvent>(_ =>
         {
             (_sinceMap, _hasNoRoom, _hasCollected, IsReady) = (0, false, false, false);

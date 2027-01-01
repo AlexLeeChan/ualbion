@@ -112,6 +112,7 @@ public sealed class PicturesAhead(IModApplier mods, IFileSystem disk, IPathResol
             while (ids.Count < PicturesPerBatch && !isLast)
             {
                 token.ThrowIfCancellationRequested();
+                QuietWork.WaitWhilePaused(token);
                 if (!plan.MoveNext()) isLast = true;
                 else if (!_failed.Contains(plan.Current.Id) && mods.GetPicture(plan.Current.Id, true) == null)
                 {

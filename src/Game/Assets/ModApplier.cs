@@ -125,6 +125,7 @@ public class ModApplier : GameComponent, IModApplier
             var result = new ConcurrentDictionary<AssetId, AssetLoadResult>();
             Parallel.ForEach(wanted.Where(IsInHd).Distinct(), options, id => QuietWork.Do(isQuiet, () =>
             {
+                if (isQuiet) QuietWork.WaitWhilePaused(token);
                 try
                 {
                     if (LoadAssetInternal(id, null, isHd: isHd) is { Asset: not null and not Exception } picture)
