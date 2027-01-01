@@ -46,6 +46,25 @@ public class AssetCacheTests
         Assert.NotNull(cache.Get(Used, null));
     }
 
+    /// <summary>Nobody asks for it for minutes, but somebody holds it: then whoever asks at last gets this very object</summary>
+    [Fact]
+    public void WhatSomebodyHoldsStays()
+    {
+        var cache = Build(out var exchange);
+        var held = new UAlbion.Formats.AssetLoadResult(new AssetId(AssetType.Wall, 2), new object(), null);
+        cache.Add(held, null);
+        try
+        {
+            AssetCache.Now = () => DateTime.UtcNow.AddMinutes(2);
+            exchange.Raise(new CycleCacheEvent(), null);
+            Collect();
+            exchange.Raise(new CycleCacheEvent(), null);
+            Assert.Same(held, cache.Get(held.AssetId, null));
+            Assert.Null(cache.Get(Used, null));
+        }
+        finally { AssetCache.Now = () => DateTime.UtcNow; }
+    }
+
     /// <summary>A game changes its things, but never a picture</summary>
     [Theory]
     [InlineData(true)]

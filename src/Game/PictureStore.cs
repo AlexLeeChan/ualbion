@@ -89,7 +89,11 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     Task<PicturesAheadBatch> _readingAhead;
     CancellationTokenSource _cancelAhead = new();
     bool _isPlanOver;
-    bool _isNearNow; // What comes next in the plan
+    Task<IReadOnlySet<AssetId>> _findingNear; // The first step of a plan
+    bool _isNearOld; // The party has gone somewhere else since that began
+    IReadOnlySet<AssetId> _near = new HashSet<AssetId>(); // Of the last map until that is over
+    bool _isNearNow; // The plan is still at these, and some of them are missing
+    bool _hasMissed; // Somebody else had it, and it was gone before we could keep it
     bool _hasAll; // Every picture there is
     bool _hasCollectedAhead;
     float _pauseAhead;
@@ -264,7 +268,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         if (mods.GetPicture(id, isHd) is not { } picture || TextureOf(picture) is not { } texture)
             return false;
 
-        if (!_pictures.TryGetValue((id, isHd), out var kept) || kept.Picture != picture)
+        if (!_pictures.TryGetValue((id, isHd), out var kept) || !ReferenceEquals(kept.Picture, picture)) // The cache only keeps it as long as we have the same object
         {
             if (kept != null)
                 Drop(kept);
@@ -313,10 +317,11 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
 
     void BeginPlan()
     {
-        (_plan, _isPlanOver, _isNearNow, _hasCollectedAhead, _credit) = (null, false, true, false, 0);
-        foreach (var kept in _pictures.Values)
-            kept.IsNear = false;
+        (_plan, _isPlanOver, _isNearNow, _hasCollectedAhead, _credit, _isNearOld) = (null, false, false, false, 0, true);
+        if (!_hasAll) StateAhead = "begins";
     }
+
+    bool IsNearMissing(IModApplier mods) => _near.Any(x => mods.GetPicture(x, true) == null && !_ahead.HasFailed(x));
 
     void ReadAhead(float seconds)
     {
@@ -330,44 +335,105 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             TakeAhead(mods);
         }
 
+        if (_findingNear != null)
+        {
+            if (!_findingNear.IsCompleted)
+                return;
+            TakeNear(mods);
+        }
+
         _pauseAhead -= seconds;
-        if (_isPlanOver || _hasAll || !KeepsBoth || IsHurried || _reading is { IsCompleted: false } || _pauseAhead > 0 || !ReadVar(V.User.Gameplay.HdGraphics) || !HasRoomAhead())
+        if (_isPlanOver || !KeepsBoth || IsHurried || _reading is { IsCompleted: false } || _pauseAhead > 0 || !ReadVar(V.User.Gameplay.HdGraphics))
             return;
 
         _ahead ??= new PicturesAhead(mods, Resolve<IFileSystem>(), Resolve<IPathResolver>());
-        _plan ??= _ahead.Plan(TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None).GetEnumerator();
-        _readingAhead = _ahead.Read(_plan, _cancelAhead.Token);
+        if (_plan == null) // Before anything has to go: otherwise it could be something that is needed next
+        {
+            var map = TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None;
+            _isNearOld = false;
+            _findingNear = _ahead.FindNear(map, _cancelAhead.Token);
+            return;
+        }
+
+        if (!_hasAll && HasRoomAhead())
+            _readingAhead = _ahead.Read(_plan, _cancelAhead.Token);
+    }
+
+    void TakeNear(IModApplier mods)
+    {
+        var work = _findingNear;
+        _findingNear = null;
+        if (_isNearOld)
+            return;
+
+        if (!work.IsCompletedSuccessfully)
+        {
+            StopPlan(work);
+            return;
+        }
+
+        _near = work.Result;
+        foreach (var (key, kept) in _pictures)
+            kept.IsNear = key.IsHd && _near.Contains(key.Id);
+        _isNearNow = IsNearMissing(mods);
+        _hasMissed = false;
+        _plan = _ahead.Plan(TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None).GetEnumerator();
+    }
+
+    void StopPlan(Task work)
+    {
+        if (work.IsFaulted)
+            Error($"Reading the pictures ahead has ended, they are read as they are needed: {work.Exception?.GetBaseException().Message}");
+        _isPlanOver = true;
+    }
+
+    /// <summary>Whoever has read it: without this the cache lets go of it as soon as nobody has asked for it for a while</summary>
+    void KeepAhead(AssetLoadResult picture)
+    {
+        var key = (picture.AssetId, true);
+        if (_pictures.TryGetValue(key, out var old))
+        {
+            if (ReferenceEquals(old.Picture, picture))
+                return;
+            Drop(old); // E.g. of another language
+        }
+
+        _pictures[key] = new Kept { Picture = picture, Bytes = TextureOf(picture).SizeInBytes, Visit = VisitAhead, Order = _order++, IsNear = _near.Contains(picture.AssetId) };
     }
 
     void TakeAhead(IModApplier mods)
     {
         var work = _readingAhead;
         _readingAhead = null;
+        bool isOld = _plan == null; // The party has gone somewhere else meanwhile, and there is a new one
         if (!work.IsCompletedSuccessfully)
         {
-            if (work.IsFaulted)
-                Error($"Reading the pictures ahead has ended, they are read as they are needed: {work.Exception?.GetBaseException().Message}");
-            _isPlanOver = true;
+            if (!isOld) StopPlan(work);
             return;
         }
 
         foreach (var picture in work.Result.Pictures)
         {
-            if (mods.GetPicture(picture.AssetId, true) != null) // Somebody couldn't wait
+            if (mods.GetPicture(picture.AssetId, true) is { } other) // Somebody couldn't wait
+            {
+                if (TextureOf(other) != null) KeepAhead(other);
                 continue;
+            }
 
-            var key = (picture.AssetId, true);
-            if (_pictures.Remove(key, out var old)) // E.g. of another language
-                Drop(old);
             mods.AddPicture(picture, true);
-            var kept = _pictures[key] = new Kept { Picture = picture, Bytes = TextureOf(picture).SizeInBytes, Visit = VisitAhead, Order = _order++, IsNear = work.Result.IsNear };
-            _credit = Math.Max(0, _credit - kept.Bytes);
+            KeepAhead(picture);
+            _credit = Math.Max(0, _credit - TextureOf(picture).SizeInBytes);
         }
 
-        _isNearNow = work.Result.IsNear;
-        if (_plan == null) // The party has gone somewhere else meanwhile, and there is a new one
+        foreach (var id in work.Result.There)
+            if (mods.GetPicture(id, true) is not { } picture) _hasMissed = true;
+            else if (TextureOf(picture) != null) KeepAhead(picture);
+
+        if (isOld)
             return;
-        _isPlanOver = _hasAll = work.Result.IsLast;
+        _isNearNow = work.Result.IsNear && IsNearMissing(mods);
+        _isPlanOver = work.Result.IsLast;
+        _hasAll = _isPlanOver && !_hasMissed;
         if (_hasAll)
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false); // What has been needed to unpack them, about as much again. Beside the game
         DescribeAhead(_hasAll ? "all" : "reading");
@@ -402,11 +468,11 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         return false;
     }
 
-    /// <summary>What was read last goes first</summary>
+    /// <summary>What was read last goes first, and what is near last</summary>
     long DropAhead(long bytes, Func<Kept, bool> canGo)
     {
         long gone = 0;
-        foreach (var (key, kept) in _pictures.Where(x => x.Value.Visit == VisitAhead && canGo(x.Value)).OrderByDescending(x => x.Value.Order).ToList())
+        foreach (var (key, kept) in _pictures.Where(x => x.Value.Visit == VisitAhead && canGo(x.Value)).OrderBy(x => x.Value.IsNear).ThenByDescending(x => x.Value.Order).ToList())
         {
             if (gone >= bytes)
                 break;
@@ -419,13 +485,14 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         return gone;
     }
 
-    void StopAhead()
+    void StopAhead(bool knowsMaps = true)
     {
         _cancelAhead.Cancel();
         _cancelAhead.Dispose();
         _cancelAhead = new CancellationTokenSource();
-        (_readingAhead, _ahead, _hasAll, StateAhead) = (null, null, false, ""); // The threads still have the old ones
+        (_readingAhead, _findingNear, _ahead, _hasAll) = (null, null, knowsMaps ? _ahead?.Renew() : null, false); // The threads still have the old ones
         BeginPlan();
+        StateAhead = "";
         UpdateLatency();
     }
 
@@ -598,7 +665,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             if (kept.IsOnCard)
                 TryResolve<ICardPictures>()?.Forget(TextureOf(kept.Picture));
-            (kept.IsOnCard, kept.Visit, kept.Order) = (false, VisitAhead, _order++);
+            (kept.IsOnCard, kept.Visit, kept.Order, kept.IsNear) = (false, VisitAhead, _order++, _near.Contains(key.Id));
         }
     }
 
@@ -611,6 +678,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             return;
 
         StopReading(); // Its result would bring the same pictures back
+        StopAhead(); // And so would this one
         foreach (var id in ids)
             if (_pictures.Remove((id, true), out var picture))
                 Drop(picture);
@@ -654,7 +722,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _missingTilemaps.Clear();
         StopReading();
         IsReady = false;
-        StopAhead();
+        _near = new HashSet<AssetId>();
+        StopAhead(false);
     }
 
     protected override void Unsubscribed()

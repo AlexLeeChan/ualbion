@@ -169,7 +169,7 @@ public class ModApplier : GameComponent, IModApplier
     public void AddPicture(AssetLoadResult picture, bool isHd)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        if (isHd == IsHd) _assetCache.Add(picture.AssetId, null, picture.Asset, picture.Node);
+        if (isHd == IsHd) _assetCache.Add(picture, null);
         else _assetCache.AddOther(picture);
     }
 

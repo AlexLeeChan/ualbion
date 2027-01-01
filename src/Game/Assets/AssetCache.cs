@@ -32,6 +32,9 @@ public class AssetCache : Component
     readonly Dictionary<AssetId, Entry> _cache = [];
     readonly Dictionary<AssetId, Entry> _others = []; // Of the other set, HD or not, without any language
 
+    /// <summary>Tests say something else</summary>
+    public static Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
+
     public AssetCache()
     {
         On<CycleCacheEvent>(_ =>
@@ -57,8 +60,7 @@ public class AssetCache : Component
                     }
                 }
 
-                var utcNow = DateTime.UtcNow;
-                var threshold = utcNow.AddSeconds(-30); // Whatever has been used since stays
+                var threshold = Now().AddSeconds(-30); // Whatever has been used since stays
 
                 Cycle(_cache, threshold);
                 Cycle(_others, threshold);
@@ -182,7 +184,7 @@ public class AssetCache : Component
     public void AddOther(AssetLoadResult result)
     {
         lock (_syncRoot)
-            _others[result.AssetId] = new Entry { LastAccessed = DateTime.UtcNow, Strong = result, Weak = new WeakReference(result) };
+            _others[result.AssetId] = new Entry { LastAccessed = Now(), Strong = result, Weak = new WeakReference(result) };
     }
 
     public void ClearOthers()
@@ -229,23 +231,18 @@ public class AssetCache : Component
             if (cache == null || !cache.TryGetValue(key, out var entry))
                 return null;
 
-            entry.LastAccessed = DateTime.UtcNow;
+            entry.LastAccessed = Now();
             return entry.Strong ?? (AssetLoadResult)entry.Weak.Target;
         }
     }
 
-    public void Add(AssetId id, string language, object asset, AssetNode node)
+    public void Add(AssetId id, string language, object asset, AssetNode node) => Add(new AssetLoadResult(id, asset, node), language);
+
+    /// <summary>Whoever holds this object keeps it in here as well, however long nobody asks for it</summary>
+    public void Add(AssetLoadResult result, string language)
     {
+        ArgumentNullException.ThrowIfNull(result);
         lock (_syncRoot)
-        {
-            var cache = GetOrAddCache(language);
-            var loadResult = new AssetLoadResult(id, asset, node);
-            cache[id] = new Entry
-            {
-                LastAccessed = DateTime.UtcNow,
-                Strong = loadResult,
-                Weak = new WeakReference(loadResult)
-            };
-        }
+            GetOrAddCache(language)[result.AssetId] = new Entry { LastAccessed = Now(), Strong = result, Weak = new WeakReference(result) };
     }
 }

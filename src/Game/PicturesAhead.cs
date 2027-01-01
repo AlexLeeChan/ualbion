@@ -22,8 +22,9 @@ using UAlbion.Game.State;
 namespace UAlbion.Game;
 
 /// <summary>What is read in one go: at most a few pictures</summary>
+/// <param name="There">These came next in the plan as well, but somebody else has read them already</param>
 /// <param name="IsNear">Of the map where the party is, or of one that it leads to</param>
-public sealed record PicturesAheadBatch(IReadOnlyCollection<AssetLoadResult> Pictures, bool IsNear, bool IsLast);
+public sealed record PicturesAheadBatch(IReadOnlyCollection<AssetLoadResult> Pictures, IReadOnlyCollection<AssetId> There, bool IsNear, bool IsLast);
 
 /// <summary>
 /// In which order the HD pictures of the whole game are read beside the game: those of the map where the party is, or of the newest saved game, then those of the maps it leads to, and so on
@@ -36,6 +37,30 @@ public sealed class PicturesAhead(IModApplier mods, IFileSystem disk, IPathResol
     static readonly AssetType[] Always = [AssetType.CoreGfx, AssetType.Slab, AssetType.ItemGfx, AssetType.TacticalGfx, AssetType.PartyInventoryGfx, AssetType.Portrait, AssetType.PartyLargeGfx, AssetType.PartySmallGfx];
     readonly ConcurrentDictionary<MapId, (IReadOnlyList<AssetId> Pictures, IReadOnlyList<MapId> Next)> _maps = [];
     readonly HashSet<AssetId> _failed = [];
+
+    PicturesAhead(PicturesAhead other, IModApplier mods, IFileSystem disk, IPathResolver resolver) : this(mods, disk, resolver) => _maps = other._maps;
+
+    /// <summary>Threads that nobody waits for any more can still have this one. The new one tries what has failed again, and knows the maps</summary>
+    public PicturesAhead Renew() => new(this, mods, disk, resolver);
+
+    /// <summary>Not while something is being read</summary>
+    public bool HasFailed(AssetId id) => _failed.Contains(id);
+
+    /// <summary>What counts more than everything else there: the pictures of this map, of the maps it leads to, and what every game needs</summary>
+    public Task<IReadOnlySet<AssetId>> FindNear(MapId start, CancellationToken token) => Task.Run(IReadOnlySet<AssetId> () =>
+    {
+        var result = new HashSet<AssetId>();
+        QuietWork.Do(true, () =>
+        {
+            foreach (var (id, _) in Plan(start).TakeWhile(x => x.IsNear))
+            {
+                token.ThrowIfCancellationRequested();
+                QuietWork.WaitWhilePaused(token);
+                result.Add(id);
+            }
+        });
+        return result;
+    }, token);
 
     /// <param name="start">None: where the newest saved game is, or where the game begins</param>
     public IEnumerable<(AssetId Id, bool IsNear)> Plan(MapId start)
@@ -106,7 +131,8 @@ public sealed class PicturesAhead(IModApplier mods, IFileSystem disk, IPathResol
     public Task<PicturesAheadBatch> Read(IEnumerator<(AssetId Id, bool IsNear)> plan, CancellationToken token) => Task.Run(async () =>
     {
         var ids = new List<AssetId>();
-        bool isNear = true, isLast = false;
+        var there = new List<AssetId>();
+        bool isNear = false, isLast = false;
         QuietWork.Do(true, () =>
         {
             while (ids.Count < PicturesPerBatch && !isLast)
@@ -114,7 +140,8 @@ public sealed class PicturesAhead(IModApplier mods, IFileSystem disk, IPathResol
                 token.ThrowIfCancellationRequested();
                 QuietWork.WaitWhilePaused(token);
                 if (!plan.MoveNext()) isLast = true;
-                else if (!_failed.Contains(plan.Current.Id) && mods.GetPicture(plan.Current.Id, true) == null)
+                else if (mods.GetPicture(plan.Current.Id, true) != null) there.Add(plan.Current.Id);
+                else if (!_failed.Contains(plan.Current.Id))
                 {
                     if (ids.Count == 0) isNear = plan.Current.IsNear;
                     ids.Add(plan.Current.Id);
@@ -125,6 +152,6 @@ public sealed class PicturesAhead(IModApplier mods, IFileSystem disk, IPathResol
         var pictures = await mods.ReadPictures(true, ids, true, token);
         var failed = ids.Where(x => !pictures.TryGetValue(x, out var picture) || picture.Asset is not (ITexture or ITileGraphics)).ToList();
         _failed.UnionWith(failed);
-        return new PicturesAheadBatch([.. pictures.Values.Where(x => !failed.Contains(x.AssetId))], isNear, isLast);
+        return new PicturesAheadBatch([.. pictures.Values.Where(x => !failed.Contains(x.AssetId))], there, isNear, isLast);
     }, token);
 }
