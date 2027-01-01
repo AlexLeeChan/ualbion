@@ -15,6 +15,14 @@ Prerequisites:
 * [.NET 9](https://docs.microsoft.com/en-us/dotnet/core/install/)
 * Game data from an install of the original game ([full version](https://www.gog.com/game/albion) or [demo](https://archive.org/details/Albidemo))
 
+## New in version 23 (1 January 2027)
+
+- **The first visit to a map is much quicker with HD mods:** their pictures are read beside the game, from the start of the program on. A first visit to one of 24 maps took 0.1 seconds on average instead of 0.9, the longest 0.3 instead of 2.7
+  (one PC, files not in the cache of Windows, two minutes of play between the maps). A game that is loaded as soon as the program answers still takes 0.5 to 0.9 seconds.
+- **Joe's door:** on the Toronto the party could be locked in for good in the sickbay. Joe opens the door now, and saved games of this program in which it has happened are helped when they are loaded (some older ones only the second time).
+- **People with a daily plan** no longer skip squares of it when a picture takes long, and those who arrive while a talk begins are noticed.
+- **Memory:** with all our HD pictures read the program takes about 4.7 GB, before it was 2.7. The limit is a quarter of the memory of the PC, 1 to 6 GB (`User.Gameplay.HdMemory`). Without HD mods nothing is read ahead.
+
 ## About this fork
 
 This is a fork of [csinkers/ualbion](https://github.com/csinkers/ualbion) by Cam Sinclair, built on the work of
@@ -30,7 +38,7 @@ What is different from leloch's version:
 - **Walking:** collision in 2D and 3D, people with daily plans, doors, the full-screen map of dungeons with its symbols
 - **Time and light:** the clock, nights, torches, rest, tiredness, illness
 - **Sound and films:** ambient songs, sounds of places and people, and a player for the intro and the credits (Smacker)
-- **Saved games:** written beside the old file before they replace it, with date and time in the list. The original can still load them
+- **Saved games:** written beside the old file before they replace it, with date and time in the list. A copy that is left behind loses only to a readable saved game that is more than a minute newer. The original can still load them
 - **Languages:** **Czech** (an unofficial translation by fans, [mods/Czech](mods/Czech)), **English with about 1,270 corrected texts** ([mods/English](mods/English)),
   German and French if you have those editions. The button for the language in the options changes it at once, during the game. Translators find a tool in `src/Tools/Translation`
 - **HD graphics:** larger pictures from mods for land, dungeons, people, fights, items and windows, switched by F11 (see [HD graphics](#hd-graphics))
@@ -45,7 +53,8 @@ it doesn't cover the texts in `mods/Czech/Texts` and `mods/English/Texts`.
 ### Known gaps
 
 - The story was played to its end by an AI with keys and mouse, in parts and with some extra items for the last fights. Many optional side ways haven't been tried.
-- Only Windows has been tested, nearly always with Vulkan. Nobody has tried this version on Linux or macOS.
+- Only Windows has been tested, nearly always with Vulkan. For Linux it builds, but nobody has started it there. macOS hasn't been tried at all.
+- Many hours of play with all HD pictures read haven't been measured, the longest run was about an hour and a half.
 - Losing the graphics device (an update of the driver, perhaps sleep) isn't handled and hasn't been tried; the program probably ends. Several screens haven't been tried either.
 - The program once ended with an error while quitting. The cause is unknown.
 - Texts are not justified as they are in the original.
