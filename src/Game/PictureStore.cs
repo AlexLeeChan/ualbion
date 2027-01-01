@@ -210,7 +210,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             if (!_colouring.IsCompleted)
                 return;
             if (_colouring.IsFaulted)
-                Error($"The colours of the pictures can't be prepared, that is done when they are needed: {_colouring.Exception?.GetBaseException().Message}");
+                TellAboutColours(_colouring);
             _hasNoColours |= _colouring.IsFaulted;
             _colouring = null;
         }
@@ -375,8 +375,21 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         var pictures = colours.OrderBy(x => !IsPartOfAnother(x.Key))
             .Select(x => (Picture: mods.GetPicture(x.Key, true) is { } picture ? TextureOf(picture) : null, Colours: x.Value))
             .Where(x => x.Picture != null && x.Colours.Find(x.Picture) == null).ToList();
-        if (pictures.Count > 0)
-            _colouring = Task.Run(() => PictureColours.Prepare(pictures, false, CancellationToken.None)); // Look tells if it went wrong
+        LetColouringGo(); // The party was quicker than that of the last map
+        if (pictures.Count == 0)
+            return;
+
+        var token = _cancel.Token;
+        _colouring = Task.Run(() => PictureColours.Prepare(pictures, false, token), token); // Look tells if it went wrong
+    }
+
+    void TellAboutColours(Task work) => Error($"The colours of the pictures can't be prepared, that is done when they are needed: {work.Exception?.GetBaseException().Message}");
+
+    /// <summary>Nobody looks at it any more, but if it goes wrong it is told</summary>
+    void LetColouringGo()
+    {
+        _colouring?.ContinueWith(TellAboutColours, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        _colouring = null;
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Everything else
@@ -778,7 +791,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _cancel.Dispose();
         _cancel = new CancellationTokenSource();
         _reading = null;
-        _colouring = null;
+        LetColouringGo();
         _isPreparing = false;
         _isLooking = false;
         UpdateLatency();

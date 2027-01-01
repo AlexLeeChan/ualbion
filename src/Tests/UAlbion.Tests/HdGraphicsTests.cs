@@ -1786,6 +1786,30 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.True(IsRead(program, needed));
     }
 
+    /// <summary>The party is already on the next map while the colours of the last one are still being prepared. If that goes wrong then, it is told all the same, once</summary>
+    [HdTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatGoesWrongWithTheColoursOfTheLastMapIsTold(bool isNextMap)
+    {
+        var program = new Program(HdMods, true, memory: 0);
+        var field = typeof(PictureStore).GetField("_colouring", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var assets = program.Game.Exchange.Resolve<IAssetManager>();
+        var read = OfMap(program, Base.Map.DeviceMaker3D3).Select(x => assets.LoadTexture(x)).ToList(); // Without the colours of that map, and some were painted with other palettes
+        var last = new System.Threading.Tasks.TaskCompletionSource();
+        field.SetValue(program.Store, last.Task);
+        if (isNextMap)
+            program.Game.Exchange.Resolve<IPictureStore>().Fetch((UAlbion.Formats.Assets.Maps.BaseMapData)assets.LoadMap(Base.Map.DeviceMaker3D3));
+        else
+            typeof(PictureStore).GetMethod("StopReading", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(program.Store, null);
+        Assert.NotSame(last.Task, field.GetValue(program.Store));
+        Assert.Empty(program.Game.Game.Observer.Errors);
+        last.SetException(new InvalidOperationException("No colours"));
+        for (int i = 0; i < 400 && program.Game.Game.Observer.Errors.Count == 0; i++) Thread.Sleep(5);
+        Assert.Contains("No colours", Assert.Single(program.Game.Game.Observer.Errors), StringComparison.Ordinal);
+        GC.KeepAlive(read);
+    }
+
     /// <summary>And the map asks for that. Otherwise the thread of the game would read them alone, one after the other</summary>
     [HdFact]
     public void AMapFetchesItsPictures()
