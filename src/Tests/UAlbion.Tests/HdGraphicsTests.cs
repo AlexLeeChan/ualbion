@@ -51,12 +51,16 @@ public sealed class HdGraphicsTests : IDisposable
     sealed class HdTheoryAttribute : TheoryAttribute { public HdTheoryAttribute() { if (HdMods.Length == 0) Skip = "Needs the mods with HD pictures"; } }
 
     readonly Func<long> _rubbish = PictureStore.Rubbish;
-    public HdGraphicsTests() => (PictureStore.MemoryOfProgram, PictureStore.Rubbish) = (() => 500L << 20, () => 0);
+    readonly Func<bool> _isPcFull = PictureStore.IsPcFull;
+
+    /// <summary>What else runs on this PC, or has run in this program before, is not the business of these tests</summary>
+    public HdGraphicsTests() => (PictureStore.MemoryOfProgram, PictureStore.Rubbish, PictureStore.IsPcFull) = (() => 500L << 20, () => 0, () => false);
 
     public void Dispose()
     {
         PictureStore.MemoryOfProgram = () => Environment.WorkingSet;
         PictureStore.Rubbish = _rubbish;
+        PictureStore.IsPcFull = _isPcFull;
         UAlbion.Game.Assets.AssetCache.Now = () => DateTime.UtcNow;
         HeadlessGame.Mods = ["Albion"];
         HeadlessGame.IsHidden = null;
@@ -1620,6 +1624,29 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.Contains("<TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>", File.ReadAllText(Path.Combine(root.FullName, "src", "UAlbion", "UAlbion.csproj")), StringComparison.Ordinal);
     }
 
+    /// <summary>The memory of the whole PC is full, whoever has it: nothing more is read ahead, and what is there stays. On the next map it is tried again</summary>
+    [HdFact]
+    public void AFullPcStopsReadingAheadUntilTheNextMap()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        bool isFull = false;
+        PictureStore.IsPcFull = () => isFull;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("reading", StringComparison.Ordinal), "reading");
+        isFull = true;
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("no room", StringComparison.Ordinal), "no room");
+        var before = Kept(program);
+        Assert.InRange(before.Count(x => x.IsHd), 1, 1000);
+        isFull = false;
+        for (int i = 0; i < 300; i++) { program.Game.Frame(); Thread.Sleep(5); }
+        Assert.StartsWith("no room", program.Store.StateAhead, StringComparison.Ordinal); // Nobody asks all the time
+        Assert.Empty(before.Where(x => program.Mods.GetPicture(x.Id, x.IsHd) == null));
+
+        program.Do("load_map Map.TorontoBegin");
+        WaitUntil(program, () => program.Store.StateAhead.StartsWith("all", StringComparison.Ordinal), "all");
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
     /// <summary>There is little memory: on every map of a journey the neighbours are there, or nothing is left that counts less. Also if the plan of the map before is still being worked at</summary>
     [HdTheory]
     [InlineData(1600, false)]
@@ -1682,7 +1709,7 @@ public sealed class HdGraphicsTests : IDisposable
     }
 
     /// <summary>While the player waits for a map nobody reads anything else</summary>
-    [GameDataFact]
+    [HdFact]
     public void WhoeverWaitsComesFirst()
     {
         var program = new Program(HdMods, true);

@@ -151,7 +151,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     public static Func<long> MemoryOfPc { get; set; } = () => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 
     /// <summary>The PC has hardly any left, whoever has it. As of the last time garbage was collected, and while pictures are read that is always a moment ago</summary>
-    static bool IsPcFull => GC.GetGCMemoryInfo() is { HighMemoryLoadThresholdBytes: > 0 } x && x.MemoryLoadBytes >= x.HighMemoryLoadThresholdBytes;
+    public static Func<bool> IsPcFull { get; set; } = () => GC.GetGCMemoryInfo() is { HighMemoryLoadThresholdBytes: > 0 } x && x.MemoryLoadBytes >= x.HighMemoryLoadThresholdBytes;
 
     /// <summary>In MB. A quarter of the memory, and at most what everything there is needs</summary>
     public static int AutomaticLimit(long memoryOfPc) => (int)Math.Clamp(memoryOfPc / 4 >> 20, 1024, 6144);
@@ -436,7 +436,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     {
         long needed = Math.Max(LeastReserve, _mostPerVisit) + Limit / Slack;
         bool isFull = MemoryOfProgram() is var used && (used > Limit || used - Rubbish() + needed > Limit);
-        if (_credit > 0 || !isFull && !IsPcFull)
+        if (_credit > 0 || !isFull && !IsPcFull())
             return true;
 
         if (!_hasCollectedAhead) // Perhaps it is only rubbish
