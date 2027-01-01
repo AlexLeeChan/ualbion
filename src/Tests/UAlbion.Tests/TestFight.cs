@@ -176,6 +176,15 @@ sealed class TestFight
         }
     }
 
+    /// <summary>A fight of the game itself, with its own monsters, and everything that comes after it in the chain</summary>
+    public void StartStory(IEventSet set, ushort entry, MapId map)
+    {
+        _fight = Game.Exchange.RaiseA(new TriggerChainEvent(set, entry, new EventSource(map, Formats.Assets.Maps.TriggerType.Normal, 20, 20)), null);
+        Battle = ConversationPlayer.Descendants((Component)Game.Exchange.Resolve<ISceneManager>().ActiveScene).OfType<Battle>().Single();
+    }
+
+    public void FinishStory() => Game.Finish(() => _fight.IsCompleted, "the story after the fight");
+
     // ------------------------------------------------------------------ during the fight
 
     public Monster Monster(int tile) => Battle.GetTile(tile) as Monster;
