@@ -120,12 +120,38 @@ public class TimetableTests
         var game = WakeUp("12:00");
         var squares = new List<(int, int)>();
         game.Exchange.Attach(new AdHocComponent("squares", x => x.On<NpcEnteredTileEvent>(e => squares.Add((e.X, e.Y)))));
-        SetTime(game, "07:20");
+        SetTime(game, "07:20:01.3"); // Otherwise some pictures fall exactly on the moment of a step
         Assert.True(PlayUntil(game, () => game.Members.Contains("Joe"), 5000 * frame, frame));
 
         // All squares of his plan. On 34,17, where he turns, only for a moment: there he already opens the door
         Assert.Equal([(31, 17), (32, 17), (33, 17), (34, 17), (34, 16), (34, 15), (34, 14), (34, 13), (34, 12), (33, 12)], squares.Take(10)); // Then the scene leads him
         Assert.Equal([Arrival, DoorIsShut, DoorOpens, JoeJoins], ChainsOff(game));
+    }
+
+    /// <summary>Two of them come to a corner in the same moment, and with the first one a talk begins. The second one is there all the same when it is over, and nobody twice</summary>
+    [GameDataTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATalkDoesNotTakeTheSquareFromTheOthers(bool isTalking)
+    {
+        var game = WakeUp("12:00");
+        var map = (MapData2D)game.Exchange.Resolve<IMapManager>().Current.MapData;
+        int second = Enumerable.Range(1, map.Npcs.Count - 1).First(i => map.Npcs[i] is { Id.IsNone: false } && game.State.Npcs[i] is { Id.IsNone: false } && !game.State.IsNpcDisabled(Ship, (byte)i));
+        map.Npcs[second].Waypoints = map.Npcs[Joe].Waypoints;
+        map.Npcs[second].Flags |= MapNpcFlags.MoveA2;
+        game.State.Npcs[second].MovementType = NpcMovement.Waypoints;
+        var squares = new List<(int Who, int X, int Y)>();
+        game.Exchange.Attach(new AdHocComponent("squares", x => x.On<NpcEnteredTileEvent>(e =>
+        {
+            squares.Add((e.NpcNum, e.X, e.Y));
+            if (isTalking && e is { NpcNum: Joe, X: 34, Y: 17 })
+                game.Exchange.RaiseA(Chain(game, new WallClockTimerEvent(0.5f)), null);
+        })));
+        SetTime(game, "07:20:01.3");
+        Assert.True(PlayUntil(game, () => game.Members.Contains("Joe"), 60));
+        (int, int)[] way = [(31, 17), (32, 17), (33, 17), (34, 17), (34, 16), (34, 15), (34, 14), (34, 13), (34, 12)];
+        foreach (int who in new[] { Joe, second })
+            Assert.Equal(way, squares.Where(x => x.Who == who).Select(x => (x.X, x.Y)).Take(way.Length));
     }
 
     /// <summary>After a rest nobody runs through everything he would have done</summary>
@@ -203,6 +229,26 @@ public class TimetableTests
         Assert.Equal(54, first);
         Assert.False(game.Exchange.Resolve<IClock>().IsRunning);
         Assert.True(game.State.CanSave);
+    }
+
+    /// <summary>With the last tick of a scene somebody begins to talk. The clock stands still then, and the first scene doesn't go on beneath the text</summary>
+    [GameDataFact]
+    public void ATalkWithTheLastTickOfAScene()
+    {
+        var game = WakeUp("12:00");
+        int ticks = 0;
+        var over = new List<string>();
+        game.Exchange.Attach(new AdHocComponent("ticks", x => x.On<FastClockEvent>(_ =>
+        {
+            if (++ticks == 30)
+                game.Exchange.RaiseA(Chain(game, new WallClockTimerEvent(0.5f)), null).OnCompleted(() => over.Add("talk"));
+        })));
+
+        game.Exchange.Raise(new StopClockEvent(), null);
+        game.Exchange.RaiseA(Chain(game, new GameUpdateEvent(10)), null).OnCompleted(() => over.Add("scene"));
+        Assert.True(PlayUntil(game, () => over.Count == 2, 10));
+        Assert.Equal(["talk", "scene"], over);
+        Assert.Equal(30, ticks);
     }
 
     /// <summary>What an older version has left behind: Joe is with Tom, and the door is shut for good</summary>

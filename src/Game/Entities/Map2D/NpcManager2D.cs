@@ -29,6 +29,7 @@ class NpcManager2D : Component
     readonly Container _sceneObjects;
     readonly Npc2D[] _npcs;
     long _step; // The one that everybody is taking
+    bool _isArriving; // Not all of them have looked yet what there is where the step begins
 
     public NpcManager2D(LogicalMap2D logicalMap2D, Container sceneObjects)
     {
@@ -105,9 +106,15 @@ class NpcManager2D : Component
             foreach (var npc in _npcs)
                 if (npc is { IsActive: true })
                     npc.Arrive();
+            _isArriving = true;
+        }
 
+        // When one of them begins a talk or a fight, it is the turn of the others as soon as the clock runs again, and nobody goes on before. Whoever has had his turn doesn't get another
+        if (_isArriving)
+        {
             if (!React(pause))
                 return;
+            _isArriving = false;
         }
 
         float progress = (float)(time.Ticks % TicksPerStep) / TicksPerStep;
