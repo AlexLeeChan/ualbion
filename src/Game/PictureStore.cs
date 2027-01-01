@@ -89,10 +89,10 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     Task<PicturesAheadBatch> _readingAhead;
     CancellationTokenSource _cancelAhead = new();
     bool _isPlanOver;
-    Task<IReadOnlySet<AssetId>> _findingNear; // The first step of a plan
-    bool _isNearOld; // The party has gone somewhere else since that began
-    IReadOnlySet<AssetId> _near = new HashSet<AssetId>(); // Of the last map until that is over
-    bool _isNearNow; // The plan is still at these, and some of them are missing
+    Task<IReadOnlySet<AssetId>> _findingNear; // Before anything has to go. Not before the first picture is read: that is the one somebody could be waiting for
+    IReadOnlySet<AssetId> _near = new HashSet<AssetId>();
+    bool _isNearKnown; // False: these are of a map before
+    bool _isPlanNear; // The plan is still at these
     bool _hasMissed; // Somebody else had it, and it was gone before we could keep it
     bool _hasAll; // Every picture there is
     bool _hasCollectedAhead;
@@ -317,11 +317,11 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
 
     void BeginPlan()
     {
-        (_plan, _isPlanOver, _isNearNow, _hasCollectedAhead, _credit, _isNearOld) = (null, false, false, false, 0, true);
+        (_plan, _isPlanOver, _isPlanNear, _hasCollectedAhead, _credit, _findingNear, _isNearKnown, _hasMissed) = (null, false, true, false, 0, null, false, false);
         if (!_hasAll) StateAhead = "begins";
     }
 
-    bool IsNearMissing(IModApplier mods) => _near.Any(x => mods.GetPicture(x, true) == null && !_ahead.HasFailed(x));
+    bool IsNearMissing(IModApplier mods) => _isPlanNear && _near.Any(x => mods.GetPicture(x, true) == null && !_ahead.HasFailed(x));
 
     void ReadAhead(float seconds)
     {
@@ -339,45 +339,35 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             if (!_findingNear.IsCompleted)
                 return;
-            TakeNear(mods);
+            TakeNear();
         }
 
         _pauseAhead -= seconds;
-        if (_isPlanOver || !KeepsBoth || IsHurried || _reading is { IsCompleted: false } || _pauseAhead > 0 || !ReadVar(V.User.Gameplay.HdGraphics))
+        if (!KeepsBoth || IsHurried || _reading is { IsCompleted: false } || _pauseAhead > 0 || !ReadVar(V.User.Gameplay.HdGraphics))
             return;
 
         _ahead ??= new PicturesAhead(mods, Resolve<IFileSystem>(), Resolve<IPathResolver>());
-        if (_plan == null) // Before anything has to go: otherwise it could be something that is needed next
+        _plan ??= _ahead.Plan(MapOfPlan).GetEnumerator();
+        if (_hasAll || _isPlanOver) // Whoever needs room later looks at the marks
         {
-            var map = TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None;
-            _isNearOld = false;
-            _findingNear = _ahead.FindNear(map, _cancelAhead.Token);
-            return;
+            if (!_isNearKnown) _findingNear = _ahead.FindNear(MapOfPlan, _cancelAhead.Token);
         }
-
-        if (!_hasAll && HasRoomAhead())
+        else if (HasRoomAhead())
             _readingAhead = _ahead.Read(_plan, _cancelAhead.Token);
     }
 
-    void TakeNear(IModApplier mods)
+    MapId MapOfPlan => TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None;
+
+    void TakeNear()
     {
         var work = _findingNear;
-        _findingNear = null;
-        if (_isNearOld)
-            return;
-
+        (_findingNear, _isNearKnown) = (null, true);
         if (!work.IsCompletedSuccessfully)
-        {
             StopPlan(work);
-            return;
-        }
 
-        _near = work.Result;
+        _near = work.IsCompletedSuccessfully ? work.Result : new HashSet<AssetId>();
         foreach (var (key, kept) in _pictures)
             kept.IsNear = key.IsHd && _near.Contains(key.Id);
-        _isNearNow = IsNearMissing(mods);
-        _hasMissed = false;
-        _plan = _ahead.Plan(TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None).GetEnumerator();
     }
 
     void StopPlan(Task work)
@@ -431,7 +421,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
 
         if (isOld)
             return;
-        _isNearNow = work.Result.IsNear && IsNearMissing(mods);
+        _isPlanNear = work.Result.IsNear;
         _isPlanOver = work.Result.IsLast;
         _hasAll = _isPlanOver && !_hasMissed;
         if (_hasAll)
@@ -457,7 +447,13 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             return false;
         }
 
-        if (isFull && _isNearNow && DropAhead(needed, x => !x.IsNear) is > 0 and var gone)
+        if (isFull && !_isNearKnown) // Otherwise something could go that is needed next
+        {
+            _findingNear = _ahead.FindNear(MapOfPlan, _cancelAhead.Token);
+            return false;
+        }
+
+        if (isFull && IsNearMissing(Resolve<IModApplier>()) && DropAhead(needed, x => !x.IsNear) is > 0 and var gone)
         {
             _credit = gone;
             return true;

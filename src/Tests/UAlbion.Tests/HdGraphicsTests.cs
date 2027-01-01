@@ -1589,6 +1589,27 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.DoesNotContain(OfMap(program, Base.Map.Jirinaar), x => program.Mods.GetPicture(x, true) == null);
     }
 
+    /// <summary>While there is room, the pictures of this map come before anybody opens another map. Somebody could be waiting for them</summary>
+    [HdFact]
+    public void NoOtherMapIsReadBeforeThePicturesOfThisOne()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var program = new Program(HdMods, true, "Map.JirinaarTownHall 10 10", 100000);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(PictureStore).GetMethod("BeginPlan", any)!.Invoke(program.Store, null);
+        typeof(PictureStore).GetField("_readingAhead", any)!.SetValue(program.Store, null);
+        for (int i = 0; i < 2000 && typeof(PictureStore).GetField("_readingAhead", any)!.GetValue(program.Store) == null; i++)
+        {
+            Assert.Null(typeof(PictureStore).GetField("_findingNear", any)!.GetValue(program.Store));
+            program.Game.Frame();
+            Thread.Sleep(1);
+        }
+
+        Assert.NotNull(typeof(PictureStore).GetField("_readingAhead", any)!.GetValue(program.Store));
+        WaitUntil(program, () => (bool)typeof(PictureStore).GetField("_isNearKnown", any)!.GetValue(program.Store)!, "the marks");
+        Assert.StartsWith("all", program.Store.StateAhead, StringComparison.Ordinal);
+    }
+
     /// <summary>There is little memory: on every map of a journey the neighbours are there, or nothing is left that counts less. Also if the plan of the map before is still being worked at</summary>
     [HdTheory]
     [InlineData(1600, false)]
