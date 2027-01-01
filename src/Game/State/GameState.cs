@@ -709,7 +709,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     AlbionTask NewGame(MapId mapId, ushort x, ushort y)
     {
         EndSession();
-        Raise(new ReloadAssetsEvent()); // Make sure we don't end up with cached assets from the last game.
+        Raise(new ReloadAssetsEvent { KeepsPictures = true }); // Make sure we don't end up with cached assets from the last game.
         _game = new SavedGame
         {
             MapId = mapId,
@@ -762,7 +762,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     async AlbionTask BuildSyntheticScenarioCore(SyntheticScenario spec)
     {
         EndSession();
-        Raise(new ReloadAssetsEvent());
+        Raise(new ReloadAssetsEvent { KeepsPictures = true });
         _game = new SavedGame
         {
             MapId = spec.Map,

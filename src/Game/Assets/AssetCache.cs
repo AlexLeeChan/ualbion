@@ -4,8 +4,10 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using UAlbion.Api.Eventing;
+using UAlbion.Api.Visual;
 using UAlbion.Config;
 using UAlbion.Formats;
+using UAlbion.Formats.Assets.Maps;
 using UAlbion.Game.Events;
 using static System.FormattableString;
 
@@ -56,7 +58,7 @@ public class AssetCache : Component
                 }
 
                 var utcNow = DateTime.UtcNow;
-                var threshold = utcNow.AddSeconds(30);
+                var threshold = utcNow.AddSeconds(-30); // Whatever has been used since stays
 
                 Cycle(_cache, threshold);
                 Cycle(_others, threshold);
@@ -78,13 +80,14 @@ public class AssetCache : Component
             }
         });
 
-        On<ReloadAssetsEvent>(_ =>
+        On<ReloadAssetsEvent>(e =>
         {
             lock (_syncRoot)
             {
-                _cache.Clear();
-                _others.Clear();
-                _langCache.Clear();
+                static bool isPicture(Entry x) => (x.Strong ?? x.Weak.Target as AssetLoadResult)?.Asset is ITexture or ITileGraphics;
+                foreach (var cache in _langCache.Values.Append(_cache).Append(_others))
+                    foreach (var id in cache.Where(x => !e.KeepsPictures || !isPicture(x.Value)).Select(x => x.Key).ToList())
+                        cache.Remove(id);
             }
         });
 
