@@ -1088,6 +1088,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
     }
 
     // Things we work out again after loading, but which the original expects to find in the file
+    readonly HashSet<AssetId> _notInOriginal = []; // Looking for all of them takes several pictures of the game, and it saves on every map
     void FillInOriginalFields()
     {
         var members = _party.StatusBarOrder.Select(x => x.Id).ToList();
@@ -1119,18 +1120,21 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         for (int id = 1; id < 300; id++)
         {
             var sheetId = new SheetId(AssetType.PartySheet, id);
-            if (!_game.Sheets.ContainsKey(sheetId) && Assets.LoadSheet(sheetId) is { } sheet)
-                _game.Sheets[sheetId] = sheet;
+            if (_game.Sheets.ContainsKey(sheetId) || _notInOriginal.Contains(sheetId))
+                continue;
+
+            if (Assets.LoadSheet(sheetId) is { } sheet) _game.Sheets[sheetId] = sheet;
+            else _notInOriginal.Add(sheetId);
         }
 
         for (int id = 100; id < 400; id++)
         {
             var automapId = new AutomapId(id);
-            if (_game.Automaps.TryGetValue(automapId, out var bytes) && bytes.Length > 0)
+            if (_game.Automaps.TryGetValue(automapId, out var bytes) && bytes.Length > 0 || _notInOriginal.Contains(automapId))
                 continue;
 
-            if (Assets.LoadAutomap(automapId) is { } automap)
-                _game.Automaps[automapId] = automap.AsBytes;
+            if (Assets.LoadAutomap(automapId) is { } automap) _game.Automaps[automapId] = automap.AsBytes;
+            else _notInOriginal.Add(automapId);
         }
     }
 
