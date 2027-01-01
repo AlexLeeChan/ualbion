@@ -25,7 +25,8 @@ public static class SickbayDoorRepair
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(assets);
-        if (game.Mark == 0) // Can be from the original, see MapFlagRepair
+        // Can be from the original, see MapFlagRepair. If that finds out that it is ours the game gets a mark, but only behind us: then it is helped when it is loaded the next time
+        if (game.Mark == 0)
             return null;
 
         if (!game.IsChainDisabled(Map, JoeJoins) || !game.IsNpcDisabled(Map, Joe) || game.IsChainDisabled(Map, DoorIsShut) || game.IsChainDisabled(Map, DoorOpens))
