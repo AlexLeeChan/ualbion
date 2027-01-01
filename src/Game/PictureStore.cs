@@ -100,6 +100,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     bool _hasAll; // Every picture there is
     bool _hasCollectedAhead;
     bool _isColouredAhead;
+    Task _colouringAhead;
+    volatile bool _hasRoomForColours; // Worked out by the thread of the game alone, as it asks for everything that is kept
     float _pauseAhead;
     long _credit; // What has gone for something nearer, and Windows doesn't know it yet
     int _order;
@@ -393,6 +395,9 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         if (!IsReadingAhead || TryResolve<IModApplier>() is not { HasHd: true } mods)
             return;
 
+        if (_colouringAhead is { IsCompleted: false })
+            _hasRoomForColours = HasRoomForColours();
+
         if (_readingAhead != null)
         {
             if (!_readingAhead.IsCompleted)
@@ -429,10 +434,13 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             return;
 
         _isColouredAhead = true;
-        var (visit, limit) = (_visit, Limit);
-        _ahead.Colour(current.MapId, () => visit == _visit && !IsPcFull() && MemoryOfProgram() < limit, _cancelAhead.Token)
-            .ContinueWith(x => Error($"The colours for the next maps can't be prepared: {x.Exception?.GetBaseException().Message}"), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        _hasRoomForColours = HasRoomForColours();
+        int visit = _visit;
+        _colouringAhead = _ahead.Colour(current.MapId, () => visit == _visit && _hasRoomForColours, _cancelAhead.Token);
+        _colouringAhead.ContinueWith(x => Error($"The colours for the next maps can't be prepared: {x.Exception?.GetBaseException().Message}"), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
+
+    bool HasRoomForColours() => !IsPcFull() && MemoryOfProgram() < Limit;
 
     MapId MapOfPlan => TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None;
 
