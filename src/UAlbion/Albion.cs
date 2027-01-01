@@ -87,7 +87,7 @@ static class Albion
     {
         PerfTracker.StartupEvent("Creating main components");
         global.Attach(new HoverKeeper());
-        global.Attach(new HdGraphics());
+        global.Attach(new HdGraphics(true));
         global.Register<ICommonColors>(new CommonColors());
 
 #if DEBUG

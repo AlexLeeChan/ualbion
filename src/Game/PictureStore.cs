@@ -15,6 +15,7 @@ using UAlbion.Core.Visual;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets.Maps;
 using UAlbion.Formats.Ids;
+using UAlbion.Game.Entities;
 using UAlbion.Game.Events;
 using UAlbion.Game.State;
 
@@ -31,16 +32,26 @@ public interface IPictureStore
     IExtrudedTilemap FindTilemap(TilemapKey key);
     /// <param name="prepare">Not shown yet, and to be put together beside the game</param>
     void AddTilemap(TilemapKey key, IExtrudedTilemap tilemap, bool prepare);
+
+    /// <summary>Reads what this map needs and nobody has yet, by several threads. The game waits for it, but not as long as if it read one after the other</summary>
+    void Fetch(BaseMapData map);
 }
 
 /// <summary>
 /// Keeps the HD pictures and those of the original, so that the switch only has to exchange them. Whatever is in use on this map is there in both sets a moment after the map:
-/// read by other threads, sent to the graphics card in small pieces. Those of former maps stay as long as there is room, the oldest go first (V.User.Gameplay.HdMemory)
+/// read by other threads, sent to the graphics card in small pieces. Those of former maps stay as long as there is room, the oldest go first (V.User.Gameplay.HdMemory).
+/// From the start of the program on it also reads the HD pictures of all other maps, during the intro as well, see PicturesAhead. These are only in the memory, not on the card. They
+/// come when there is nothing else to do, and are the first to go
 /// </summary>
 public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPictureStore, IDisposable
 {
     const float SecondsUntilQuiet = 1; // After a map has come
     const float SecondsBetweenLooks = 0.25f; // Has something else come onto the screen?
+    const float SecondsToCollect = 3; // Beside the game, before it is known whether there really is no room
+    const int VisitAhead = -10; // Nobody has seen it yet
+    const long LeastReserve = 256L << 20; // Of the memory, for all the rest that comes while one plays
+    const int Slack = 8; // This part of the memory stays free, so that not every map has to make room: giving it back to Windows takes half a second
+    const long MostOnCard = 3072L << 20;
 
     sealed class Kept
     {
@@ -52,6 +63,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         public bool IsOnCard;
         public bool HasStandIns; // Walls: perhaps an HD picture of them couldn't be read
         public int Visit; // The number of the map on which it was used last
+        public int Order; // Of what was read ahead
+        public bool IsNear; // For the map where the party is, or one that it leads to
         public IEnumerable<ITexture> Textures => Tilemap != null ? PartsOf(Tilemap) : [TextureOf(Picture)];
     }
 
@@ -71,6 +84,18 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     long _mostPerVisit; // Room for the next map
     bool _hasNoRoom; // Not even for this map alone
     bool _hasCollected; // Once for each map, one could notice it
+    PicturesAhead _ahead;
+    IEnumerator<(AssetId Id, bool IsNear)> _plan;
+    Task<PicturesAheadBatch> _readingAhead;
+    CancellationTokenSource _cancelAhead = new();
+    bool _isPlanOver;
+    bool _isNearNow; // What comes next in the plan
+    bool _hasAll; // Every picture there is
+    bool _hasCollectedAhead;
+    float _pauseAhead;
+    long _credit; // What has gone for something nearer, and Windows doesn't know it yet
+    int _order;
+    bool _isLooking; // For the garbage collector
     bool _isPreparing; // Something of the other set has been asked for since the last end of it
 
     public PictureStore()
@@ -79,6 +104,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             _sinceMap += e.DeltaSeconds;
             _sinceLook += e.DeltaSeconds;
+            ReadAhead(e.DeltaSeconds);
+            UpdateLatency();
             if (KeepsBoth)
             {
                 if (_sinceMap >= SecondsUntilQuiet && _sinceLook >= SecondsBetweenLooks)
@@ -95,20 +122,40 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             (_sinceMap, _hasNoRoom, _hasCollected, IsReady) = (0, false, false, false);
             _visit++;
-            MakeRoom(_mostPerVisit); // Nobody notices the moment here
-            _hasCollected = false;
+            MakeRoom(_mostPerVisit, true); // Nobody notices the moment here
+            BeginPlan(); // The maps that this one leads to are the next ones now
         });
-        On<ReloadAssetsEvent>(_ => Clear());
+        On<LanguageChangedEvent>(_ => StopAhead());
+        On<ReloadAssetsEvent>(e =>
+        {
+            if (!e.KeepsPictures) Clear();
+        });
     }
 
     /// <summary>What Windows says that the program has. Tests say something else, all of them are one program</summary>
     public static Func<long> MemoryOfProgram { get; set; } = () => Environment.WorkingSet;
 
-    long Limit => (long)Math.Max(0, ReadVar(V.User.Gameplay.HdMemory)) << 20;
-    long LimitOnCard => TryResolve<ICardPictures>() is { Capacity: > 0 } card ? Math.Min(Limit, card.Capacity / 2) : Limit;
+    /// <summary>The part of it that is free inside of the program. As of the last time garbage was collected</summary>
+    public static Func<long> Rubbish { get; set; } = () => GC.GetGCMemoryInfo() is var x ? Math.Max(0, x.TotalCommittedBytes - x.HeapSizeBytes + x.FragmentedBytes) : 0;
+
+    /// <summary>How much the PC has. Tests say something else</summary>
+    public static Func<long> MemoryOfPc { get; set; } = () => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+
+    /// <summary>The PC has hardly any left, whoever has it. As of the last time garbage was collected, and while pictures are read that is always a moment ago</summary>
+    static bool IsPcFull => GC.GetGCMemoryInfo() is { HighMemoryLoadThresholdBytes: > 0 } x && x.MemoryLoadBytes >= x.HighMemoryLoadThresholdBytes;
+
+    /// <summary>In MB. A quarter of the memory, and at most what everything there is needs</summary>
+    public static int AutomaticLimit(long memoryOfPc) => (int)Math.Clamp(memoryOfPc / 4 >> 20, 1024, 6144);
+
+    long Limit => (ReadVar(V.User.Gameplay.HdMemory) is var x and >= 0 ? x : (long)AutomaticLimit(MemoryOfPc())) << 20;
+    long LimitOnCard => Math.Min(TryResolve<ICardPictures>() is { Capacity: > 0 } card ? Math.Min(Limit, card.Capacity / 2) : Limit, MostOnCard);
+
+    /// <summary>All HD pictures of the game are read beside it. Off in tests</summary>
+    public bool IsReadingAhead { get; init; }
+    public string StateAhead { get; private set; } = ""; // For the harness
     public long BytesOnCard => _pictures.Values.Concat(_tilemaps.Values).Where(x => x.IsOnCard).Sum(x => x.Bytes);
     public string State { get; private set; } = ""; // For the harness: what is still to come
-    public int MapCount => _pictures.Values.Concat(_tilemaps.Values).Select(x => x.Visit).Distinct().Count();
+    public int MapCount => _pictures.Values.Concat(_tilemaps.Values).Select(x => x.Visit).Where(x => x != VisitAhead).Distinct().Count();
 
     /// <summary>Everything that is in use is there in both sets</summary>
     public bool IsReady { get; private set; }
@@ -153,7 +200,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         {
             State = $"reading {_asked.Count}, e.g. {_asked[0]}";
             _isPreparing = true;
-            GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency; // Large pictures make it collect again and again. Beside the game, please
+            _isLooking = true;
+            UpdateLatency();
             _reading = Task.WhenAll(Both.Select(isHd => mods.ReadPictures(isHd, _asked.Where(x => x.IsHd == isHd).Select(x => x.Id), !IsHurried, _cancel.Token)));
             return;
         }
@@ -166,9 +214,10 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         var onTheirWay = card == null ? 0 : _pictures.Values.Concat(_tilemaps.Values).Where(x => x.IsOnCard && x.Visit == _visit).SelectMany(x => x.Textures).Count(x => !card.IsThere(x));
         State = onTheirWay == 0 ? "" : $"sending {onTheirWay}";
         if (onTheirWay == 0)
-            GCSettings.LatencyMode = GCLatencyMode.Interactive; // Otherwise the memory would only be given back when there is hardly any left
+            _isLooking = false;
+        UpdateLatency();
         IsReady = onTheirWay == 0 || IsHurried; // What is shown and not there yet is sent at once then, and that is quicker than the pieces
-        if (IsReady && !IsHurried && MakeRoom(0)) // Never what somebody waits for
+        if (IsReady && !IsHurried && MakeRoom(0, false)) // Never what somebody waits for
             IsReady = !_hasNoRoom;
     }
 
@@ -219,9 +268,160 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             if (kept.IsOnCard)
                 TryResolve<ICardPictures>()?.Keep(texture);
         }
+        else if (kept.Visit == VisitAhead && !IsPartOfAnother(id)) // Until now only the memory had it
+        {
+            kept.IsOnCard = true;
+            TryResolve<ICardPictures>()?.Keep(texture);
+        }
 
         kept.Visit = _visit;
         return true;
+    }
+
+    /// <summary>Large pictures make it collect again and again. Beside the game, please. Not always: otherwise the memory would only be given back when there is hardly any left</summary>
+    void UpdateLatency()
+    {
+        var wanted = _isLooking || _readingAhead != null ? GCLatencyMode.SustainedLowLatency : GCLatencyMode.Interactive;
+        if (GCSettings.LatencyMode != wanted)
+            GCSettings.LatencyMode = wanted;
+    }
+
+    public void Fetch(BaseMapData map)
+    {
+        if (TryResolve<IModApplier>() is not { IsHd: true } mods) // Those of the original are small
+            return;
+
+        var ids = new HashSet<IAssetId>();
+        if (map is MapData3D map3d && Assets.LoadLabyrinthData(map3d.LabDataId) is { } labyrinth)
+            MapPictures.Add(ids, labyrinth);
+        MapPictures.Add(ids, map);
+        var wanted = ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone && HasTwo(mods, x) && mods.GetPicture(x, true) == null).ToList();
+        if (wanted.Count < 2)
+            return;
+
+        using var _ = LoadTimes.Of("waiting for the pictures");
+        foreach (var picture in mods.ReadPictures(true, wanted, false, CancellationToken.None).GetAwaiter().GetResult().Values) // Its threads need nothing of this one
+            mods.AddPicture(picture, true);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- Everything else
+
+    void BeginPlan()
+    {
+        (_plan, _isPlanOver, _isNearNow, _hasCollectedAhead, _credit) = (null, false, true, false, 0);
+        foreach (var kept in _pictures.Values)
+            kept.IsNear = false;
+    }
+
+    void ReadAhead(float seconds)
+    {
+        if (!IsReadingAhead || TryResolve<IModApplier>() is not { HasHd: true } mods)
+            return;
+
+        if (_readingAhead != null)
+        {
+            if (!_readingAhead.IsCompleted)
+                return;
+            TakeAhead(mods);
+        }
+
+        _pauseAhead -= seconds;
+        if (_isPlanOver || _hasAll || !KeepsBoth || IsHurried || _reading is { IsCompleted: false } || _pauseAhead > 0 || !ReadVar(V.User.Gameplay.HdGraphics) || !HasRoomAhead())
+            return;
+
+        _ahead ??= new PicturesAhead(mods, Resolve<IFileSystem>(), Resolve<IPathResolver>());
+        _plan ??= _ahead.Plan(TryResolve<IMapManager>()?.Current?.MapId ?? MapId.None).GetEnumerator();
+        _readingAhead = _ahead.Read(_plan, _cancelAhead.Token);
+    }
+
+    void TakeAhead(IModApplier mods)
+    {
+        var work = _readingAhead;
+        _readingAhead = null;
+        if (!work.IsCompletedSuccessfully)
+        {
+            if (work.IsFaulted)
+                Error($"Reading the pictures ahead has ended, they are read as they are needed: {work.Exception?.GetBaseException().Message}");
+            _isPlanOver = true;
+            return;
+        }
+
+        foreach (var picture in work.Result.Pictures)
+        {
+            if (mods.GetPicture(picture.AssetId, true) != null) // Somebody couldn't wait
+                continue;
+
+            var key = (picture.AssetId, true);
+            if (_pictures.Remove(key, out var old)) // E.g. of another language
+                Drop(old);
+            mods.AddPicture(picture, true);
+            var kept = _pictures[key] = new Kept { Picture = picture, Bytes = TextureOf(picture).SizeInBytes, Visit = VisitAhead, Order = _order++, IsNear = work.Result.IsNear };
+            _credit = Math.Max(0, _credit - kept.Bytes);
+        }
+
+        _isNearNow = work.Result.IsNear;
+        if (_plan == null) // The party has gone somewhere else meanwhile, and there is a new one
+            return;
+        _isPlanOver = _hasAll = work.Result.IsLast;
+        if (_hasAll)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false); // What has been needed to unpack them, about as much again. Beside the game
+        DescribeAhead(_hasAll ? "all" : "reading");
+    }
+
+    void DescribeAhead(string what) => StateAhead = $"{what}: {_pictures.Values.Count(x => x.Visit == VisitAhead)} pictures, {_pictures.Values.Where(x => x.Visit == VisitAhead).Sum(x => x.Bytes) >> 20} MB";
+
+    /// <summary>If there is none for something near, something far makes room for it. Otherwise that is all until the next map</summary>
+    bool HasRoomAhead()
+    {
+        long needed = Math.Max(LeastReserve, _mostPerVisit) + Limit / Slack;
+        bool isFull = MemoryOfProgram() is var used && (used > Limit || used - Rubbish() + needed > Limit);
+        if (_credit > 0 || !isFull && !IsPcFull)
+            return true;
+
+        if (!_hasCollectedAhead) // Perhaps it is only rubbish
+        {
+            _hasCollectedAhead = true;
+            _pauseAhead = SecondsToCollect;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false);
+            return false;
+        }
+
+        if (isFull && _isNearNow && DropAhead(needed, x => !x.IsNear) is > 0 and var gone)
+        {
+            _credit = gone;
+            return true;
+        }
+
+        _isPlanOver = true;
+        DescribeAhead("no room for more");
+        return false;
+    }
+
+    /// <summary>What was read last goes first</summary>
+    long DropAhead(long bytes, Func<Kept, bool> canGo)
+    {
+        long gone = 0;
+        foreach (var (key, kept) in _pictures.Where(x => x.Value.Visit == VisitAhead && canGo(x.Value)).OrderByDescending(x => x.Value.Order).ToList())
+        {
+            if (gone >= bytes)
+                break;
+            gone += kept.Bytes;
+            _pictures.Remove(key);
+            TryResolve<IModApplier>()?.ForgetPicture(key.Id, key.IsHd);
+            _hasAll = false;
+        }
+
+        return gone;
+    }
+
+    void StopAhead()
+    {
+        _cancelAhead.Cancel();
+        _cancelAhead.Dispose();
+        _cancelAhead = new CancellationTokenSource();
+        (_readingAhead, _ahead, _hasAll, StateAhead) = (null, null, false, ""); // The threads still have the old ones
+        BeginPlan();
+        UpdateLatency();
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Walls and floors
@@ -321,6 +521,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             Drop(kept);
             bytes += kept.Bytes;
             _pictures.Remove(key);
+            _hasAll = false;
             mods?.ForgetPicture(key.Id, key.IsHd);
         }
 
@@ -336,33 +537,42 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
 
     /// <summary>The pictures of the oldest maps go, until there is enough room. If that of this map alone is too much, the set that isn't shown goes as well</summary>
     /// <returns>True if something has gone</returns>
-    bool MakeRoom(long needed)
+    bool MakeRoom(long needed, bool isBetweenMaps)
     {
         long limit = Limit;
         if (limit == 0)
             return false;
 
         if (_pictures.Count > 0)
-            _mostPerVisit = Math.Max(_mostPerVisit, _pictures.Values.Concat(_tilemaps.Values).Where(x => x.Visit >= _visit - 1).Sum(x => x.Bytes));
+            _mostPerVisit = Math.Max(_mostPerVisit, _pictures.Values.Concat(_tilemaps.Values).Where(x => x.Visit != VisitAhead && x.Visit >= _visit - 1).Sum(x => x.Bytes));
 
+        // What the program could use again without asking Windows doesn't count, otherwise pictures would go for nothing
         long gone = 0, limitOnCard = LimitOnCard;
-        bool isTooMuch() => MemoryOfProgram() - gone + needed > limit || BytesOnCard + needed > limitOnCard;
-        if (isTooMuch() && !_hasCollected) // Perhaps it is only rubbish
+        bool isMemoryFull() => MemoryOfProgram() - Rubbish() - gone + needed > limit;
+        bool isCardFull() => BytesOnCard + needed > limitOnCard;
+        if (isMemoryFull() && !isBetweenMaps && !_hasCollected) // Perhaps nobody has them any more. Beside the game, as one would notice it. The next look is soon enough
         {
             _hasCollected = true;
-            Raise(new GarbageCollectionEvent { IsThorough = true });
-            gone = 0;
+            _sinceLook = SecondsBetweenLooks - SecondsToCollect;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false);
+            return false;
         }
+
+        if (isMemoryFull())
+            gone += DropAhead(MemoryOfProgram() - Rubbish() + needed - limit + limit / Slack, _ => true);
 
         // Each map once, so it ends whatever happens
-        foreach (int oldest in _pictures.Values.Concat(_tilemaps.Values).Select(x => x.Visit).Where(x => x < _visit).Distinct().Order().ToList())
+        foreach (int oldest in _pictures.Values.Concat(_tilemaps.Values).Select(x => x.Visit).Where(x => x != VisitAhead && x < _visit).Distinct().Order().ToList())
         {
-            if (!isTooMuch())
+            bool isFull = isMemoryFull();
+            if (!isFull && !isCardFull())
                 break;
-            gone += DropWhere((_, x) => x.Visit <= oldest);
+            if (!isFull && IsReadingAhead) // They are needed again if the party comes back
+                TakeFromCard(oldest);
+            gone += DropWhere((_, x) => x.Visit != VisitAhead && x.Visit <= oldest);
         }
 
-        if (needed == 0 && isTooMuch())
+        if (needed == 0 && (isMemoryFull() || isCardFull()))
         {
             bool isHd = TryResolve<IModApplier>()?.IsHd == true;
             Info($"There is no room for the pictures of both sets: {MemoryOfProgram() >> 20} MB, {BytesOnCard >> 20} MB on the graphics card");
@@ -370,9 +580,21 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             _hasNoRoom = true;
         }
 
-        if (gone > 0)
+        // Windows only gets it back with a pause of up to half a second, so never while somebody plays, and only if it is worth it
+        if (isBetweenMaps && MemoryOfProgram() + needed > limit && Rubbish() + gone >= limit / Slack)
             Raise(new GarbageCollectionEvent { IsThorough = true });
         return gone > 0;
+    }
+
+    /// <summary>The HD pictures of a former map are only in the memory from now on, like those that nobody has seen yet</summary>
+    void TakeFromCard(int visit)
+    {
+        foreach (var (key, kept) in _pictures.Where(x => x.Key.IsHd && x.Value.Visit != VisitAhead && x.Value.Visit <= visit))
+        {
+            if (kept.IsOnCard)
+                TryResolve<ICardPictures>()?.Forget(TextureOf(kept.Picture));
+            (kept.IsOnCard, kept.Visit, kept.Order) = (false, VisitAhead, _order++);
+        }
     }
 
     /// <summary>What couldn't be read, perhaps only for a moment, is read again on the next map, if it is needed there. Once for each map, so a file that is really damaged costs nothing worth mentioning</summary>
@@ -402,7 +624,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _cancel = new CancellationTokenSource();
         _reading = null;
         _isPreparing = false;
-        GCSettings.LatencyMode = GCLatencyMode.Interactive;
+        _isLooking = false;
+        UpdateLatency();
     }
 
     /// <summary>The set that isn't shown is not needed any more</summary>
@@ -426,6 +649,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _missingTilemaps.Clear();
         StopReading();
         IsReady = false;
+        StopAhead();
     }
 
     protected override void Unsubscribed()
@@ -434,5 +658,9 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         base.Unsubscribed();
     }
 
-    public void Dispose() => _cancel.Dispose();
+    public void Dispose()
+    {
+        _cancel.Dispose();
+        _cancelAhead.Dispose();
+    }
 }

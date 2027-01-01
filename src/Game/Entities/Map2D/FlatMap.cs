@@ -57,11 +57,8 @@ public class FlatMap : GameComponent, IMap
         After<SetPartyLeaderEvent>(_ => RebuildPartyMembers());
         On<PicturesInUseEvent>(e =>
         {
-            e.Ids.Add((AssetId)_mapData.TilesetId.ToTilesetGfx());
-            foreach (var npc in _mapData.Npcs)
-                if (npc is { SpriteOrGroup.IsNone: false })
-                    e.Ids.Add(npc.SpriteOrGroup);
-            if (e.IsAnnounced) MapPictures.AddFights(e, _mapData, Assets);
+            MapPictures.Add(e.Ids, _mapData);
+            if (e.IsAnnounced) MapPictures.AddFights(e.Ids, _mapData, Assets.LoadMonsterGroup, Assets.LoadSheet);
         });
         On<PicturesChangedEvent>(_ => _renderable?.SetTileset(Assets.LoadTileGraphics(_mapData.TilesetId.ToTilesetGfx())));
         On<PartyOffEvent>(_ => ShowParty(false));
@@ -82,7 +79,7 @@ public class FlatMap : GameComponent, IMap
         var tileset = Assets.LoadTileGraphics(_logicalMap.TileData.Id.ToTilesetGfx());
         // Where somebody can stand in front of a thing depends on its lowest corner: always that of the original
         var mods = TryResolve<IModApplier>();
-        var original = mods?.HasHd == true ? (ITileGraphics)mods.LoadOriginal(_logicalMap.TileData.Id.ToTilesetGfx()) : tileset;
+        var original = mods?.HasHd == true ? (ITileGraphics)(mods.GetPicture(_logicalMap.TileData.Id.ToTilesetGfx(), false)?.Asset ?? mods.LoadOriginal(_logicalMap.TileData.Id.ToTilesetGfx())) : tileset;
         var ground = AttachChild(new Ground2D(_logicalMap, original, (x, y, except) => _people?.IsSomebodyAt(x, y, except) == true));
         AttachChild(new Collider2D(ground));
 

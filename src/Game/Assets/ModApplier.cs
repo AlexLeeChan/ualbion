@@ -121,7 +121,7 @@ public class ModApplier : GameComponent, IModApplier
         return Task.Run(IReadOnlyDictionary<AssetId, AssetLoadResult> () =>
         {
             // Enough to be five times as quick as one after the other, and the game has the rest
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4), CancellationToken = token };
+            var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, isQuiet ? 4 : 8), CancellationToken = token };
             var result = new ConcurrentDictionary<AssetId, AssetLoadResult>();
             Parallel.ForEach(wanted.Where(IsInHd).Distinct(), options, id => QuietWork.Do(isQuiet, () =>
             {

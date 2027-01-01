@@ -403,6 +403,9 @@ public class SavedGame
         return (name, new TimeSpan(days, hours, minutes, 0));
     }
 
+    /// <summary>Where the party is, without reading all of it. None if this is no saved game</summary>
+    public static MapId ReadMap(ISerdes s) => ReadHeader(s).ElapsedTime == null ? MapId.None : MapId.SerdesU16(nameof(MapId), MapId.None, AssetMapping.Global, s);
+
     public static string GetName(ISerdes s)
     {
         ArgumentNullException.ThrowIfNull(s);
