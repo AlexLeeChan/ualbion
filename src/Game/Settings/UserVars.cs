@@ -53,6 +53,12 @@ public class UserVars
         /// <summary>Only counts if there are HD pictures. Read by HdGraphics, which exchanges them</summary>
         public BoolVar HdGraphics { get; } = new(Library, "User.Gameplay.HdGraphics", true);
         /// <summary>
+        /// HD pictures on a map with another palette than they were painted with: the colours of the original there, softly enlarged. False: the former rule, with coloured speckles.
+        /// Counts from the next map on. In no menu
+        /// </summary>
+        public BoolVar HdMapColours { get; } = new(Library, "User.Gameplay.HdMapColours", true);
+
+        /// <summary>
         /// How much memory the program may have, in MB, so that F11 works at once: the HD pictures and those of the original stay, of this map and of as many former ones as
         /// there is room for. The HD pictures of all other maps are read beside the game, as long as there is room as well. The same on the graphics card, but never more than half
         /// of it, or 3 GB. 0: nothing is kept and nothing is read in advance. -1: a quarter of the memory of the PC, at most 6 GB. In no menu

@@ -61,11 +61,12 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         public CancellationTokenSource Cancel; // Of that work
         public long Bytes;
         public bool IsOnCard;
+        public ITexture Shown; // The same picture with the colours of the place, if it needs others there
         public bool HasStandIns; // Walls: perhaps an HD picture of them couldn't be read
         public int Visit; // The number of the map on which it was used last
         public int Order; // Of what was read ahead
         public bool IsNear; // For the map where the party is, or one that it leads to
-        public IEnumerable<ITexture> Textures => Tilemap != null ? PartsOf(Tilemap) : [TextureOf(Picture)];
+        public IEnumerable<ITexture> Textures => Tilemap != null ? PartsOf(Tilemap) : [Shown ?? TextureOf(Picture)];
     }
 
     static readonly bool[] Both = [false, true];
@@ -77,6 +78,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     List<AssetId> _always;
     List<(AssetId Id, bool IsHd)> _asked;
     Task<IReadOnlyDictionary<AssetId, AssetLoadResult>[]> _reading;
+    readonly List<(ITexture Picture, PictureColours Colours)> _uncoloured = []; // They are there, but not with the colours of this place yet
+    Task _colouring;
     CancellationTokenSource _cancel = new();
     int _visit;
     float _sinceMap;
@@ -99,6 +102,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
     float _pauseAhead;
     long _credit; // What has gone for something nearer, and Windows doesn't know it yet
     int _order;
+    bool _hasNoColours; // Something went wrong with them on this map
     bool _isLooking; // For the garbage collector
     bool _isPreparing; // Something of the other set has been asked for since the last end of it
 
@@ -129,7 +133,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         });
         After<LoadMapEvent>(_ =>
         {
-            (_sinceMap, _hasNoRoom, _hasCollected, IsReady) = (0, false, false, false);
+            (_sinceMap, _hasNoRoom, _hasCollected, IsReady, _hasNoColours) = (0, false, false, false, false);
             _visit++;
             MakeRoom(_mostPerVisit, true); // Nobody notices the moment here
             BeginPlan(); // The maps that this one leads to are the next ones now
@@ -198,8 +202,19 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             TakeWhatWasRead(mods);
         }
 
+        if (_colouring != null)
+        {
+            if (!_colouring.IsCompleted)
+                return;
+            if (_colouring.IsFaulted)
+                Error($"The colours of the pictures can't be prepared, that is done when they are needed: {_colouring.Exception?.GetBaseException().Message}");
+            _hasNoColours |= _colouring.IsFaulted;
+            _colouring = null;
+        }
+
         var ids = FindIds(mods);
         _asked = [];
+        _uncoloured.Clear();
         foreach (var id in ids)
             foreach (bool isHd in Both)
                 if (!Use(mods, id, isHd) && !_missing.Contains((id, isHd)))
@@ -212,6 +227,15 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             _isLooking = true;
             UpdateLatency();
             _reading = Task.WhenAll(Both.Select(isHd => mods.ReadPictures(isHd, _asked.Where(x => x.IsHd == isHd).Select(x => x.Id), !IsHurried, _cancel.Token)));
+            return;
+        }
+
+        if (_uncoloured.Count > 0 && !_hasNoColours)
+        {
+            State = $"colours of {_uncoloured.Count}";
+            bool isQuiet = !IsHurried;
+            var (wanted, token) = (_uncoloured.ToList(), _cancel.Token);
+            _colouring = Task.Run(() => PictureColours.Prepare(wanted, isQuiet, token), token);
             return;
         }
 
@@ -273,18 +297,51 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             if (kept != null)
                 Drop(kept);
 
-            _pictures[(id, isHd)] = kept = new Kept { Picture = picture, Bytes = texture.SizeInBytes, IsOnCard = !IsPartOfAnother(id) };
-            if (kept.IsOnCard)
-                TryResolve<ICardPictures>()?.Keep(texture);
-        }
-        else if (kept.Visit == VisitAhead && !IsPartOfAnother(id)) // Until now only the memory had it
-        {
-            kept.IsOnCard = true;
-            TryResolve<ICardPictures>()?.Keep(texture);
+            _pictures[(id, isHd)] = kept = new Kept { Picture = picture, Bytes = texture.SizeInBytes };
         }
 
         kept.Visit = _visit;
+        var colours = isHd ? ColoursOf(id, TryResolve<IMapManager>()?.Current?.MapData as BaseMapData) : PictureColours.AsTheyAre;
+        if (colours.Find(texture) is not { } shown)
+        {
+            _uncoloured.Add((texture, colours));
+            if (!_hasNoColours) return true; // Not onto the card yet
+            shown = texture;
+        }
+
+        if (IsPartOfAnother(id) || kept.IsOnCard && ReferenceEquals(kept.Shown ?? texture, shown))
+            return true;
+
+        var card = TryResolve<ICardPictures>();
+        if (kept.IsOnCard) // With the colours of another map
+            card?.Forget(kept.Shown ?? texture);
+        (kept.IsOnCard, kept.Shown) = (true, shown); // Until now perhaps only the memory had it
+        card?.Keep(shown);
         return true;
+    }
+
+    /// <summary>With which colours will it be shown on this map, or in a fight there?</summary>
+    PictureColours ColoursOf(AssetId id, BaseMapData map)
+    {
+        if (map == null || !ReadVar(V.User.Gameplay.HdMapColours))
+            return PictureColours.AsTheyAre;
+
+        switch (id.Type)
+        {
+            case AssetType.Wall or AssetType.WallOverlay or AssetType.Floor or AssetType.Object3D or AssetType.BackgroundGfx:
+                return new PictureColours(Assets.LoadPalette(map.PaletteId), map.Id);
+
+            case AssetType.MonsterGfx:
+                if (TryResolve<Combat.ICombatManager>()?.IsFighting == true)
+                    return new PictureColours(TryResolve<Core.Visual.IPaletteManager>()?.Day, MapId.None);
+                if (map.CombatBackgroundId.IsNone)
+                    return PictureColours.AsTheyAre;
+                PaletteId palette = Assets.GetAssetProperty(Combat.CombatManager.AtHour(map.CombatBackgroundId, TryResolve<IGameState>()?.Time.Hour), Config.Properties.AssetProps.Palette);
+                return palette.IsNone ? PictureColours.AsTheyAre : new PictureColours(Assets.LoadPalette(palette), MapId.None);
+
+            default:
+                return PictureColours.AsTheyAre;
+        }
     }
 
     /// <summary>Large pictures make it collect again and again. Beside the game, please. Not always: otherwise the memory would only be given back when there is hardly any left</summary>
@@ -305,12 +362,14 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
             MapPictures.Add(ids, labyrinth);
         MapPictures.Add(ids, map);
         var wanted = ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone && HasTwo(mods, x) && mods.GetPicture(x, true) == null).ToList();
-        if (wanted.Count < 2)
-            return;
-
         using var _ = LoadTimes.Of("waiting for the pictures");
-        foreach (var picture in mods.ReadPictures(true, wanted, false, CancellationToken.None).GetAwaiter().GetResult().Values) // Its threads need nothing of this one
-            mods.AddPicture(picture, true);
+        if (wanted.Count >= 2)
+            foreach (var picture in mods.ReadPictures(true, wanted, false, CancellationToken.None).GetAwaiter().GetResult().Values) // Its threads need nothing of this one
+                mods.AddPicture(picture, true);
+
+        using var __ = LoadTimes.Of("colours of the map");
+        PictureColours.Prepare(ids.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone)
+            .Select(x => (mods.GetPicture(x, true) is { } picture ? TextureOf(picture) : null, ColoursOf(x, map))).ToList(), false, CancellationToken.None);
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Everything else
@@ -660,8 +719,8 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         foreach (var (key, kept) in _pictures.Where(x => x.Key.IsHd && x.Value.Visit != VisitAhead && x.Value.Visit <= visit))
         {
             if (kept.IsOnCard)
-                TryResolve<ICardPictures>()?.Forget(TextureOf(kept.Picture));
-            (kept.IsOnCard, kept.Visit, kept.Order, kept.IsNear) = (false, VisitAhead, _order++, _near.Contains(key.Id));
+                TryResolve<ICardPictures>()?.Forget(kept.Shown ?? TextureOf(kept.Picture));
+            (kept.IsOnCard, kept.Shown, kept.Visit, kept.Order, kept.IsNear) = (false, null, VisitAhead, _order++, _near.Contains(key.Id));
         }
     }
 
@@ -692,6 +751,7 @@ public sealed class PictureStore : GameServiceComponent<IPictureStore>, IPicture
         _cancel.Dispose();
         _cancel = new CancellationTokenSource();
         _reading = null;
+        _colouring = null;
         _isPreparing = false;
         _isLooking = false;
         UpdateLatency();

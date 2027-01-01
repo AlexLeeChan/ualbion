@@ -298,6 +298,7 @@ public class DungeonMap : GameComponent, IMap
 
         var game = Resolve<IGameState>();
         _tilemapProperties = properties;
+        properties.DayPalette ??= Assets.LoadPalette(_mapData.PaletteId); // The things need it as well
         bool initialiseNpcState = game.MapIdForNpcs != MapId;
         if (initialiseNpcState)
         {
@@ -355,6 +356,9 @@ public class DungeonMap : GameComponent, IMap
         var background = Assets.LoadTexture(_labyrinthData.BackgroundId);
         if (background == null)
             Error($"Could not load background image {_labyrinthData.BackgroundId}");
+
+        if (ReadVar(V.User.Gameplay.HdMapColours))
+            background = new PictureColours(Assets.LoadPalette(_mapData.PaletteId), MapId).Of(background);
 
         _skybox = Resolve<ICoreFactory>().CreateSkybox(background, _camera);
         if (_skybox == null)

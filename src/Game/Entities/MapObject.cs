@@ -18,6 +18,7 @@ public class MapObject : GameComponent
     readonly bool _onFloor;
     readonly bool _isBouncy;
     readonly bool _depthTest;
+    readonly TilemapRequest _properties; // Of the map: its colours
     MapSprite _sprite;
     IMeshInstance _mesh;
     int _frame;
@@ -25,7 +26,7 @@ public class MapObject : GameComponent
     SpriteFlags _unshaded;
     bool _isHighlighted;
 
-    public MapObject(MapObjectId id, Vector3 initialPosition, Vector2 size, Vector3 tileSize, bool onFloor, bool bouncy, bool depthTest)
+    public MapObject(MapObjectId id, Vector3 initialPosition, Vector2 size, Vector3 tileSize, bool onFloor, bool bouncy, bool depthTest, TilemapRequest properties = null)
     {
         Id = id;
         _initialPosition = initialPosition;
@@ -34,6 +35,7 @@ public class MapObject : GameComponent
         _onFloor = onFloor;
         _isBouncy = bouncy;
         _depthTest = depthTest;
+        _properties = properties;
         On<SlowClockEvent>(AdvanceFrame);
     }
 
@@ -60,7 +62,7 @@ public class MapObject : GameComponent
                             ? SpriteFlags.Floor | SpriteFlags.MidAligned
                             : SpriteFlags.Billboard);
 
-                    _sprite = AttachChild(new MapSprite(Id, _tileSize, DrawLayer.Billboards, keyFlags, flags)
+                    _sprite = AttachChild(new MapSprite(Id, _tileSize, DrawLayer.Billboards, keyFlags, flags, LoadPicture)
                     {
                         Size = _size,
                         Position = _initialPosition,
@@ -88,6 +90,14 @@ public class MapObject : GameComponent
             default:
                 throw new NotSupportedException($"Unsupported map object type {asset.GetType()} found for id {Id}");
         }
+    }
+
+    ITexture LoadPicture(IAssetId id)
+    {
+        var picture = Assets.LoadTexture(id);
+        return _properties?.DayPalette is { } palette && ReadVar(V.User.Gameplay.HdMapColours)
+            ? new PictureColours(palette, _properties.Id is MapId map ? map : MapId.None).Of(picture)
+            : picture;
     }
 
     void AdvanceFrame(SlowClockEvent e)
@@ -221,6 +231,7 @@ public class MapObject : GameComponent
             labyrinth.TileSize,
             onFloor,
             backAndForth,
-            depthTest) { _unshaded = isUnshaded ? SpriteFlags.Unshaded : 0 };
+            depthTest,
+            properties) { _unshaded = isUnshaded ? SpriteFlags.Unshaded : 0 };
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using UAlbion.Api.Visual;
 using UAlbion.Core.Textures;
@@ -264,5 +265,103 @@ public class PaletteShadedTextureTests
         Assert.Equal(one.ArrayLayers, several.ArrayLayers);
         for (int i = 0; i < one.ArrayLayers; i++)
             Assert.Equal(one.GetLayerBuffer(i).Buffer.ToArray(), several.GetLayerBuffer(i).Buffer.ToArray());
+    }
+
+    // Two entries that look nearly alike with Day, and not at all with Elsewhere. 5 moves there, 200 is a lamp
+    static readonly uint[] Here = Colours((1, Rgb(100, 90, 80)), (2, Rgb(104, 92, 80)), (5, Rgb(40, 60, 200)), (200, Rgb(250, 220, 90)));
+    static readonly uint[] Elsewhere = Colours((1, Rgb(150, 120, 40)), (2, Rgb(20, 30, 100)), (5, Rgb(60, 80, 220)), (9, Rgb(150, 150, 150)), (200, Rgb(250, 220, 90)));
+    static readonly uint[] ElsewhereLater = Colours((1, Rgb(150, 120, 40)), (2, Rgb(20, 30, 100)), (5, Rgb(90, 110, 250)), (9, Rgb(150, 150, 150)), (200, Rgb(250, 220, 90)));
+    static TestPalette Other => new(2, [Elsewhere, ElsewhereLater], (5, 2));
+
+    static (PaletteShadedTexture Picture, SimpleTexture<uint> Hd) BuildMixed()
+    {
+        var original = Indexed(6, 4,
+            0, 1, 1, 2, 1, 0,
+            1, 1, 2, 1, 1, 1,
+            5, 5, 1, 1, 200, 200,
+            5, 5, 1, 1, 200, 200);
+        var hd = Enlarged(original, Here, (x, y, colour) => colour + (uint)(x % 3 * 0x010101));
+        return (PaletteShadedTexture.Build(hd, original, Here), hd);
+    }
+
+    [Fact]
+    public void WithTheSameColoursItIsTheSamePicture()
+    {
+        var picture = BuildMixed().Picture;
+        Assert.Same(picture, picture.For(new TestPalette(1, [Here])));
+        Assert.Same(picture, picture.For(new TestPalette(1, [Here]), true));
+        Assert.Same(picture, picture.For(null));
+
+        var changed = Here.ToArray();
+        changed[77] = Rgb(1, 2, 3); // It doesn't use that one
+        Assert.Same(picture, picture.For(new TestPalette(3, [changed])));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HolesMovementAndLampsStayWhereTheyAre(bool keepsColours)
+    {
+        var picture = BuildMixed().Picture;
+        var other = picture.For(Other, keepsColours);
+        Assert.NotSame(picture, other);
+        Assert.Same(other, picture.For(Other, keepsColours)); // Worked out once
+        Assert.Same(other, picture.Find(Other, keepsColours));
+        Assert.Equal(TextureScale.Get(picture), TextureScale.Get(other));
+        for (int i = 0; i < picture.PixelData.Length; i++)
+        {
+            byte before = PaletteShadedTexture.PaletteIndex(picture.PixelData[i]), after = PaletteShadedTexture.PaletteIndex(other.PixelData[i]);
+            Assert.Equal(before == 0, after == 0);
+            Assert.Equal(before == 200, after == 200);
+            if (!keepsColours) Assert.Equal(before == 5, after == 5);
+            else Assert.NotEqual(5, after); // With its own colours nothing flickers that didn't at home
+            Assert.Contains(after, other.UsedIndices);
+        }
+
+        if (!keepsColours) // And it does move
+            Assert.Contains(Enumerable.Range(0, other.PixelData.Length), i => PaletteShadedTexture.Shade(other.PixelData[i], Elsewhere) != PaletteShadedTexture.Shade(other.PixelData[i], ElsewhereLater));
+    }
+
+    [Fact]
+    public void WithItsOwnColoursItLooksAsPaintedAndStillGetsDark()
+    {
+        var (picture, hd) = BuildMixed();
+        var other = picture.For(Other, true);
+        var night = Elsewhere.Select(x => (x >> 1 & 0x7f7f7f) | 0xff000000).ToArray();
+        for (int i = 0; i < other.PixelData.Length; i++)
+        {
+            if (PaletteShadedTexture.PaletteIndex(other.PixelData[i]) == 0) continue;
+            uint shown = PaletteShadedTexture.Shade(other.PixelData[i], Elsewhere), dark = PaletteShadedTexture.Shade(other.PixelData[i], night);
+            for (int shift = 0; shift < 24; shift += 8)
+            {
+                int a = (int)(shown >> shift & 0xff), b = (int)(hd.PixelData[i] >> shift & 0xff), c = (int)(dark >> shift & 0xff);
+                Assert.InRange(a, b - 3, b + 3);
+                Assert.True(c <= a, $"{i}: {c} by night, {a} by day");
+            }
+        }
+    }
+
+    /// <summary>A smooth face with entries 1 and 2 mixed must not become a chequered one that the original there hasn't got as sharply</summary>
+    [Fact]
+    public void AMixtureOfSimilarEntriesBecomesSoft()
+    {
+        var pixels = new byte[64];
+        for (int i = 0; i < 64; i++) pixels[i] = (byte)((i + i / 8) % 2 + 1);
+        var original = Indexed(8, 8, pixels);
+        var picture = PaletteShadedTexture.Build(Enlarged(original, Here), original, Here);
+        int largest(PaletteShadedTexture texture)
+        {
+            int most = 0;
+            for (int y = 8; y < 24; y++)
+                for (int x = 8; x < 24; x++)
+                {
+                    uint a = PaletteShadedTexture.Shade(texture.PixelData[y * 32 + x], Elsewhere), b = PaletteShadedTexture.Shade(texture.PixelData[y * 32 + x + 1], Elsewhere);
+                    most = Math.Max(most, Math.Abs((int)(a & 0xff) - (int)(b & 0xff)));
+                }
+            return most;
+        }
+
+        Assert.True(largest(picture) > 100);
+        Assert.InRange(largest(picture.For(Other)), 0, 50);
     }
 }
