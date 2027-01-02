@@ -2,7 +2,7 @@
 
 A new program for the 1995 RPG **Albion**, for today's Windows and without DOSBox.
 
-As of January 2027, this is the most advanced public version of UAlbion.
+As of January 2027, **this is the most advanced public version of UAlbion**.
 
 **You need your own copy of the game** ([GOG](https://www.gog.com/game/albion)). There are no game data, no HD pictures and no HD films in this repository.
 Of the texts of the game there are only a Czech translation and the changed words of the corrected English edition.
