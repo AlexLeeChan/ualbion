@@ -1,6 +1,6 @@
 # RE — Albion MERCHANT economy (MAIN.EXE)
 
-> **Correction (December 2026):** there IS a spread. The merchant pays `max(1, Value * percent / 120)`, a sixth less than he asks for.
+> **Correction:** there IS a spread. The merchant pays `max(1, Value * percent / 120)`, a sixth less than he asks for.
 > Seen in the original: a green healing potion (value 45) costs 4.5 in a shop with 100 %, and brings 3.7. He refuses broken things, those
 > that would bring no more than one coin, and everything when he has no room left. Sections below that say otherwise are wrong.
 

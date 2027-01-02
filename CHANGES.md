@@ -1,37 +1,14 @@
 # Changes
 
-Everything that this fork has changed since [leloch/ualbion](https://github.com/leloch/ualbion) `34c3ad29`, for whoever wants to take something of it.
+The detailed list, by topic. What the program can do in general is in the [README](README.md).
 
-The branch [`all-commits`](https://github.com/AlexLeeChan/ualbion/commits/all-commits) has the 395 commits one after the other; `master` has the same in a few pieces. The history was cleaned for this: the work was done on several branches at once, here it is one straight line, notes that only concerned us are gone, and the times of day are not the real ones. Not every commit builds by itself. We have built 70 of them with `src/ualbion.ci.sln`: 25 spread evenly over the first 370 and the last 25, which all build, and 20 at the difficult places, of which 17 do. The three that fail stand in the middle of larger work (the 3D view and the people in it; the music); a few commits later it builds again. The others were not tried. The tests were only run on the last state, with the data of the game. The complete tests were last run on 28 December: 3,549 passed, 43 were skipped, none failed. Since then only the new tests and those around the changes: 181 passed, none failed. 48 of them need HD pictures and are skipped without them.
+- [Against the original program](#against-the-original-program)
+- [Against the versions of csinkers and leloch](#against-the-versions-of-csinkers-and-leloch)
+- [Ten that csinkers could take first](#ten-that-csinkers-could-take-first)
 
-Take what you like, single commits or all of it. The licence of the program is MIT; it doesn't cover the texts in `mods/Czech/Texts` and `mods/English/Texts`, which are derived from those of the game.
+## Against the original program
 
-How to read the tables: **needs** names the commits that wrote the lines which this one changes. "alone" means that it goes onto leloch's `34c3ad29` without a conflict; whether it also makes sense there was not tried for each one. *its neighbours* means that there is a conflict all the same: lines close by were changed before. A **T** means that the commit brings tests. Many of them play the data of the original game and are skipped without it.
-
-## Ten that csinkers could take first
-
-Repairs of real faults that are in csinkers' `d1aae14d` as well. Each goes onto it without a conflict, alone.
-
-| fault | commit | files | test |
-|---|---|---|---|
-| Numbers in events were read and written with the number format of the PC: with a decimal comma `3.1415` is no number, and `MiscEventTest` fails in such countries. | [`5ed14ba2`](https://github.com/AlexLeeChan/ualbion/commit/5ed14ba2) | `EventMetadata.cs`, `EventPartParsers.cs` | `EventTests` |
-| A returned lease of a sprite batch kept its old neighbours in the list of the free ones. When it came back a second time two sprites shared one place. | [`e76d52eb`](https://github.com/AlexLeeChan/ualbion/commit/e76d52eb) | `RenderableBatch.cs` | `BatchLeaseTests` |
-| The nine things that a monster wears were read as the start of its backpack, so no monster ever holds its weapon. And a copied sheet was written back into the shared original. | [`f4a9b220`](https://github.com/AlexLeeChan/ualbion/commit/f4a9b220) | `Inventory.cs`, `CharacterSheet.cs`, `MonsterData.cs` | `CharacterTests` |
-| If the music falls behind, the source counts every buffer as played, also those just filled, and the loop never ends: the game stands still. | [`223ff18f`](https://github.com/AlexLeeChan/ualbion/commit/223ff18f) | `StreamingAudioSource.cs` | `AudioStreamTests`, needs an OpenAL library |
-| Started without a console, the reader asks for the next line for ever and keeps one processor busy. | [`1d685cbc`](https://github.com/AlexLeeChan/ualbion/commit/1d685cbc) | `StdioConsoleReader.cs` | `ConsoleReaderTests` |
-| While an event chain waits another one can leave its context behind. The first one then goes on with the texts and the place of the other. | [`88be852c`](https://github.com/AlexLeeChan/ualbion/commit/88be852c) | `EventChainManager.cs` | `EventContextTests`, needs the test game (below) and the game data |
-| Questions with answers of their own (blocks 0 and 1 of the text) showed "Yes" and "No", as the window looks for blocks 10 and 20. | [`9dfe74b4`](https://github.com/AlexLeeChan/ualbion/commit/9dfe74b4) | `YesNoMessageBox.cs`, `TextFallback.cs` | `QuestionTests`, needs the test game and the game data |
-| The texture coordinates of the eastern side of the wall cube are mirrored. | [`9326f770`](https://github.com/AlexLeeChan/ualbion/commit/9326f770) | `Cube.cs` | none in this commit |
-| A mod with types of its own can't use any property of the assets, not even `Loader`: the parent is never asked. | [`eebb9661`](https://github.com/AlexLeeChan/ualbion/commit/eebb9661) | `AssetProperties.cs` | none in this commit |
-| `is_conscious` is true for people who aren't in the party, so they take part in conversations. | [`0a7bf755`](https://github.com/AlexLeeChan/ualbion/commit/0a7bf755) | `PlayerConditionMasks.cs`, `Querier.cs` | none in this commit |
-
-Tried one by one on `d1aae14d`: all ten go on without a conflict and the program builds with each of them. The tests of the first three pass there with the repair and don't without it (`BatchLeaseTests` then runs for ever). `ConsoleReaderTests` passes with it; without it the test doesn't compile, as it needs the new constructor, so the fault can only be read in the code: `ReadLine` gives null, and the loop goes on. `AudioStreamTests` needs an OpenAL library, which csinkers' packages don't bring; we have added `Silk.NET.OpenAL.Soft.Native`. The other five were only built there.
-
-The test game without a window, on which most of our tests stand, is [`687c04c5`](https://github.com/AlexLeeChan/ualbion/commit/687c04c5). It goes onto csinkers' version too, but its own tests there show what is missing.
-
-Others that go onto `d1aae14d` without a conflict: mods: replacement textures with a logical scale ([`40430f89`](https://github.com/AlexLeeChan/ualbion/commit/40430f89)), tools: count how often each event is used by the original data ([`4740634a`](https://github.com/AlexLeeChan/ualbion/commit/4740634a)), config: optional portable settings folder ([`18b53839`](https://github.com/AlexLeeChan/ualbion/commit/18b53839)), events: two errors that were only visible in the log ([`7340005b`](https://github.com/AlexLeeChan/ualbion/commit/7340005b)), combat: 'observe_combat' as a text command ([`1366442a`](https://github.com/AlexLeeChan/ualbion/commit/1366442a)), time: a day takes 51 minutes, as in the original ([`22ba38a1`](https://github.com/AlexLeeChan/ualbion/commit/22ba38a1)), party: gold and rations are shared ([`74e7a78f`](https://github.com/AlexLeeChan/ualbion/commit/74e7a78f)), saves: people who stand still are there when the original loads the game ([`0890e6ed`](https://github.com/AlexLeeChan/ualbion/commit/0890e6ed)), 2D: half the speed with small figures ([`a2b2a2e2`](https://github.com/AlexLeeChan/ualbion/commit/a2b2a2e2)), films: a reader for the format of the intro and the credits ([`5ce3aa45`](https://github.com/AlexLeeChan/ualbion/commit/5ce3aa45)), songs: drums with their own notes, the loudness and the pace of the original ([`52540398`](https://github.com/AlexLeeChan/ualbion/commit/52540398)), the messages at the bottom of the screen vanish after a while ([`04f11c8c`](https://github.com/AlexLeeChan/ualbion/commit/04f11c8c)), letters: Czech ones for the fonts and for the names of saved games ([`d2875a81`](https://github.com/AlexLeeChan/ualbion/commit/d2875a81)), texts: endings that depend on the gender of a person ([`478987bf`](https://github.com/AlexLeeChan/ualbion/commit/478987bf)), pictures of the interface follow a change of the language while they are shown ([`ddaaa4a0`](https://github.com/AlexLeeChan/ualbion/commit/ddaaa4a0)), menus: a menu lies on the screen as a whole and leaves the texts at the bottom right free ([`e3ac5fc1`](https://github.com/AlexLeeChan/ualbion/commit/e3ac5fc1)), OpenGL: the window isn't upside down any more ([`fadea4ed`](https://github.com/AlexLeeChan/ualbion/commit/fadea4ed)), money on the ground: a part that is put back doesn't wrap around ([`f22c536f`](https://github.com/AlexLeeChan/ualbion/commit/f22c536f)), windows follow the size of the game window, not only its scale ([`ddd11de1`](https://github.com/AlexLeeChan/ualbion/commit/ddd11de1)), pointers point where they click, also with other pictures for them ([`35e5fb9e`](https://github.com/AlexLeeChan/ualbion/commit/35e5fb9e)), the clock shows the right hour after a rest and in another saved game ([`36fb0bce`](https://github.com/AlexLeeChan/ualbion/commit/36fb0bce)), maps with HD: what the last map needed is given back before the next one is loaded ([`62a720e7`](https://github.com/AlexLeeChan/ualbion/commit/62a720e7)), tables that the reading threads and the game share stand it ([`7d4e9cbb`](https://github.com/AlexLeeChan/ualbion/commit/7d4e9cbb)).
-
-## Repaired faults of the original
+### Repaired faults
 
 - Sharing gold: what those with little money can't pay was forgotten: [`74e7a78f`](https://github.com/AlexLeeChan/ualbion/commit/74e7a78f)
 - A training course in a state of exhaustion was undone by the next sleep: [`0f1cf96a`](https://github.com/AlexLeeChan/ualbion/commit/0f1cf96a)
@@ -46,10 +23,34 @@ Others that go onto `d1aae14d` without a conflict: mods: replacement textures wi
 - Values that spells change and give back are rounded twice, and more in magic: [`a9ca1ed4`](https://github.com/AlexLeeChan/ualbion/commit/a9ca1ed4)
 - What doesn't fit on the screen after a fight was lost: [`a63237f6`](https://github.com/AlexLeeChan/ualbion/commit/a63237f6)
 - Two wrong codes in texts of the English edition: [`f4ac0c4a`](https://github.com/AlexLeeChan/ualbion/commit/f4ac0c4a)
+- A fruit that was thrown into a mouth of the old building stayed in the backpack: [`35afec28`](https://github.com/AlexLeeChan/ualbion/commit/35afec28)
 
-The old behaviour can be brought back for comparisons with the variable `User.Debug.OriginalFaults`; it is in no menu.
+`User.Debug.OriginalFaults` brings some of them back to compare the program with the original. It is in no menu.
 
-## Scripts, events and conversations
+### Added
+
+Some of this comes from csinkers and leloch already.
+
+- HD pictures and HD films from mods, switched with F11 at any time; nothing of them is included
+- Full screen or a window of any size, sizes of the 2D maps and of the figures on them, gamma
+- Options for dungeons: a small map, smooth textures, mist, bump mapping, marks on what can be used, faster turning
+- Walking by click on 2D maps, "take all" for chests and loot, number keys for the answers in talks
+- An automatic saved game, one for quick saving (Ctrl+F5, Ctrl+F9), and the date, time and a small picture in the list
+- Saved games and settings are written beside the old files before they replace them; a damaged saved game is named and doesn't end the program
+- A change of the language during the game, a Czech translation, a corrected English edition, and a tool for translators
+- A second main menu in a modern style, which can be switched with the one of the original
+
+## Against the versions of csinkers and leloch
+
+Everything since [leloch/ualbion](https://github.com/leloch/ualbion) `34c3ad29`, which contains [csinkers/ualbion](https://github.com/csinkers/ualbion) `d1aae14d`. The branch [`all-commits`](https://github.com/AlexLeeChan/ualbion/commits/all-commits) has every commit on its own, `master` has the same in a few pieces. Take what you like, single commits or all of it. The licence of the program is MIT; it doesn't cover the texts in `mods/Czech/Texts` and `mods/English/Texts`, which are derived from those of the game.
+
+- In each table the commits stand in the order in which they build on each other. Those that a later one takes back are left out.
+- **needs** names the commits that wrote the lines which this one changes. "alone" means that it goes onto leloch's `34c3ad29` without a conflict; whether it also makes sense there was not tried for each one. *its neighbours* means that there is a conflict all the same: lines close by were changed before.
+- **T** means that the commit brings tests. Many of them play the data of the original game and are skipped without it.
+- Not every commit builds by itself. Of the 79 that were built with `src/ualbion.ci.sln`, three don't: they stand in the middle of larger work (the 3D view and the people in it; the music), and a few commits later it builds again. The tests were run on the last state only.
+- The history is one straight line, made from work on several branches. The times of day in it are not the real ones.
+
+### Scripts, events and conversations
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -89,7 +90,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Maps: whoever comes to a field sets off the event of somebody who stands there **T** | [`f490aff7`](https://github.com/AlexLeeChan/ualbion/commit/f490aff7) | `FlatMap.cs`, `NpcManager2D.cs`, `DungeonMap.cs` and 1 more | [`6d30da88`](https://github.com/AlexLeeChan/ualbion/commit/6d30da88), [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`15469629`](https://github.com/AlexLeeChan/ualbion/commit/15469629) ... |
 | Maps: who has come one tick before is noticed by everybody **T** | [`b26efb42`](https://github.com/AlexLeeChan/ualbion/commit/b26efb42) | `NpcManager2D.cs`, `Npc3D.cs`, `NpcManager3D.cs` and 1 more | [`f83de295`](https://github.com/AlexLeeChan/ualbion/commit/f83de295), [`1c319851`](https://github.com/AlexLeeChan/ualbion/commit/1c319851), [`f490aff7`](https://github.com/AlexLeeChan/ualbion/commit/f490aff7) |
 
-## Fights
+### Fights
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -103,8 +104,6 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Combat: the pace of the original, and two of its fights as a test **T** | [`6129479a`](https://github.com/AlexLeeChan/ualbion/commit/6129479a) | `BattleView.Effects.cs`, `BattleView.cs`, `CombatProjectile.cs` | [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d) |
 | Combat: tests for magic items and for monsters that flee with their things **T** | [`848593e0`](https://github.com/AlexLeeChan/ualbion/commit/848593e0) | `CombatRoundTests.cs` | its neighbours |
 | Combat: only the window on top is closed after a fight **T** | [`ddeacaa8`](https://github.com/AlexLeeChan/ualbion/commit/ddeacaa8) | `BattleLootDialog.cs` | [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d) |
-| Options: a switch for the faults of the original | [`302366f0`](https://github.com/AlexLeeChan/ualbion/commit/302366f0) | `ExtrasMenu.cs`, `ModernExtrasMenu.cs` | alone |
-| Options: the switch for the faults of the original moves to the newer options menu | [`881af029`](https://github.com/AlexLeeChan/ualbion/commit/881af029) | `ModernExtrasMenu.cs`, `ModernOptionsMenu.cs` | alone |
 | Combat: a monster that can't pay for its magic gives everything it has **T** | [`96d700b1`](https://github.com/AlexLeeChan/ualbion/commit/96d700b1) | `Battle.Magic.cs`, `Battle.Presentation.cs`, `Battle.cs` | [`0ce41a90`](https://github.com/AlexLeeChan/ualbion/commit/0ce41a90), [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d) |
 | Loot window: always a way out, and never larger than the screen **T** | [`ecfe60db`](https://github.com/AlexLeeChan/ualbion/commit/ecfe60db) | `BattleLootDialog.cs`, `IInventoryManager.cs`, `InventoryManager.cs` | [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d) |
 | Fights: monsters are drawn where they are now **T** | [`add590a7`](https://github.com/AlexLeeChan/ualbion/commit/add590a7) | `Sprite.cs`, `BattleView.Spells.cs`, `BattleView.cs` and 1 more | [`a9ca1ed4`](https://github.com/AlexLeeChan/ualbion/commit/a9ca1ed4) |
@@ -115,8 +114,10 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Monsters: their speed never varies **T** | [`847c8adb`](https://github.com/AlexLeeChan/ualbion/commit/847c8adb) | `MonsterFactory.cs` | [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d), [`ab6653ed`](https://github.com/AlexLeeChan/ualbion/commit/ab6653ed) |
 | Monsters: only their life points vary, as in the original **T** | [`f83cc218`](https://github.com/AlexLeeChan/ualbion/commit/f83cc218) | `MonsterFactory.cs` | [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d), [`ab6653ed`](https://github.com/AlexLeeChan/ualbion/commit/ab6653ed), [`847c8adb`](https://github.com/AlexLeeChan/ualbion/commit/847c8adb) |
 | In a fight nobody can make the fallen drink, and only drinking is possible **T** | [`48d5a9f0`](https://github.com/AlexLeeChan/ualbion/commit/48d5a9f0) | `LogicalInventorySlot.cs`, `IInventoryManager.cs`, `InventoryManager.cs` | [`b7d6a0ae`](https://github.com/AlexLeeChan/ualbion/commit/b7d6a0ae), [`3804001c`](https://github.com/AlexLeeChan/ualbion/commit/3804001c), [`e3e6f94a`](https://github.com/AlexLeeChan/ualbion/commit/e3e6f94a) |
+| God mode protects the party from everything, not only in fights **T** | [`78a3a480`](https://github.com/AlexLeeChan/ualbion/commit/78a3a480) | `CockpitPartyPanel.cs`, `PlaythroughCockpitWindow.cs`, `Battle.Magic.cs` and 5 more | [`8fd1b8e4`](https://github.com/AlexLeeChan/ualbion/commit/8fd1b8e4), [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d), [`45e94e78`](https://github.com/AlexLeeChan/ualbion/commit/45e94e78) ... |
+| With god mode the last enemy gives up after its first blow **T** | [`3598e63d`](https://github.com/AlexLeeChan/ualbion/commit/3598e63d) | `Battle.Actions.cs` | [`0ce41a90`](https://github.com/AlexLeeChan/ualbion/commit/0ce41a90), [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d) |
 
-## Magic
+### Magic
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -128,7 +129,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Magic with the last point of life **T** | [`5f05b3e6`](https://github.com/AlexLeeChan/ualbion/commit/5f05b3e6) | `Battle.Magic.cs` | [`b37e897d`](https://github.com/AlexLeeChan/ualbion/commit/b37e897d), [`96d700b1`](https://github.com/AlexLeeChan/ualbion/commit/96d700b1) |
 | Options: combat detail, 1 to 5 **T** | [`705c6b83`](https://github.com/AlexLeeChan/ualbion/commit/705c6b83) | `BattleView.Spells.cs`, `SpellShow.cs`, `SpellShows.cs` and 3 more | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`881af029`](https://github.com/AlexLeeChan/ualbion/commit/881af029), [`a9ca1ed4`](https://github.com/AlexLeeChan/ualbion/commit/a9ca1ed4) |
 
-## Towns: services, trade
+### Towns: services, trade
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -139,7 +140,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Merchants: closing a window in the shop doesn't make it forget who sells **T** | [`66050c3e`](https://github.com/AlexLeeChan/ualbion/commit/66050c3e) | `InventoryClosedEvent.cs`, `InventoryScreenManager.cs`, `InventoryManager.cs` | [`8103a319`](https://github.com/AlexLeeChan/ualbion/commit/8103a319) |
 | Merchants: the keys work again after a conversation with a merchant **T** | [`31e484f7`](https://github.com/AlexLeeChan/ualbion/commit/31e484f7) | `DungeonScene.cs`, `FlatScene.cs` | its neighbours |
 
-## Things, backpack, chests
+### Things, backpack, chests
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -164,7 +165,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Backpack: the maps that are read there leave the status bar free **T** | [`a524cc36`](https://github.com/AlexLeeChan/ualbion/commit/a524cc36) | `VideoManager.cs` | [`7fe055d8`](https://github.com/AlexLeeChan/ualbion/commit/7fe055d8), [`5148221b`](https://github.com/AlexLeeChan/ualbion/commit/5148221b) |
 | Things: every one finds its place, as in the original **T** | [`79c56c60`](https://github.com/AlexLeeChan/ualbion/commit/79c56c60) | `GameState.cs`, `HiddenTailRepair.cs`, `InventoryManager.cs` | [`f70f3f1c`](https://github.com/AlexLeeChan/ualbion/commit/f70f3f1c), [`6d445109`](https://github.com/AlexLeeChan/ualbion/commit/6d445109) |
 
-## People and party
+### People and party
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -184,7 +185,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Whoever comes to a corner while another one begins to talk is there all the same **T** | [`63a781bb`](https://github.com/AlexLeeChan/ualbion/commit/63a781bb) | `NpcManager2D.cs` | [`614d1920`](https://github.com/AlexLeeChan/ualbion/commit/614d1920) |
 | Those who come to a square in the same moment do not set off each other, also when a talk begins in between **T** | [`8d79424c`](https://github.com/AlexLeeChan/ualbion/commit/8d79424c) | `NpcManager2D.cs` | [`614d1920`](https://github.com/AlexLeeChan/ualbion/commit/614d1920) |
 
-## Walking and maps in 2D
+### Walking and maps in 2D
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -201,7 +202,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Maps: where a thing was taken from a table, the table is seen again **T** | [`eb6c075f`](https://github.com/AlexLeeChan/ualbion/commit/eb6c075f) | `LogicalMap2D.cs` | its neighbours |
 | 2D maps: the party is there while the first text after an arrival stands **T** | [`78bce93a`](https://github.com/AlexLeeChan/ualbion/commit/78bce93a) | `LargePlayer.cs`, `PartyCaterpillar.cs`, `SmallPlayer.cs` and 1 more | [`6e85a2d8`](https://github.com/AlexLeeChan/ualbion/commit/6e85a2d8), [`9da6ffe4`](https://github.com/AlexLeeChan/ualbion/commit/9da6ffe4) |
 
-## Walking and view in 3D
+### Walking and view in 3D
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -227,7 +228,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | 3D: over a window the pointer is the normal one, and the mouse belongs to the window **T** | [`c346c66c`](https://github.com/AlexLeeChan/ualbion/commit/c346c66c) | `MouseLookMouseMode.cs`, `Normal3DMouseMode.cs` | [`b342058c`](https://github.com/AlexLeeChan/ualbion/commit/b342058c) |
 | Dungeons: the pictures of the map are kept behind the backpack and other screens **T** | [`ff8c1541`](https://github.com/AlexLeeChan/ualbion/commit/ff8c1541) | `EtmManager.cs`, `IEtmManager.cs`, `MapRenderable3D.cs` | its neighbours |
 
-## Map of a dungeon (automap)
+### Map of a dungeon (automap)
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -236,7 +237,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Map of a dungeon: a long frame doesn't make it jump **T** | [`bbce7dc1`](https://github.com/AlexLeeChan/ualbion/commit/bbce7dc1) | `AutomapScreen.cs` | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`35b9b6ab`](https://github.com/AlexLeeChan/ualbion/commit/35b9b6ab) |
 | The map of a dungeon, long texts and long lists scroll with the keys as well **T** | [`652f5eaa`](https://github.com/AlexLeeChan/ualbion/commit/652f5eaa) | `input.json`, `InputMode.cs`, `ScrollMapEvent.cs` and 10 more | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`2eeb6388`](https://github.com/AlexLeeChan/ualbion/commit/2eeb6388), [`faa41d05`](https://github.com/AlexLeeChan/ualbion/commit/faa41d05) ... |
 
-## Time, rest, light
+### Time, rest, light
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -247,19 +248,18 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | When everybody falls in the same hour the game is over at once **T** | [`6f563301`](https://github.com/AlexLeeChan/ualbion/commit/6f563301) | `LeaderSelector.cs` | [`4f9b31ba`](https://github.com/AlexLeeChan/ualbion/commit/4f9b31ba) |
 | No time passes while the party does something it chose in the menu of the right button **T** | [`3c62bad1`](https://github.com/AlexLeeChan/ualbion/commit/3c62bad1) | `FlatMap.cs`, `DungeonMap.cs`, `Npc3D.cs` | [`6d30da88`](https://github.com/AlexLeeChan/ualbion/commit/6d30da88), [`8404734f`](https://github.com/AlexLeeChan/ualbion/commit/8404734f) |
 | Waiting and sleeping: what an hour brings is over before the next one begins **T** | [`86cd0170`](https://github.com/AlexLeeChan/ualbion/commit/86cd0170) | `FlatMap.cs`, `DungeonMap.cs`, `GameState.cs` | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`cd4393d3`](https://github.com/AlexLeeChan/ualbion/commit/cd4393d3), [`f25723cf`](https://github.com/AlexLeeChan/ualbion/commit/f25723cf) ... |
-| No time passes in scenes (taken back later, see "Time goes on in scenes after all") | [`c470e186`](https://github.com/AlexLeeChan/ualbion/commit/c470e186) | `GameClock.cs` | alone |
 | Rest: only a monster that sees the party disturbs the sleep **T** | [`f14bf263`](https://github.com/AlexLeeChan/ualbion/commit/f14bf263) | `GameState.cs` | alone |
 | The camp fire goes when a game ends in the middle of the night **T** | [`e65f485f`](https://github.com/AlexLeeChan/ualbion/commit/e65f485f) | `RestingScreen.cs` | [`0f43e447`](https://github.com/AlexLeeChan/ualbion/commit/0f43e447) |
 | A scene in the night is seen on the map, not behind the camp fire **T** | [`092784f8`](https://github.com/AlexLeeChan/ualbion/commit/092784f8) | `RestingScreen.cs` | [`0f43e447`](https://github.com/AlexLeeChan/ualbion/commit/0f43e447), [`e65f485f`](https://github.com/AlexLeeChan/ualbion/commit/e65f485f) |
 | People get tired again after a game was loaded in the middle of waiting **T** | [`a3fcedf9`](https://github.com/AlexLeeChan/ualbion/commit/a3fcedf9) | `GameState.cs` | [`735ac25f`](https://github.com/AlexLeeChan/ualbion/commit/735ac25f), [`86cd0170`](https://github.com/AlexLeeChan/ualbion/commit/86cd0170) |
-| Time goes on in scenes after all **T** | [`93aaec60`](https://github.com/AlexLeeChan/ualbion/commit/93aaec60) | `GameClock.cs` | [`c470e186`](https://github.com/AlexLeeChan/ualbion/commit/c470e186) |
+| Time goes on in scenes **T** | [`93aaec60`](https://github.com/AlexLeeChan/ualbion/commit/93aaec60) | `GameClock.cs` | [`c470e186`](https://github.com/AlexLeeChan/ualbion/commit/c470e186) |
 | Scenes: nobody gets tired in the middle of one **T** | [`02b89048`](https://github.com/AlexLeeChan/ualbion/commit/02b89048) | `Npc2D.cs`, `IEventManager.cs`, `StatusConditionTicker.cs` | [`f83de295`](https://github.com/AlexLeeChan/ualbion/commit/f83de295), [`f25723cf`](https://github.com/AlexLeeChan/ualbion/commit/f25723cf) |
 | Nights are as dark as in the original, and every land has its own colours **T** | [`cb41763d`](https://github.com/AlexLeeChan/ualbion/commit/cb41763d) | `BlendedSpriteSF.frag`, `ExtrudedTileMapSF.frag`, `SkyBoxSF.frag` and 6 more | [`3fbe7726`](https://github.com/AlexLeeChan/ualbion/commit/3fbe7726), [`fdac0ac9`](https://github.com/AlexLeeChan/ualbion/commit/fdac0ac9), [`cd643338`](https://github.com/AlexLeeChan/ualbion/commit/cd643338) |
 | Night: what is below the sky gets dark as well **T** | [`465ca475`](https://github.com/AlexLeeChan/ualbion/commit/465ca475) | `SkyBoxSF.frag`, `SkyboxRenderable.cs`, `SkyboxRenderer.cs` and 2 more | [`2101c53d`](https://github.com/AlexLeeChan/ualbion/commit/2101c53d), [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935) |
 | Desert: all six can lie unconscious for two days, and it is not the end **T** | [`3882e484`](https://github.com/AlexLeeChan/ualbion/commit/3882e484) | `FlatMap.cs`, `GameState.cs`, `LeaderSelector.cs` and 1 more | [`6e85a2d8`](https://github.com/AlexLeeChan/ualbion/commit/6e85a2d8), [`4f9b31ba`](https://github.com/AlexLeeChan/ualbion/commit/4f9b31ba), [`45e94e78`](https://github.com/AlexLeeChan/ualbion/commit/45e94e78) ... |
 | The clock shows the right hour after a rest and in another saved game | [`36fb0bce`](https://github.com/AlexLeeChan/ualbion/commit/36fb0bce) | `ClockWidget.cs` | alone |
 
-## Sound
+### Sound
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -270,7 +270,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Sound: the music of the maps, ambient songs and the rules for sounds as in the original **T** | [`e44da87c`](https://github.com/AlexLeeChan/ualbion/commit/e44da87c) | `alb_assets.json`, `types.json`, `config.json` and 39 more | [`81832467`](https://github.com/AlexLeeChan/ualbion/commit/81832467), [`fb123aec`](https://github.com/AlexLeeChan/ualbion/commit/fb123aec), [`5ce3aa45`](https://github.com/AlexLeeChan/ualbion/commit/5ce3aa45) ... |
 | Sound: places and people are heard again after a lost fight and after a load during a fight **T** | [`31a959b5`](https://github.com/AlexLeeChan/ualbion/commit/31a959b5) | `SoundSystem.cs` | [`e44da87c`](https://github.com/AlexLeeChan/ualbion/commit/e44da87c) |
 
-## Films, scenes, animations
+### Films, scenes, animations
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -292,8 +292,9 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Scenes: the camera glides together with the people, nothing trembles any more **T** | [`2a3e724b`](https://github.com/AlexLeeChan/ualbion/commit/2a3e724b) | `CameraMotion2D.cs` | [`6509fbfc`](https://github.com/AlexLeeChan/ualbion/commit/6509fbfc), [`fc089b43`](https://github.com/AlexLeeChan/ualbion/commit/fc089b43), [`3ce3efaa`](https://github.com/AlexLeeChan/ualbion/commit/3ce3efaa) ... |
 | Scenes: where nobody has locked the camera, the party draws it back as before **T** | [`c2245551`](https://github.com/AlexLeeChan/ualbion/commit/c2245551) | `CameraMotion2D.cs` | [`fc089b43`](https://github.com/AlexLeeChan/ualbion/commit/fc089b43) |
 | A scene that is set off in the middle of a scene has its own updates **T** | [`93bf391e`](https://github.com/AlexLeeChan/ualbion/commit/93bf391e) | `GameClock.cs` | [`abcc70a6`](https://github.com/AlexLeeChan/ualbion/commit/abcc70a6), [`0740115f`](https://github.com/AlexLeeChan/ualbion/commit/0740115f) |
+| HD pictures for the films and the story animations **T** | [`013909ab`](https://github.com/AlexLeeChan/ualbion/commit/013909ab) | `Sprite.cs`, `FlicFile.cs`, `Crc32.cs` and 12 more | [`5ce3aa45`](https://github.com/AlexLeeChan/ualbion/commit/5ce3aa45), [`7fe055d8`](https://github.com/AlexLeeChan/ualbion/commit/7fe055d8), [`cd227743`](https://github.com/AlexLeeChan/ualbion/commit/cd227743) ... |
 
-## Saved games
+### Saved games
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -323,7 +324,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Say when the repair of the sickbay door helps a game without a mark | [`2a9eb73b`](https://github.com/AlexLeeChan/ualbion/commit/2a9eb73b) | `SickbayDoorRepair.cs` | [`7cedbba9`](https://github.com/AlexLeeChan/ualbion/commit/7cedbba9) |
 | The autosave does not look again on every map for what the original does not have | [`688d4ded`](https://github.com/AlexLeeChan/ualbion/commit/688d4ded) | `GameState.cs` | [`86988ad9`](https://github.com/AlexLeeChan/ualbion/commit/86988ad9) |
 
-## Languages and texts
+### Languages and texts
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -357,7 +358,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | mods/English: about 1,270 corrected texts, switched on **T** | [`a64e2352`](https://github.com/AlexLeeChan/ualbion/commit/a64e2352) | `mods/English/Texts` and 5 more | [`33613824`](https://github.com/AlexLeeChan/ualbion/commit/33613824), which reads its files |
 | mods/Czech: the Czech translation **T** | [`8a19cfd2`](https://github.com/AlexLeeChan/ualbion/commit/8a19cfd2) | `mods/Czech/Texts` and 2 more | [`e7dbf78b`](https://github.com/AlexLeeChan/ualbion/commit/e7dbf78b), [`7b2e826a`](https://github.com/AlexLeeChan/ualbion/commit/7b2e826a) |
 
-## Display and windows
+### Display and windows
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -392,7 +393,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Main menu: Escape only goes back to a game that is still going on **T** | [`1f7ad50e`](https://github.com/AlexLeeChan/ualbion/commit/1f7ad50e) | `MainMenu.cs` | its neighbours |
 | Menus and windows that only inform close with a click anywhere **T** | [`1a3bbdf4`](https://github.com/AlexLeeChan/ualbion/commit/1a3bbdf4) | `ContextMenuMouseMode.cs`, `ContextMenu.cs`, `InventoryDetailsDialog.cs` and 4 more | [`022a5cd2`](https://github.com/AlexLeeChan/ualbion/commit/022a5cd2), [`3ed64e25`](https://github.com/AlexLeeChan/ualbion/commit/3ed64e25), [`e3ac5fc1`](https://github.com/AlexLeeChan/ualbion/commit/e3ac5fc1) |
 
-## Mouse, keys, pointing
+### Mouse, keys, pointing
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -410,7 +411,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | The mouse lives after an animation, a click in a scene is forgotten, damaged saved games say so **T** | [`71f1b2a6`](https://github.com/AlexLeeChan/ualbion/commit/71f1b2a6) | `strings.json`, `strings.json`, `strings.json` and 13 more | [`cd227743`](https://github.com/AlexLeeChan/ualbion/commit/cd227743), [`1196440a`](https://github.com/AlexLeeChan/ualbion/commit/1196440a), [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5) ... |
 | The pointer shows what is in the hand, a fruit is gone after the throw, and a partner knows every form of his words **T** | [`35afec28`](https://github.com/AlexLeeChan/ualbion/commit/35afec28) | `FileSystem.cs`, `SafeFile.cs`, `CursorManager.cs` and 13 more | [`aedd43d9`](https://github.com/AlexLeeChan/ualbion/commit/aedd43d9), [`e7dbf78b`](https://github.com/AlexLeeChan/ualbion/commit/e7dbf78b), [`1930678c`](https://github.com/AlexLeeChan/ualbion/commit/1930678c) ... |
 
-## HD pictures and mods
+### HD pictures and mods
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -423,7 +424,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | HD pictures: a sheet of pictures in a folder of the same name is found, and large ones can be read **T** | [`a861f013`](https://github.com/AlexLeeChan/ualbion/commit/a861f013) | `ImageSharpUtil.cs`, `RawContainer.cs`, `Png8Loader.cs` and 1 more | its neighbours |
 | "How many?": an HD picture is as large as the original one **T** | [`fc159262`](https://github.com/AlexLeeChan/ualbion/commit/fc159262) | `Silhouettes.cs`, `DialogManager.cs` | [`3804001c`](https://github.com/AlexLeeChan/ualbion/commit/3804001c), [`d3d3c1ea`](https://github.com/AlexLeeChan/ualbion/commit/d3d3c1ea) |
 | Maps with HD: what the last map needed is given back before the next one is loaded | [`62a720e7`](https://github.com/AlexLeeChan/ualbion/commit/62a720e7) | `MapManager.cs` | alone |
-| HD graphics on and off while playing: the first version **T** | [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5) | `strings.json`, `strings.json`, `strings.json` and 35 more | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`47d15448`](https://github.com/AlexLeeChan/ualbion/commit/47d15448), [`f17d631c`](https://github.com/AlexLeeChan/ualbion/commit/f17d631c) ... |
+| HD graphics on and off while playing **T** | [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5) | `strings.json`, `strings.json`, `strings.json` and 35 more | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`47d15448`](https://github.com/AlexLeeChan/ualbion/commit/47d15448), [`f17d631c`](https://github.com/AlexLeeChan/ualbion/commit/f17d631c) ... |
 | HD graphics: the switch is held by tests **T** | [`2551af9b`](https://github.com/AlexLeeChan/ualbion/commit/2551af9b) | `AlbionPalette.cs`, `ModApplier.cs`, `HdGraphics.cs` | [`e7dbf78b`](https://github.com/AlexLeeChan/ualbion/commit/e7dbf78b), [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5) |
 | HD graphics off gives the memory back, and the slider of the extras is always drawn the same way **T** | [`b1260305`](https://github.com/AlexLeeChan/ualbion/commit/b1260305) | `Engine.cs`, `GarbageCollectionEvent.cs`, `ExtrasMenu.cs` and 3 more | [`5bfbea28`](https://github.com/AlexLeeChan/ualbion/commit/5bfbea28), [`9da6ffe4`](https://github.com/AlexLeeChan/ualbion/commit/9da6ffe4), [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5) |
 | HD graphics: tests for what deliberate faults showed **T** | [`2e9d2bb3`](https://github.com/AlexLeeChan/ualbion/commit/2e9d2bb3) | `AutomapScreen.cs`, `HdGraphics.cs` | [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5), [`b1260305`](https://github.com/AlexLeeChan/ualbion/commit/b1260305) |
@@ -441,8 +442,13 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Tests for the plan of a former map, the marks of the neighbours, and a full graphics card **T** | [`6056f1fe`](https://github.com/AlexLeeChan/ualbion/commit/6056f1fe) | `HdGraphicsTests.cs` | its neighbours |
 | The neighbours are only looked up when something has to go **T** | [`8c53d797`](https://github.com/AlexLeeChan/ualbion/commit/8c53d797) | `PictureStore.cs` | [`6de195ee`](https://github.com/AlexLeeChan/ualbion/commit/6de195ee), [`f5577622`](https://github.com/AlexLeeChan/ualbion/commit/f5577622) |
 | Reading ahead stops when the whole PC is full: a test for it, and the others do not depend on that any more **T** | [`a02eea3d`](https://github.com/AlexLeeChan/ualbion/commit/a02eea3d) | `PictureStore.cs` | [`6de195ee`](https://github.com/AlexLeeChan/ualbion/commit/6de195ee) |
+| HD pictures keep smooth on maps with another palette than they were painted with **T** | [`aca79d99`](https://github.com/AlexLeeChan/ualbion/commit/aca79d99) | `PaletteShadedTexture.cs`, `BattleView.cs`, `CombatManager.cs` and 7 more | [`136c698a`](https://github.com/AlexLeeChan/ualbion/commit/136c698a), [`b651a174`](https://github.com/AlexLeeChan/ualbion/commit/b651a174), [`6de195ee`](https://github.com/AlexLeeChan/ualbion/commit/6de195ee) ... |
+| The colours of HD pictures are ready before their map needs them **T** | [`28c2b6b9`](https://github.com/AlexLeeChan/ualbion/commit/28c2b6b9) | `PaletteShadedTexture.cs`, `IModApplier.cs`, `ModApplier.cs` and 3 more | [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5), [`6de195ee`](https://github.com/AlexLeeChan/ualbion/commit/6de195ee), [`aca79d99`](https://github.com/AlexLeeChan/ualbion/commit/aca79d99) ... |
+| Only the game asks how much memory there is, not the thread that prepares colours **T** | [`3b9db423`](https://github.com/AlexLeeChan/ualbion/commit/3b9db423) | `PictureStore.cs` | [`6de195ee`](https://github.com/AlexLeeChan/ualbion/commit/6de195ee), [`8c53d797`](https://github.com/AlexLeeChan/ualbion/commit/8c53d797), [`28c2b6b9`](https://github.com/AlexLeeChan/ualbion/commit/28c2b6b9) |
+| What goes wrong with the colours of the last map is told, also if the party has already gone on **T** | [`c9a581f9`](https://github.com/AlexLeeChan/ualbion/commit/c9a581f9) | `PictureStore.cs` | [`aca79d99`](https://github.com/AlexLeeChan/ualbion/commit/aca79d99), [`28c2b6b9`](https://github.com/AlexLeeChan/ualbion/commit/28c2b6b9) |
+| HD films: a fault of the JPEG code ends nothing, and a film that begins again is in HD again **T** | [`986e32d4`](https://github.com/AlexLeeChan/ualbion/commit/986e32d4) | `PictureDecoder.cs`, `ModApplier.cs`, `Film.cs` | [`5e2f91f5`](https://github.com/AlexLeeChan/ualbion/commit/5e2f91f5), [`2551af9b`](https://github.com/AlexLeeChan/ualbion/commit/2551af9b), [`013909ab`](https://github.com/AlexLeeChan/ualbion/commit/013909ab) ... |
 
-## Program: faults, speed, devices
+### Program: faults, speed, devices
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -450,7 +456,6 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Sprites: a picture that comes and goes keeps its own place **T** | [`e76d52eb`](https://github.com/AlexLeeChan/ualbion/commit/e76d52eb) | `RenderableBatch.cs` | alone |
 | Sprites can be light, shine, or be a shape in one colour | [`2e1eb6fa`](https://github.com/AlexLeeChan/ualbion/commit/2e1eb6fa) | `SpriteSF.frag`, `SpriteRenderer.cs`, `SpriteFlags.cs` and 1 more | [`136c698a`](https://github.com/AlexLeeChan/ualbion/commit/136c698a) |
 | Spells that last for hours belong to a person, not to his place in the party **T** | [`47e89a6d`](https://github.com/AlexLeeChan/ualbion/commit/47e89a6d) | `SavedGame.cs`, `GameState.cs` | [`86988ad9`](https://github.com/AlexLeeChan/ualbion/commit/86988ad9) |
-| Settings: the choice to play with the faults of the original is gone **T** | [`ab6653ed`](https://github.com/AlexLeeChan/ualbion/commit/ab6653ed) | `strings.json`, `strings.json`, `strings.json` and 18 more | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`47d15448`](https://github.com/AlexLeeChan/ualbion/commit/47d15448), [`f794b448`](https://github.com/AlexLeeChan/ualbion/commit/f794b448) ... |
 | Pictures: whatever changes while it is shown reaches the screen **T** | [`bd1b491b`](https://github.com/AlexLeeChan/ualbion/commit/bd1b491b) | `TextureDirtyEvent.cs`, `TextureCache.cs`, `UAlbion.Core.Veldrid.csproj` and 4 more | [`f9a48935`](https://github.com/AlexLeeChan/ualbion/commit/f9a48935), [`7fe055d8`](https://github.com/AlexLeeChan/ualbion/commit/7fe055d8), [`cd227743`](https://github.com/AlexLeeChan/ualbion/commit/cd227743) |
 | The log goes on while the chain of an hour or a step waits **T** | [`44ca293c`](https://github.com/AlexLeeChan/ualbion/commit/44ca293c) | `FlatMap.cs`, `DungeonMap.cs`, `GameComponent.cs` | [`86cd0170`](https://github.com/AlexLeeChan/ualbion/commit/86cd0170) |
 | After a change of the graphics device everybody hears of new pictures again **T** | [`2e827663`](https://github.com/AlexLeeChan/ualbion/commit/2e827663) | `ResourceSetHolder.cs` | its neighbours |
@@ -465,7 +470,7 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Walls and floors are put together by several threads when somebody waits for them **T** | [`8edf3e99`](https://github.com/AlexLeeChan/ualbion/commit/8edf3e99) | `CompositedTexture.cs` | [`959957cb`](https://github.com/AlexLeeChan/ualbion/commit/959957cb), [`467a9f64`](https://github.com/AlexLeeChan/ualbion/commit/467a9f64), [`d4f8584c`](https://github.com/AlexLeeChan/ualbion/commit/d4f8584c) ... |
 | The first map after the start: no slow loops **T** | [`a07f17f5`](https://github.com/AlexLeeChan/ualbion/commit/a07f17f5) | `UAlbion.csproj` | its neighbours |
 
-## Tools and harness
+### Tools and harness
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -486,8 +491,9 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Harness: the pointer can be moved without a button and stays there | [`038dfa49`](https://github.com/AlexLeeChan/ualbion/commit/038dfa49) | `HarnessHttpServer.cs`, `HoldPointerEvent.cs`, `InputRouter.cs` | [`c3acd64a`](https://github.com/AlexLeeChan/ualbion/commit/c3acd64a) |
 | Checking scenes: whoever the script lets go is not led any more **T** | [`06fc69e2`](https://github.com/AlexLeeChan/ualbion/commit/06fc69e2) | `SceneEdgeAudit.cs` | its neighbours |
 | The program says how long the player waits for a map, and for what | [`d4f8584c`](https://github.com/AlexLeeChan/ualbion/commit/d4f8584c) | `LoadTimes.cs`, `Engine.cs`, `PipelineHolder.cs` and 8 more | [`b1260305`](https://github.com/AlexLeeChan/ualbion/commit/b1260305), [`b651a174`](https://github.com/AlexLeeChan/ualbion/commit/b651a174), [`467a9f64`](https://github.com/AlexLeeChan/ualbion/commit/467a9f64) ... |
+| F1 always leads back from the developer windows to the game **T** | [`9acfb1a0`](https://github.com/AlexLeeChan/ualbion/commit/9acfb1a0) | `ImGuiManager.cs` | alone |
 
-## Tests only
+### Tests only
 
 | change | commit | files | needs |
 |---|---|---|---|
@@ -542,3 +548,26 @@ The old behaviour can be brought back for comparisons with the variable `User.De
 | Tests: everything is as before after a visit to any screen | [`56935aca`](https://github.com/AlexLeeChan/ualbion/commit/56935aca) | `HeadlessGame.cs`, `MouseGame.cs`, `OrderAudit.cs` and 2 more | its neighbours |
 | Tests of the order: every trip comes home, and each difference says which trip it was | [`eeddcfe6`](https://github.com/AlexLeeChan/ualbion/commit/eeddcfe6) | `OrderAudit.cs`, `OrderAuditAway.cs` | its neighbours |
 | A test for the word rule of the original languages, and comments | [`f4a2b6b9`](https://github.com/AlexLeeChan/ualbion/commit/f4a2b6b9) | `EditionTests.cs`, `LanguageTests.cs` | its neighbours |
+
+## Ten that csinkers could take first
+
+Repairs of real faults that are in csinkers' `d1aae14d` as well. Each goes onto it without a conflict, alone.
+
+| fault | commit | files | test |
+|---|---|---|---|
+| Numbers in events were read and written with the number format of the PC: with a decimal comma `3.1415` is no number, and `MiscEventTest` fails in such countries. | [`5ed14ba2`](https://github.com/AlexLeeChan/ualbion/commit/5ed14ba2) | `EventMetadata.cs`, `EventPartParsers.cs` | `EventTests` |
+| A returned lease of a sprite batch kept its old neighbours in the list of the free ones. When it came back a second time two sprites shared one place. | [`e76d52eb`](https://github.com/AlexLeeChan/ualbion/commit/e76d52eb) | `RenderableBatch.cs` | `BatchLeaseTests` |
+| The nine things that a monster wears were read as the start of its backpack, so no monster ever holds its weapon. And a copied sheet was written back into the shared original. | [`f4a9b220`](https://github.com/AlexLeeChan/ualbion/commit/f4a9b220) | `Inventory.cs`, `CharacterSheet.cs`, `MonsterData.cs` | `CharacterTests` |
+| If the music falls behind, the source counts every buffer as played, also those just filled, and the loop never ends: the game stands still. | [`223ff18f`](https://github.com/AlexLeeChan/ualbion/commit/223ff18f) | `StreamingAudioSource.cs` | `AudioStreamTests`, needs an OpenAL library |
+| Started without a console, the reader asks for the next line for ever and keeps one processor busy. | [`1d685cbc`](https://github.com/AlexLeeChan/ualbion/commit/1d685cbc) | `StdioConsoleReader.cs` | `ConsoleReaderTests` |
+| While an event chain waits another one can leave its context behind. The first one then goes on with the texts and the place of the other. | [`88be852c`](https://github.com/AlexLeeChan/ualbion/commit/88be852c) | `EventChainManager.cs` | `EventContextTests`, needs the test game (below) and the game data |
+| Questions with answers of their own (blocks 0 and 1 of the text) showed "Yes" and "No", as the window looks for blocks 10 and 20. | [`9dfe74b4`](https://github.com/AlexLeeChan/ualbion/commit/9dfe74b4) | `YesNoMessageBox.cs`, `TextFallback.cs` | `QuestionTests`, needs the test game and the game data |
+| The texture coordinates of the eastern side of the wall cube are mirrored. | [`9326f770`](https://github.com/AlexLeeChan/ualbion/commit/9326f770) | `Cube.cs` | none in this commit |
+| A mod with types of its own can't use any property of the assets, not even `Loader`: the parent is never asked. | [`eebb9661`](https://github.com/AlexLeeChan/ualbion/commit/eebb9661) | `AssetProperties.cs` | none in this commit |
+| `is_conscious` is true for people who aren't in the party, so they take part in conversations. | [`0a7bf755`](https://github.com/AlexLeeChan/ualbion/commit/0a7bf755) | `PlayerConditionMasks.cs`, `Querier.cs` | none in this commit |
+
+Tried one by one on `d1aae14d`: all ten go on without a conflict and the program builds with each of them. The tests of the first three pass there with the repair and don't without it (`BatchLeaseTests` then runs for ever). `ConsoleReaderTests` passes with it; without it the test doesn't compile, as it needs the new constructor, so the fault can only be read in the code: `ReadLine` gives null, and the loop goes on. `AudioStreamTests` needs an OpenAL library, which csinkers' packages don't bring; we have added `Silk.NET.OpenAL.Soft.Native`. The other five were only built there.
+
+The test game without a window, on which most of our tests stand, is [`687c04c5`](https://github.com/AlexLeeChan/ualbion/commit/687c04c5). It goes onto csinkers' version too, but its own tests there show what is missing.
+
+Others that go onto `d1aae14d` without a conflict: mods: replacement textures with a logical scale ([`40430f89`](https://github.com/AlexLeeChan/ualbion/commit/40430f89)), tools: count how often each event is used by the original data ([`4740634a`](https://github.com/AlexLeeChan/ualbion/commit/4740634a)), config: optional portable settings folder ([`18b53839`](https://github.com/AlexLeeChan/ualbion/commit/18b53839)), events: two errors that were only visible in the log ([`7340005b`](https://github.com/AlexLeeChan/ualbion/commit/7340005b)), combat: 'observe_combat' as a text command ([`1366442a`](https://github.com/AlexLeeChan/ualbion/commit/1366442a)), time: a day takes 51 minutes, as in the original ([`22ba38a1`](https://github.com/AlexLeeChan/ualbion/commit/22ba38a1)), party: gold and rations are shared ([`74e7a78f`](https://github.com/AlexLeeChan/ualbion/commit/74e7a78f)), saves: people who stand still are there when the original loads the game ([`0890e6ed`](https://github.com/AlexLeeChan/ualbion/commit/0890e6ed)), 2D: half the speed with small figures ([`a2b2a2e2`](https://github.com/AlexLeeChan/ualbion/commit/a2b2a2e2)), films: a reader for the format of the intro and the credits ([`5ce3aa45`](https://github.com/AlexLeeChan/ualbion/commit/5ce3aa45)), songs: drums with their own notes, the loudness and the pace of the original ([`52540398`](https://github.com/AlexLeeChan/ualbion/commit/52540398)), the messages at the bottom of the screen vanish after a while ([`04f11c8c`](https://github.com/AlexLeeChan/ualbion/commit/04f11c8c)), letters: Czech ones for the fonts and for the names of saved games ([`d2875a81`](https://github.com/AlexLeeChan/ualbion/commit/d2875a81)), texts: endings that depend on the gender of a person ([`478987bf`](https://github.com/AlexLeeChan/ualbion/commit/478987bf)), pictures of the interface follow a change of the language while they are shown ([`ddaaa4a0`](https://github.com/AlexLeeChan/ualbion/commit/ddaaa4a0)), menus: a menu lies on the screen as a whole and leaves the texts at the bottom right free ([`e3ac5fc1`](https://github.com/AlexLeeChan/ualbion/commit/e3ac5fc1)), OpenGL: the window isn't upside down any more ([`fadea4ed`](https://github.com/AlexLeeChan/ualbion/commit/fadea4ed)), money on the ground: a part that is put back doesn't wrap around ([`f22c536f`](https://github.com/AlexLeeChan/ualbion/commit/f22c536f)), windows follow the size of the game window, not only its scale ([`ddd11de1`](https://github.com/AlexLeeChan/ualbion/commit/ddd11de1)), pointers point where they click, also with other pictures for them ([`35e5fb9e`](https://github.com/AlexLeeChan/ualbion/commit/35e5fb9e)), the clock shows the right hour after a rest and in another saved game ([`36fb0bce`](https://github.com/AlexLeeChan/ualbion/commit/36fb0bce)), maps with HD: what the last map needed is given back before the next one is loaded ([`62a720e7`](https://github.com/AlexLeeChan/ualbion/commit/62a720e7)), tables that the reading threads and the game share stand it ([`7d4e9cbb`](https://github.com/AlexLeeChan/ualbion/commit/7d4e9cbb)), F1 always leads back from the developer windows to the game ([`9acfb1a0`](https://github.com/AlexLeeChan/ualbion/commit/9acfb1a0)).

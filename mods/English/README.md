@@ -1,6 +1,6 @@
 # Corrections of the English edition
 
-The English texts of Albion have misprints, sentences that were left out, and hints that lead the wrong way. This mod corrects about 1,270 of some 20,000,
+The English texts of Albion have misprints, sentences that were left out, and hints that lead the wrong way. This mod corrects about 1,270 of them,
 after the German original. It is switched on; take `English` out of the setting `User.Gameplay.ActiveMods` to read the texts as they were published.
 
 The texts themselves are not here. The files only say which words change:
