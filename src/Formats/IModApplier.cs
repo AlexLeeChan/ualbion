@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using UAlbion.Api.Eventing;
 using UAlbion.Config;
 using UAlbion.Config.Properties;
+using UAlbion.Formats.Assets.HdVideo;
 using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Ids;
 
 namespace UAlbion.Formats;
 
@@ -59,6 +61,15 @@ public interface IModApplier : IComponent
 
     /// <summary>Those are forgotten, so whoever needs one of them next reads it again. Told is each of them only once</summary>
     IReadOnlyCollection<AssetId> TryDamagedAgain();
+
+    /// <summary>
+    /// The HD pictures of a film or an animation, whether HD is shown or not. Null if there are none, or only those of another edition. Whoever gets it has to dispose of it
+    /// </summary>
+    /// <param name="digest">SHA-256 of the original that is shown</param>
+    HdVideoFile OpenHdVideo(VideoId id, ReadOnlySpan<byte> digest);
+
+    /// <summary>Something turned out to be wrong with it while it was shown. Told once for each of them</summary>
+    void NoteDamagedVideo(VideoId id, string fault);
 
     /// <summary>Without HD, for rules that count on the pixels of the original. Not kept</summary>
     object LoadOriginal(AssetId id);

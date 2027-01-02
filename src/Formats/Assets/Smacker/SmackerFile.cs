@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Security.Cryptography;
 
 namespace UAlbion.Formats.Assets.Smacker;
 
@@ -17,6 +18,7 @@ public class SmackerFile
     readonly (int Offset, int Size, byte Type)[] _frames;
     readonly int _treesOffset;
     readonly int _treesSize;
+    byte[] _digest;
 
     public SmackerFile(byte[] data)
     {
@@ -67,6 +69,9 @@ public class SmackerFile
             offset += size;
         }
     }
+
+    /// <summary>SHA-256 of the whole file</summary>
+    public ReadOnlySpan<byte> Digest => _digest ??= SHA256.HashData(_data);
 
     public int Width { get; }
     public int Height { get; }

@@ -49,6 +49,10 @@ public class MockModApplier : ServiceComponent<IModApplier>, IModApplier
     public void ForgetOthers() { }
     public bool HasDamaged => false;
     public IReadOnlyCollection<AssetId> TryDamagedAgain() => [];
+    public UAlbion.Formats.Assets.HdVideo.HdVideoFile OpenHdVideo(UAlbion.Formats.Ids.VideoId id, ReadOnlySpan<byte> digest) => HdVideo?.Invoke(id, digest.ToArray());
+    public Func<UAlbion.Formats.Ids.VideoId, byte[], UAlbion.Formats.Assets.HdVideo.HdVideoFile> HdVideo { get; init; }
+    public List<string> Faults { get; } = [];
+    public void NoteDamagedVideo(UAlbion.Formats.Ids.VideoId id, string fault) => Faults.Add(fault);
     public object LoadOriginal(AssetId id) => _assets[id];
 
     public MockModApplier Add(AssetId id, object asset)

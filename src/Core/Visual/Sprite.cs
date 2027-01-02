@@ -92,6 +92,8 @@ public class Sprite : Component, IPositioned
         }
     }
 
+    /// <summary>Linear for large pictures, which lose whole rows otherwise in a smaller window</summary>
+    public SpriteSampler Sampler { get; init; } = SpriteSampler.Point;
     public Func<object> SelectionCallback { get; init; }
     static Vector3 Normal => Vector3.UnitZ; // TODO
 
@@ -216,7 +218,7 @@ public class Sprite : Component, IPositioned
 
             FrameCount = texture.Regions.Count;
 
-            var key = new SpriteKey(texture, SpriteSampler.Point, _layer, _keyFlags);
+            var key = new SpriteKey(texture, Sampler, _layer, _keyFlags);
             var batchManager = _batchManager ?? Resolve<IBatchManager<SpriteKey, SpriteInfo>>();
             _spriteLease = batchManager.Borrow(key, 1, this);
         }

@@ -12,7 +12,9 @@ using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Formats;
 using UAlbion.Formats.Assets;
+using UAlbion.Formats.Assets.HdVideo;
 using UAlbion.Formats.Assets.Save;
+using UAlbion.Formats.Ids;
 using UAlbion.Game.Events;
 
 #if DEBUG
@@ -113,7 +115,9 @@ public class ModApplier : GameComponent, IModApplier
 
     public bool HasHd => _hdMods.Length > 0;
     public bool IsHd { get; private set; }
-    public bool IsInHd(AssetId id) => _hdMods.Any(x => x.AssetConfig.GetAssetInfo(id).Any());
+    /// <summary>Those of a film are no other film: it is always the original that runs, with its sound and its times. See <see cref="OpenHdVideo"/></summary>
+    static bool IsOnlyPictures(ModInfo mod, AssetId id) => mod.IsHd && id.Type == AssetType.Video;
+    public bool IsInHd(AssetId id) => id.Type != AssetType.Video && _hdMods.Any(x => x.AssetConfig.GetAssetInfo(id).Any());
 
     public Task<IReadOnlyDictionary<AssetId, AssetLoadResult>> ReadPictures(bool isHd, IEnumerable<AssetId> ids, bool isQuiet, CancellationToken token, Action<AssetLoadResult> afterwards = null)
     {
@@ -182,6 +186,9 @@ public class ModApplier : GameComponent, IModApplier
     {
         foreach (var mod in Mods(IsHd))
         {
+            if (IsOnlyPictures(mod, key))
+                continue;
+
             var assetNodes = mod.AssetConfig.GetAssetInfo(key);
             foreach(var node in assetNodes)
             {
@@ -203,7 +210,7 @@ public class ModApplier : GameComponent, IModApplier
     public T GetAssetProperty<T>(AssetId id, IAssetProperty<T> assetProperty)
     {
         ArgumentNullException.ThrowIfNull(assetProperty);
-        foreach (var mod in Mods(IsHd))
+        foreach (var mod in Mods(IsHd).Where(x => !IsOnlyPictures(x, id)))
             foreach (var node in mod.AssetConfig.GetAssetInfo(id))
                 if (node.TryGetProperty(assetProperty, out var value))
                     return value;
@@ -372,6 +379,51 @@ public class ModApplier : GameComponent, IModApplier
         }
     }
 
+    public HdVideoFile OpenHdVideo(VideoId id, ReadOnlySpan<byte> digest)
+    {
+        string fault = null;
+        foreach (var mod in _hdMods)
+        {
+            foreach (var node in mod.AssetConfig.GetAssetInfo(id)) // One for each edition
+            {
+                HdVideoFile file = null;
+                try
+                {
+                    var disk = mod.ModContext.Disk;
+                    var path = Resolve<IPathResolver>().ResolvePath(node.Filename);
+                    if (!disk.FileExists(path))
+                    {
+                        fault ??= $"({node.Filename}) is missing";
+                        continue;
+                    }
+
+                    file = new HdVideoFile(disk.OpenRead(path));
+                    if (file.Id != id.Id)
+                        fault ??= $"({node.Filename}) is for number {file.Id}";
+                    else if (file.Digest.AsSpan().SequenceEqual(digest))
+                        return file;
+                }
+                catch (Exception e) when (!CoreUtil.IsCriticalException(e))
+                {
+                    fault ??= $"({node.Filename}) can't be read: {e.Message}";
+                }
+
+                file?.Dispose();
+            }
+        }
+
+        if (fault != null)
+            NoteDamagedVideo(id, fault);
+        return null;
+    }
+
+    public void NoteDamagedVideo(VideoId id, string fault)
+    {
+        lock (_damaged)
+            if (_damaged.Add(id))
+                _faults.Enqueue($"The HD film {(AssetId)id} {fault}. The pictures of the original are shown instead");
+    }
+
     void TellFaults()
     {
         while (_faults.TryDequeue(out var fault))
@@ -414,12 +466,18 @@ public class ModApplier : GameComponent, IModApplier
 
         foreach (var mod in Mods(isHd))
         {
+            if (IsOnlyPictures(mod, id))
+                continue;
+
             filesSearched.Clear();
             bool anyFiles = false;
             var assetLocations = mod.AssetConfig.GetAssetInfo(id).ToArray();
 #else
         foreach (var mod in Mods(isHd))
         {
+            if (IsOnlyPictures(mod, id))
+                continue;
+
             var assetLocations = mod.AssetConfig.GetAssetInfo(id);
 #endif
 
