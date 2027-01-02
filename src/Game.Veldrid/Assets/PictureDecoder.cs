@@ -21,12 +21,23 @@ public class PictureDecoder : ServiceComponent<IPictureDecoder>, IPictureDecoder
         if (TryResolve<IModApplier>()?.HasHd == true)
             new Thread(() =>
             {
-                using var image = new Image<Rgba32>(64, 64);
-                using var stream = new MemoryStream();
-                image.Save(stream, new JpegEncoder { ColorType = JpegEncodingColor.YCbCrRatio444 });
-                for (int i = 0; i < 40; i++) // After some of them it is translated once more, better
-                    DecodeJpeg(stream.GetBuffer(), (int)stream.Length, image.Width, image.Height, new uint[64 * 64]);
+                try { WarmUp(); }
+#pragma warning disable CA1031 // On a thread of its own it would end the program, and nothing is lost without it
+                catch (Exception e)
+#pragma warning restore CA1031
+                {
+                    Enqueue(new LogEvent(LogLevel.Warning, $"The HD films could not be prepared, the first one may begin with pictures of the original: {e.Message}")); // Told on the thread of the game
+                }
             }) { IsBackground = true, Name = "First picture", Priority = ThreadPriority.BelowNormal }.Start();
+    }
+
+    protected virtual void WarmUp()
+    {
+        using var image = new Image<Rgba32>(64, 64);
+        using var stream = new MemoryStream();
+        image.Save(stream, new JpegEncoder { ColorType = JpegEncodingColor.YCbCrRatio444 });
+        for (int i = 0; i < 40; i++) // After some of them it is translated once more, better
+            DecodeJpeg(stream.GetBuffer(), (int)stream.Length, image.Width, image.Height, new uint[64 * 64]);
     }
 
     public void DecodeJpeg(byte[] jpeg, int length, int width, int height, Span<uint> target)

@@ -347,13 +347,15 @@ public sealed class HdVideoTests : IDisposable
                 File.WriteAllBytes(Path.Combine(MadeUpFolder, "Assets", name + ".hdv"), bytes);
     }
 
-    (HeadlessGame Game, SoundTestGame.FakeOutput Sound) Start(bool isHd = true)
+    (HeadlessGame Game, SoundTestGame.FakeOutput Sound) Start(bool isHd = true, PictureDecoder decoder = null, List<string> log = null)
     {
         HeadlessGame.Mods = ["Albion", MadeUp];
         HeadlessGame.Settings = new TestSettings { Text = $"{{ \"ConfigVersion\": 1, \"User.Gameplay.HdGraphics\": {(isHd ? "true" : "false")} }}" };
         var result = SoundTestGame.Start("Map.TorontoBegin 31 76");
         _games.Add(result.Item1);
-        result.Item1.Exchange.Attach(new HdGraphics()).Attach(new PictureDecoder());
+        result.Item1.Exchange.Attach(new HdGraphics());
+        if (log != null) result.Item1.Exchange.Attach(new LogListener(log));
+        result.Item1.Exchange.Attach(decoder ?? new PictureDecoder());
         result.Item1.Run(0.1f);
         Assert.Equal(isHd, result.Item1.Exchange.Resolve<IModApplier>().IsHd);
         return result;
@@ -616,7 +618,57 @@ public sealed class HdVideoTests : IDisposable
         var (game, _) = Start();
         var film = new Film(Intro, () => { }, MadeUpFilm);
         game.Exchange.Attach(film);
+        var log = new List<string>();
+        game.Exchange.Attach(new LogListener(log));
         for (int i = 0; i < 10; i++) { game.Run(0.1f); Assert.False(film.IsHd); }
+        Assert.Empty(game.Observer.Errors);
+        for (int i = 0; i < 2; i++) Assert.Null(game.Exchange.Resolve<IModApplier>().OpenHdVideo(Intro, new byte[32]));
+        Assert.Single(log, x => x.Contains("another edition", StringComparison.Ordinal)); // Told once, as it is no fault
+    }
+
+    sealed class LogListener : Api.Eventing.Component
+    {
+        public LogListener(List<string> log) => On<Api.Eventing.LogEvent>(e => log.Add($"{e.Severity}: {e.Message}"));
+    }
+
+    sealed class BrokenDecoder : PictureDecoder
+    {
+        protected override void WarmUp() => throw new InvalidOperationException("made up");
+    }
+
+    /// <summary>An exception on a thread of its own would end the whole program</summary>
+    [GameDataFact]
+    public void WithoutTheWarmUpTheGameGoesOn()
+    {
+        BuildMod();
+        var log = new List<string>();
+        var (game, _) = Start(decoder: new BrokenDecoder(), log: log);
+        for (int k = 0; k < 400 && !log.Exists(x => x.Contains("made up", StringComparison.Ordinal)); k++) { Thread.Sleep(5); Still(game); }
+        Assert.StartsWith("Warning", Assert.Single(log, x => x.Contains("made up", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
+    /// <summary>The same one again: it is in HD once more, and only once</summary>
+    [GameDataFact]
+    public void AFilmCanBeginAgain()
+    {
+        if (!File.Exists(Path.Combine(GameDataFactAttribute.BasePath, "ALBION", "CD", "VIDEO", "CREDITS.SMK"))) return;
+        VideoId id = Base.Video.Credits;
+        var original = HeadlessGame.LoadAssets().Resolve<IAssetManager>().LoadFilm(id);
+        var jpeg = Jpeg(original.Width, original.Height, 100);
+        BuildMod((id.Id, "a", Build(id.Id, original.Width, original.Height, original.FrameCount, original.Digest.ToArray(), 1, _ => jpeg)));
+        var (game, _) = Start();
+        var film = new Film(id, () => { });
+        for (int i = 0; i < 2; i++)
+        {
+            game.Exchange.Attach(film);
+            game.Run(0.1f);
+            for (int k = 0; k < 400 && !film.IsHd; k++) { Thread.Sleep(5); Still(game); }
+            Assert.True(film.IsHd);
+            Assert.Single(Pictures(game), x => x.Name.EndsWith("HD", StringComparison.Ordinal));
+            film.Remove();
+            Assert.False(film.IsHd);
+        }
+
         Assert.Empty(game.Observer.Errors);
     }
 

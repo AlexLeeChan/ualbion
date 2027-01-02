@@ -223,6 +223,13 @@ public class Film : GameComponent
     {
         _hd?.Dispose();
         _hd = null;
+        _isHdOpened = false;
+        if (_hdPicture != null)
+        {
+            RemoveChild(_hdPicture);
+            _hdPicture = null;
+        }
+
         if (_film == null)
             return;
 

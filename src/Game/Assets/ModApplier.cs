@@ -111,6 +111,7 @@ public class ModApplier : GameComponent, IModApplier
     readonly HashSet<AssetId> _damaged = []; // HD pictures that the original one stands in for, all that have been told
     readonly HashSet<AssetId> _damagedNow = []; // Those that nobody has tried again yet
     readonly ConcurrentQueue<string> _faults = new();
+    readonly HashSet<AssetId> _ofOthers = []; // HD films that don't belong to the originals in use, all that have been told
     IReadOnlyList<ModInfo> Mods(bool isHd) => isHd || !HasHd ? _mods.ModsInReverseDependencyOrder : _originalMods;
 
     public bool HasHd => _hdMods.Length > 0;
@@ -381,7 +382,7 @@ public class ModApplier : GameComponent, IModApplier
 
     public HdVideoFile OpenHdVideo(VideoId id, ReadOnlySpan<byte> digest)
     {
-        string fault = null;
+        string fault = null, other = null;
         foreach (var mod in _hdMods)
         {
             foreach (var node in mod.AssetConfig.GetAssetInfo(id)) // One for each edition
@@ -402,6 +403,8 @@ public class ModApplier : GameComponent, IModApplier
                         fault ??= $"({node.Filename}) is for number {file.Id}";
                     else if (file.Digest.AsSpan().SequenceEqual(digest))
                         return file;
+                    else
+                        other ??= node.Filename;
                 }
                 catch (Exception e) when (!CoreUtil.IsCriticalException(e))
                 {
@@ -414,6 +417,8 @@ public class ModApplier : GameComponent, IModApplier
 
         if (fault != null)
             NoteDamagedVideo(id, fault);
+        else if (other != null && _ofOthers.Add(id)) // No fault, for example the films in German
+            Info($"The HD film {(AssetId)id} ({other}) was made from another edition of the original. The pictures of the original are shown");
         return null;
     }
 
