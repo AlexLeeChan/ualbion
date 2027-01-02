@@ -127,6 +127,28 @@ public sealed class PicturesAhead(IModApplier mods, IFileSystem disk, IPathResol
         return result.Select(x => AssetId.FromUInt32(x.ToUInt32())).Where(x => !x.IsNone).ToList();
     }
 
+    /// <summary>For each map that this one leads to: the pictures that are there already get its colours</summary>
+    /// <param name="goesOn">There is still room, and the party hasn't gone on</param>
+    public Task Colour(MapId start, Func<bool> goesOn, CancellationToken token) => Task.Run(() => QuietWork.Do(true, () =>
+    {
+        var common = mods.LoadAsset(AssetId.From(Base.Palette.Common)) as AlbionPalette;
+        foreach (var next in Find(start).Next.Where(x => !x.IsNone && x != start))
+        {
+            if (common == null || mods.LoadAsset(next) is not MapData3D map || mods.LoadAsset(map.PaletteId) is not AlbionPalette palette)
+                continue;
+
+            palette.SetCommonPalette(common); // It is our own copy
+            var colours = new PictureColours(palette, next);
+            foreach (var id in Find(next).Pictures.Where(PictureColours.DependsOnMap))
+            {
+                token.ThrowIfCancellationRequested();
+                QuietWork.WaitWhilePaused(token);
+                if (!goesOn()) return;
+                if (mods.GetPicture(id, true)?.Asset is ITexture picture) colours.Of(picture);
+            }
+        }
+    }), token);
+
     /// <summary>The next pictures of the plan that nobody has yet, read by threads that leave the time to everybody else</summary>
     public Task<PicturesAheadBatch> Read(IEnumerator<(AssetId Id, bool IsNear)> plan, CancellationToken token) => Task.Run(async () =>
     {

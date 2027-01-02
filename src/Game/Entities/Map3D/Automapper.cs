@@ -265,9 +265,10 @@ public class Automapper : GameServiceComponent<IAutomapper>, IAutomapper
 
     void LoadFloors()
     {
+        var colours = ReadVar(V.User.Gameplay.HdMapColours) ? new PictureColours(Assets.LoadPalette(_map.PaletteId), _map.Id) : PictureColours.AsTheyAre;
         var palette = Assets.LoadPalette(_map.PaletteId).GetPaletteAtTime(0).ToArray();
         for (int i = 0; i < _map.Labyrinth.FloorAndCeilings.Count; i++)
-            if (_map.Labyrinth.FloorAndCeilings[i] is { } floor && Shrink(Assets.LoadTexture(floor.SpriteId), palette) is { } picture)
+            if (_map.Labyrinth.FloorAndCeilings[i] is { } floor && Shrink(colours.Of(Assets.LoadTexture(floor.SpriteId)), palette) is { } picture)
                 _floors[i + 1] = picture;
     }
 

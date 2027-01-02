@@ -178,7 +178,7 @@ public class MapRenderable3D : GameComponent
         if (TryResolve<IEtmManager>() is not { } etmManager || store.HasTilemap(KeyOf(!mods.IsHd)))
             return;
 
-        if (_properties.DayPalette == null)
+        if (_properties.TileCount == 0)
             LoadPalettes();
         _properties.IsHidden = true;
         store.AddTilemap(KeyOf(!mods.IsHd), Compose(etmManager, x => mods.IsInHd(x) ? mods.GetPicture(x, !mods.IsHd)?.Asset as ITexture : Assets.LoadTexture(x)), true);
@@ -186,8 +186,12 @@ public class MapRenderable3D : GameComponent
             store.AddTilemap(KeyOf(mods.IsHd), _tilemap, false); // It may have been there before the store
     }
 
-    IExtrudedTilemap Compose(IEtmManager etmManager, Func<AssetId, ITexture> load)
+    PictureColours Colours => ReadVar(V.User.Gameplay.HdMapColours) ? new(_properties.DayPalette, _logicalMap.Id) : PictureColours.AsTheyAre;
+
+    IExtrudedTilemap Compose(IEtmManager etmManager, Func<AssetId, ITexture> read)
     {
+        var colours = Colours;
+        ITexture load(AssetId id) => colours.Of(read(id)); // By night as well: what is lighter and darker in a picture doesn't depend on the hour
         var result = etmManager.CreateTilemap(_properties);
         for (int i = 0; i < _labyrinthData.FloorAndCeilings.Count; i++)
         {

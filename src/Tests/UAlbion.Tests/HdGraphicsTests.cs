@@ -1036,6 +1036,31 @@ public sealed class HdGraphicsTests : IDisposable
         Assert.DoesNotContain(PicturesOf(program), x => (int)x.GetType().GetField("Visit")!.GetValue(x)! < 0 && (bool)x.GetType().GetField("IsOnCard")!.GetValue(x)!);
     }
 
+    /// <summary>The memory is only asked for by the thread of the game, which is the only one that changes what is kept. Found by chance before: "Collection was modified"</summary>
+    [HdFact]
+    public void OnlyTheGameAsksForTheMemory()
+    {
+        HeadlessGame.IsReadingAhead = true;
+        var others = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        int game = Environment.CurrentManagedThreadId;
+        PictureStore.MemoryOfProgram = () =>
+        {
+            if (Environment.CurrentManagedThreadId != game) others.Enqueue(Environment.StackTrace);
+            return 500L << 20;
+        };
+        var program = new Program(HdMods, true, "Map.Jirinaar 45 54", 100000);
+        foreach (var map in new[] { "Kenget", "HunterClanCellar", "Jirinaar" }) // They lead to other maps in 3D
+        {
+            program.Do($"load_map Map.{map}");
+            var work = typeof(PictureStore).GetField("_isColouredAhead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            WaitUntil(program, () => (bool)work.GetValue(program.Store)!, "the colours ahead");
+            for (int i = 0; i < 60; i++) { program.Game.Frame(); Thread.Sleep(5); }
+        }
+
+        Assert.True(others.IsEmpty, $"{others.Count} times, e.g. {others.FirstOrDefault()}");
+        Assert.Empty(program.Game.Game.Observer.Errors);
+    }
+
     static long BytesOf(Program program)
     {
         return PicturesOf(program).Sum(x => (long)x.GetType().GetField("Bytes")!.GetValue(x)!);
@@ -1759,6 +1784,30 @@ public sealed class HdGraphicsTests : IDisposable
         var needed = town.Where(x => x.Type is AssetType.Wall or AssetType.WallOverlay or AssetType.Floor or AssetType.Object3D).ToList();
         Assert.True(needed.Count > 20);
         Assert.True(IsRead(program, needed));
+    }
+
+    /// <summary>The party is already on the next map while the colours of the last one are still being prepared. If that goes wrong then, it is told all the same, once</summary>
+    [HdTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatGoesWrongWithTheColoursOfTheLastMapIsTold(bool isNextMap)
+    {
+        var program = new Program(HdMods, true, memory: 0);
+        var field = typeof(PictureStore).GetField("_colouring", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var assets = program.Game.Exchange.Resolve<IAssetManager>();
+        var read = OfMap(program, Base.Map.DeviceMaker3D3).Select(x => assets.LoadTexture(x)).ToList(); // Without the colours of that map, and some were painted with other palettes
+        var last = new System.Threading.Tasks.TaskCompletionSource();
+        field.SetValue(program.Store, last.Task);
+        if (isNextMap)
+            program.Game.Exchange.Resolve<IPictureStore>().Fetch((UAlbion.Formats.Assets.Maps.BaseMapData)assets.LoadMap(Base.Map.DeviceMaker3D3));
+        else
+            typeof(PictureStore).GetMethod("StopReading", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(program.Store, null);
+        Assert.NotSame(last.Task, field.GetValue(program.Store));
+        Assert.Empty(program.Game.Game.Observer.Errors);
+        last.SetException(new InvalidOperationException("No colours"));
+        for (int i = 0; i < 400 && program.Game.Game.Observer.Errors.Count == 0; i++) Thread.Sleep(5);
+        Assert.Contains("No colours", Assert.Single(program.Game.Game.Observer.Errors), StringComparison.Ordinal);
+        GC.KeepAlive(read);
     }
 
     /// <summary>And the map asks for that. Otherwise the thread of the game would read them alone, one after the other</summary>

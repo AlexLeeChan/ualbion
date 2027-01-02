@@ -57,7 +57,7 @@ public sealed class HdGraphics : GameComponent
             _sign.Show(null);
         }
 
-        // The intro and the credits have no other pictures, and would only stumble
+        // The intro and the credits change their own pictures at once, see Film. They would only stumble over all the others
         if (TryResolve<IModApplier>() is not { HasHd: true } mods || TryResolve<IVideoManager>()?.IsFilmRunning == true)
             return;
 

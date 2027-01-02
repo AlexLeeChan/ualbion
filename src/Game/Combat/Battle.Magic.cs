@@ -74,7 +74,7 @@ public partial class Battle
             Change(caster, x => x.Combat.LifePoints.Current = (ushort)Math.Max(0, x.Combat.LifePoints.Current - price));
         else if (price > 0)
         {
-            LoseLife(caster, price);
+            Raise(new PayWithLifeEvent(caster.MemberId, (ushort)Math.Clamp(price, 0, ushort.MaxValue)));
             if (LifePoints(caster) == 0) // Told at once, as the spell may wake him up again. For the scripts nobody has struck him down
                 Say(Base.SystemText.Condition_XIsUnconscious, subject: caster);
             Say(Base.SystemText.Magic_XUsedLifePointsForMagic, subject: caster);

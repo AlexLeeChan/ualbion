@@ -22,5 +22,6 @@
     <Compile Include="..\UAlbion.Game.Tests\MockGameFactory.cs" Link="MockGameFactory.cs" />
     <Compile Include="..\UAlbion.Game.Tests\MockSpriteBatch.cs" Link="MockSpriteBatch.cs" />
     <Compile Include="..\UAlbion.Game.Tests\MockCursorManager.cs" Link="MockCursorManager.cs" />
+    <Compile Include="..\UAlbion.Game.Tests\MockModApplier.cs" Link="MockModApplier.cs" />
   </ItemGroup>
 </Project>

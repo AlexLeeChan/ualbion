@@ -175,10 +175,11 @@ public partial class Battle
             return goOn;
         }
 
+        bool isProtected = IsProtected(victim); // God mode takes this blow away
         Damage(victim, damage);
         await Settle();
         if (!attacker.IsParty)
-            SpecialAttack(attacker, victim);
+            SpecialAttack(attacker, victim, isProtected);
 
         return goOn && !victim.IsGone;
     }
@@ -225,7 +226,7 @@ public partial class Battle
     const int ChanceOfSpecialAttack = 10;
 
     /// <summary>What some monsters do to their victims on top of the damage</summary>
-    void SpecialAttack(Combatant monster, Combatant victim)
+    void SpecialAttack(Combatant monster, Combatant victim, bool isProtected)
     {
         PlayerCondition[] effects = monster.Sheet.UnkownC switch
         {
@@ -238,12 +239,12 @@ public partial class Battle
         if (effects.Length > 0 && Random.Probe(ChanceOfSpecialAttack, 100))
             SetCondition(victim, effects[effects.Length == 1 ? 0 : Random.Generate(effects.Length)]);
 
-        // The last enemy can't be beaten, it gives up when only a few are left standing (see CombatFormulas)
+        // The last enemy can't be beaten, it gives up when only a few are left standing (see CombatFormulas). With god mode nobody ever falls, so the first blow has to do
         if (monster.Sheet.UnkownC == AiTactic)
         {
             var members = Resolve<State.IParty>().StatusBarOrder;
             int conscious = members.Count(x => (x.Effective.Combat.Conditions & PlayerConditions.Unconscious) == 0);
-            _surrendered |= CombatFormulas.ShouldRequestSurrender(members.Count, conscious);
+            _surrendered |= isProtected || CombatFormulas.ShouldRequestSurrender(members.Count, conscious);
         }
     }
 }

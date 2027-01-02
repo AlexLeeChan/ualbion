@@ -66,9 +66,11 @@ public partial class Battle
     }
 
     // Playthrough Test Cockpit toggles: GodMode = party members take no damage; OneShotKill = monsters die in one hit.
+    // That nobody of the party is harmed is decided in GameState.Apply. Here it is only asked so that nothing is told or shown that doesn't happen
+    bool IsProtected(Combatant x) => x.IsParty && ReadVar(V.User.Debug.GodMode);
     int ApplyDebugDamageOverride(Combatant victim, int amount)
         => victim.IsParty
-            ? ReadVar(V.User.Debug.GodMode) ? 0 : amount
+            ? IsProtected(victim) ? 0 : amount
             : ReadVar(V.User.Debug.OneShotKill) ? Math.Max(amount, LifePoints(victim)) : amount;
 
     /// <summary>Take life points away without any fuss</summary>
@@ -128,7 +130,7 @@ public partial class Battle
     /// <summary>A spell has left nothing of him. Only his things are still there.</summary>
     void Destroy(Combatant victim)
     {
-        if (victim.IsGone)
+        if (victim.IsGone || IsProtected(victim))
             return;
 
         int tile = victim.Tile;
@@ -166,7 +168,7 @@ public partial class Battle
     /// <summary>The conditions of the party are announced, a monster just has them.</summary>
     void SetCondition(Combatant x, PlayerCondition condition)
     {
-        if ((Conditions(x) & condition.ToFlag()) != 0)
+        if ((Conditions(x) & condition.ToFlag()) != 0 || IsProtected(x))
             return;
 
         if (x.IsParty)

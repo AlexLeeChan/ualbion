@@ -4,6 +4,7 @@ using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets;
 using UAlbion.Formats.Assets.Smacker;
 using UAlbion.Formats.Config;
@@ -33,6 +34,9 @@ public class Film : GameComponent
     SimpleTexture<uint> _texture;
     Sprite _picture;
     PictureSides _sides;
+    HdVideo _hd;
+    Sprite _hdPicture;
+    bool _isHdOpened;
     ISoundOutput _output;
     ISoundChannel _sound;
     bool _wasPaused;
@@ -52,6 +56,9 @@ public class Film : GameComponent
 
     /// <summary>The number of the picture that can be seen</summary>
     public int Frame => _player?.Frame ?? -1;
+
+    /// <summary>The HD pictures are seen now</summary>
+    public bool IsHd => _hdPicture?.IsActive == true;
 
     protected override void Subscribed()
     {
@@ -91,8 +98,8 @@ public class Film : GameComponent
         return new SimpleTexture<uint>(_id, $"V:{_id}:{width}", width, height, [new Region(Vector2.Zero, size, size, 0)]);
     }
 
-    static Sprite BuildSprite(ITexture texture, DrawLayer layer) =>
-        new(SpriteId.None, layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => texture);
+    static Sprite BuildSprite(ITexture texture, DrawLayer layer, SpriteSampler sampler = SpriteSampler.Point) =>
+        new(SpriteId.None, layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => texture) { Sampler = sampler };
 
     /// <summary>As large as the window allows, with the proportions of the screen of the game</summary>
     void Place()
@@ -101,8 +108,13 @@ public class Film : GameComponent
             return;
 
         var (position, size) = GetPlace(window.Size, new Vector2(_film.Width, _film.Height));
-        _picture.Position = new Vector3(2 * position.X / window.Size.X - 1, 1 - 2 * position.Y / window.Size.Y, 0);
-        _picture.Size = new Vector2(2 * size.X / window.Size.X, -2 * size.Y / window.Size.Y);
+        foreach (var picture in new[] { _picture, _hdPicture })
+        {
+            if (picture == null) continue;
+            picture.Position = new Vector3(2 * position.X / window.Size.X - 1, 1 - 2 * position.Y / window.Size.Y, 0);
+            picture.Size = new Vector2(2 * size.X / window.Size.X, -2 * size.Y / window.Size.Y);
+        }
+
         _sides.Place(new Vector2(_picture.Position.X, _picture.Position.Y), _picture.Size);
     }
 
@@ -154,12 +166,41 @@ public class Film : GameComponent
         while (_player.Frame < _elapsed / _film.FrameSeconds - 1 && _player.NextFrame())
             isNew = true;
 
-        if (!isNew)
+        if (isNew)
+        {
+            var target = _texture.GetMutableLayerBuffer(0).Buffer;
+            for (int i = 0; i < target.Length; i++)
+                target[i] = _player.Palette[_player.Pixels[i]];
+        }
+
+        if (_player.Frame >= 0)
+            ShowHd();
+    }
+
+    /// <summary>As the player wishes it now. The switch itself waits for the end of the film, the other pictures of the game have time until then</summary>
+    void ShowHd()
+    {
+        var mods = TryResolve<IModApplier>();
+        bool isWanted = mods?.HasHd == true && ReadVar(V.User.Gameplay.HdGraphics);
+        bool isFirst = isWanted && !_isHdOpened;
+        if (isFirst)
+        {
+            _isHdOpened = true;
+            _hd = HdVideo.Open(mods, TryResolve<IPictureDecoder>(), _id, _film.Digest, _film.Width, _film.Height, _film.FrameCount, false);
+            if (_hd != null)
+            {
+                _hd.Crop(new Rectangle(0, 0, _film.Width, _film.Height));
+                _hdPicture = AttachChild(BuildSprite(_hd.Texture, DrawLayer.InterfaceOverlay + 0x11, SpriteSampler.TriLinear));
+                Place();
+            }
+        }
+
+        if (_hd == null)
             return;
 
-        var target = _texture.GetMutableLayerBuffer(0).Buffer;
-        for (int i = 0; i < target.Length; i++)
-            target[i] = _player.Palette[_player.Pixels[i]];
+        // Only at the beginning, later the original is there to be seen
+        bool isShown = isWanted && _hd.Show(_player.Frame, default, isFirst && _player.Frame == 0 ? TimeSpan.FromSeconds(_film.FrameSeconds) : default);
+        (_hdPicture.IsActive, _picture.IsActive) = (isShown, !isShown);
     }
 
     public static ISample BuildSound(SmackerFile film)
@@ -180,6 +221,15 @@ public class Film : GameComponent
 
     protected override void Unsubscribed()
     {
+        _hd?.Dispose();
+        _hd = null;
+        _isHdOpened = false;
+        if (_hdPicture != null)
+        {
+            RemoveChild(_hdPicture);
+            _hdPicture = null;
+        }
+
         if (_film == null)
             return;
 

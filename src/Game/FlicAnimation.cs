@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using UAlbion.Api.Visual;
 using UAlbion.Core;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
+using UAlbion.Formats;
 using UAlbion.Formats.Assets.Flic;
 using UAlbion.Formats.Ids;
 using UAlbion.Formats.ScriptEvents;
@@ -29,6 +31,14 @@ public class FlicAnimation : GameComponent
     FlicPlayer _player;
     Rectangle _visible; // Within the animation
     SimpleTexture<byte> _texture;
+    ScreenPicture _picture;
+    ScreenPicture _hdPicture;
+    HdVideo _hd;
+    bool _isHdOpened;
+    byte[] _digest; // Of the original
+    int _countOfAnswer;
+    bool _isAsInFirstRound;
+    readonly List<int> _firstRound = []; // A number for the points of each picture
     PaletteId _previousPalette;
     bool _isPaletteChanged;
     int _left;
@@ -46,12 +56,16 @@ public class FlicAnimation : GameComponent
         _changesColours = changesColours;
         _isInFrontOfBlack = isInFrontOfBlack;
         On<EngineUpdateEvent>(e => Update(e.DeltaSeconds));
+        On<PicturesChangedEvent>(_ => ShowHd());
         On<SkipFilmEvent>(_ => SkipToEnd()); // In the original only that of the defeat can be ended
     }
 
     public int FrameCount => _player?.FrameCount ?? 0;
     public int Height => _player?.Height ?? 0;
     public int FramesShown => _player?.Count ?? 0;
+
+    /// <summary>The HD pictures are seen now</summary>
+    public bool IsHd => _hdPicture?.IsActive == true;
 
     protected override void Subscribed()
     {
@@ -69,11 +83,15 @@ public class FlicAnimation : GameComponent
         _visible = new Rectangle(left, top, width, height);
         var size = new Vector2(width, height);
         _texture = new SimpleTexture<byte>(_id, $"V:{_id}", width, height, [new Region(Vector2.Zero, size, size, 0)]);
-        AttachChild(new ScreenPicture(
-            new Sprite(SpriteId.None, _layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => _texture),
-            new Rectangle(_x + left, _y + top, width, height),
-            _isInFrontOfBlack && width >= _area.Width));
+        _picture = AttachChild(BuildPicture(_texture, SpriteSampler.Point));
+        _digest = flic.Digest;
+        OpenHd(_digest); // Now, so the first one may be ready when it is told to play
     }
+
+    ScreenPicture BuildPicture(ITexture texture, SpriteSampler sampler) => new(
+        new Sprite(SpriteId.None, _layer, SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest, SpriteFlags.TopLeft, _ => texture) { Sampler = sampler },
+        new Rectangle(_x + _visible.X, _y + _visible.Y, _visible.Width, _visible.Height),
+        _isInFrontOfBlack && _visible.Width >= _area.Width);
 
     /// <summary>Shows the next pictures, each for its time. The continuation is always called, also when the animation disappears before</summary>
     public void Play(int frames, Action continuation)
@@ -95,7 +113,10 @@ public class FlicAnimation : GameComponent
     void Update(float seconds)
     {
         if (_left == 0)
+        {
+            ShowHd(); // It may have been too late for the last one
             return;
+        }
 
         _elapsed = Math.Min(_elapsed + seconds, LongestPause);
         while (_left > 0 && _elapsed >= _player.FrameSeconds)
@@ -104,6 +125,8 @@ public class FlicAnimation : GameComponent
             if (--_left > 0) NextFrame();
             else Finish();
         }
+
+        ShowHd();
     }
 
     /// <summary>The script goes on with the last picture. The colours come with the first one, in all of them. Whoever waits is told as always</summary>
@@ -113,8 +136,8 @@ public class FlicAnimation : GameComponent
             return;
 
         for (; _left > 1; _left--)
-            _player.NextFrame();
-        Draw();
+            Advance();
+        Draw(true);
         Finish();
     }
 
@@ -132,13 +155,76 @@ public class FlicAnimation : GameComponent
 
     void NextFrame()
     {
-        _player.NextFrame();
+        Advance();
         if (_player.PaletteChanged && _changesColours)
             UpdatePalette();
         Draw();
     }
 
-    void Draw()
+    void Advance()
+    {
+        _player.NextFrame();
+        if (_player.Count > _player.FrameCount)
+            return;
+
+        var hash = new HashCode();
+        hash.AddBytes(_player.Pixels);
+        _firstRound.Add(hash.ToHashCode());
+    }
+
+    /// <summary>Where the last picture leads back to the first one some points stay different. There are no HD pictures of those, only of the first round</summary>
+    bool IsAsInFirstRound(int picture)
+    {
+        if (_player.Count <= _player.FrameCount)
+            return true;
+
+        if (_countOfAnswer == _player.Count)
+            return _isAsInFirstRound;
+
+        var hash = new HashCode();
+        hash.AddBytes(_player.Pixels);
+        (_countOfAnswer, _isAsInFirstRound) = (_player.Count, hash.ToHashCode() == _firstRound[picture]);
+        return _isAsInFirstRound;
+    }
+
+    void OpenHd(byte[] digest)
+    {
+        if (_isHdOpened || _texture == null || TryResolve<IModApplier>() is not { IsHd: true } mods)
+            return;
+
+        _isHdOpened = true;
+        _hd = HdVideo.Open(mods, TryResolve<IPictureDecoder>(), _id, digest, _player.Width, _player.Height, _player.FrameCount, true);
+        if (_hd == null)
+            return;
+
+        _hd.Crop(_visible);
+        _hdPicture = BuildPicture(_hd.Texture, SpriteSampler.TriLinear);
+        _hdPicture.IsActive = false;
+        AttachChild(_hdPicture);
+    }
+
+    /// <summary>The original goes on below, for the time, the colours of the map and the points where there is nothing</summary>
+    void ShowHd(bool mayWait = false)
+    {
+        if (_player == null || _player.Count == 0 || _texture == null)
+            return;
+
+        OpenHd(_digest);
+        if (_hd == null)
+            return;
+
+        bool isShown = false;
+        int picture = (_player.Count - 1) % _player.FrameCount;
+        if (TryResolve<IModApplier>()?.IsHd == true)
+        {
+            if (IsAsInFirstRound(picture)) isShown = _hd.Show(picture, _player.Pixels, mayWait ? TimeSpan.FromSeconds(_player.FrameSeconds) : default);
+            else _hd.Skip(picture);
+        }
+
+        (_hdPicture.IsActive, _picture.IsActive) = (isShown, !isShown);
+    }
+
+    void Draw(bool isJump = false)
     {
         if (_texture == null)
             return;
@@ -146,6 +232,8 @@ public class FlicAnimation : GameComponent
         var target = _texture.GetMutableLayerBuffer(0).Buffer;
         for (int y = 0; y < _visible.Height; y++)
             _player.Pixels.AsSpan((_visible.Y + y) * _player.Width + _visible.X, _visible.Width).CopyTo(target[(y * _visible.Width)..]);
+
+        ShowHd(_player.Count == 1 || isJump); // Otherwise the ones ahead are there, or the last one is good enough for a moment
     }
 
     void UpdatePalette()
@@ -171,6 +259,16 @@ public class FlicAnimation : GameComponent
             Raise(new LoadPaletteEvent(_previousPalette));
 
         _isPaletteChanged = false;
+        _hd?.Dispose();
+        _hd = null;
+        _isHdOpened = false;
+        if (_hdPicture != null)
+        {
+            RemoveChild(_hdPicture);
+            _hdPicture = null;
+            _picture.IsActive = true;
+        }
+
         Finish();
     }
 }

@@ -82,9 +82,9 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
     const int Morning = 4;
 
     /// <summary>Four landscapes have a picture with colours of its own for the night (Enter_Combat). The others look as by day</summary>
-    SpriteId AtNight(SpriteId background)
+    public static SpriteId AtHour(SpriteId background, int? hour)
     {
-        if (TryResolve<IGameState>()?.Time.Hour is not { } hour || hour is >= Morning and < Evening)
+        if (hour is null or >= Morning and < Evening)
             return background;
 
         (Base.CombatBackground Day, Base.CombatBackground Night)[] pictures =
@@ -128,7 +128,7 @@ public class CombatManager : GameServiceComponent<ICombatManager>, ICombatManage
         if (backgroundId.IsNone)
             backgroundId = (SpriteId)(CombatBackgroundId)Base.CombatBackground.Dungeon;
 
-        backgroundId = AtNight(backgroundId);
+        backgroundId = AtHour(backgroundId, TryResolve<IGameState>()?.Time.Hour);
         Raise(new PushSceneEvent(SceneId.Combat));
 
         // Combat music (docs/re/RE_COMBATAUDIO.md, fcn.0004ac00): entry stops music AND the ambient

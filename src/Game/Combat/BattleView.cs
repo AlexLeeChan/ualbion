@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using UAlbion.Api;
 using UAlbion.Api.Visual;
 using UAlbion.Core.Events;
 using UAlbion.Core.Visual;
@@ -375,6 +376,12 @@ public partial class BattleView : GameComponent
             mob.Sprite.Remove();
     }
 
+    ITexture LoadMonster(IAssetId id)
+    {
+        var picture = Assets.LoadTexture(id);
+        return ReadVar(V.User.Gameplay.HdMapColours) ? new PictureColours(TryResolve<IPaletteManager>()?.Day, MapId.None).Of(picture) : picture;
+    }
+
     Mob BuildMob(ICombatParticipant occupant, int tile, int row)
     {
         // Render class (MONCHAR +0x0D): class 2 (ghostly) draws translucent
@@ -392,7 +399,8 @@ public partial class BattleView : GameComponent
                 occupant.Effective.CombatGfx,
                 RowLayer(row), // above the backdrop+shadows, below the UI; back rows draw first
                 SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-                bodyFlags)),
+                bodyFlags,
+                LoadMonster)),
             // The ground shadow: the odd physical frame is the mask, drawn in the
             // original's pass 1 (under every body sprite) centred on the feet
             // (anchor 50,50). Deliberate deviation (ledger §8): drawn as a
@@ -404,7 +412,8 @@ public partial class BattleView : GameComponent
                 occupant.Effective.CombatGfx,
                 ShadowLayer,
                 SpriteKeyFlags.NoTransform | SpriteKeyFlags.NoDepthTest,
-                (SpriteFlags.LeftAligned | SpriteFlags.DropShadow).SetOpacity(0.5f))),
+                (SpriteFlags.LeftAligned | SpriteFlags.DropShadow).SetOpacity(0.5f),
+                LoadMonster)),
             RenderClass = renderClass
         };
 

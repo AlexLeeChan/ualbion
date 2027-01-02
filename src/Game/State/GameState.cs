@@ -213,6 +213,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             OnDataChange(e);
             return e.ChangeProperty == ChangeProperty.Experience ? CheckLevels() : AlbionTask.CompletedTask;
         });
+        On<PayWithLifeEvent>(e => OnDataChange(new DataChangeEvent(e.MemberId, ChangeProperty.Health, NumericOperation.SubtractAmount, e.Amount), true));
         On<ChangeStatusEvent>(OnDataChange);
         OnAsync<ChangeItemEvent>(e =>
         {
@@ -286,6 +287,11 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             _ => []
         };
 
+    /// <summary>
+    /// The only trap of the game that isn't one: in a scene in the fourth part of the Drinno somebody is struck down by it, and what is said afterwards is about that
+    /// </summary>
+    internal static bool IsScene(MapId map, TrapEvent e) => map == Base.Map.Drinno4 && e is { Target: TrapTarget.Member, MemberNumber: 3, Damage: 1000 };
+
     // Everyone the trap is meant for tries his luck, those who fail get the condition and the damage.
     // The result for the following events is whether the trap found a victim at all, lucky or not.
     async AlbionTask OnTrap(TrapEvent e)
@@ -298,6 +304,7 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return;
 
         var rng = Resolve<IRandom>();
+        bool isMeant = IsScene(_game.MapId, e);
         var ids = _party.StatusBarOrder.Select(x => x.Id).ToList();
         foreach (var id in GetTrapTargets(e, ids, _party.Leader.Id).ToList())
         {
@@ -326,13 +333,13 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             // Note: Raise doesn't reach our own handlers, so these have to be called directly
             var target = (TargetId)id;
             if (e.Condition <= (byte)PlayerCondition.Irritated)
-                OnDataChange(new ChangeStatusEvent(target, (PlayerCondition)e.Condition, NumericOperation.SetToMaximum));
+                OnDataChange(new ChangeStatusEvent(target, (PlayerCondition)e.Condition, NumericOperation.SetToMaximum), isMeant);
 
             if (e.Damage > 0)
             {
                 int damage = UAlbion.Game.Combat.DamageCalculator.VaryDamage(e.Damage, rng.Generate(51));
                 if (damage > 0)
-                    OnDataChange(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)Math.Min(ushort.MaxValue, damage)));
+                    OnDataChange(new DataChangeEvent(target, ChangeProperty.Health, NumericOperation.SubtractAmount, (ushort)Math.Min(ushort.MaxValue, damage)), isMeant);
             }
 
             // Changing the data clears the result
@@ -569,12 +576,16 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
         }
     }
 
-    void OnDataChange(IDataChangeEvent e)
+    void OnDataChange(IDataChangeEvent e) => OnDataChange(e, false);
+
+    /// <param name="e">What happens to whom</param>
+    /// <param name="isMeant">Also with god mode: a price, or a scene that needs it</param>
+    void OnDataChange(IDataChangeEvent e, bool isMeant)
     {
         if (e.Target == Base.Target.Everyone)
         {
             foreach (var member in _party.StatusBarOrder.Select(x => _game.Sheets[x.Id.ToSheet()]).ToList())
-                Apply(e, member);
+                Apply(e, member, null, isMeant);
             return;
         }
 
@@ -587,18 +598,18 @@ public class GameState : GameServiceComponent<IGameState>, IGameState
             return;
         }
 
-        Apply(e, target);
+        Apply(e, target, null, isMeant);
     }
 
     // Everything that happens to somebody of the party can be seen: the points in a number on his portrait, a new condition
-    // as a text
-    void Apply(IDataChangeEvent e, CharacterSheet sheet, int? number = null)
+    // as a text. The only place where anybody of the party loses life or gets a condition, in fights as well: so god mode is decided here
+    void Apply(IDataChangeEvent e, CharacterSheet sheet, int? number = null, bool isMeant = false)
     {
         int life = sheet.Combat.LifePoints.Current;
         var conditions = sheet.Combat.Conditions;
-        _sheetApplier.Apply(e, sheet);
-
         var member = _party?.StatusBarOrder.FirstOrDefault(x => x.Id.ToSheet() == sheet.Id);
+        _sheetApplier.Apply(e, sheet, member != null && !isMeant && ReadVar(V.User.Debug.GodMode));
+
         if (member == null)
             return;
 

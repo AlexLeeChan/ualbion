@@ -44,6 +44,9 @@ public class FlicFile
             Chunks.Add(FlicChunk.Load(s, Width, Height));
     }
 
+    /// <summary>SHA-256 of the whole entry in the library. Null if it is from somewhere else</summary>
+    public byte[] Digest { get; init; }
+
     public uint Size { get; } // Size of FLIC including this header
     public FlicHeaderType Type { get; } // File type 0xAF11, 0xAF12, 0xAF30, 0xAF44, ...
     public ushort Frames { get; } // Number of frames in first segment

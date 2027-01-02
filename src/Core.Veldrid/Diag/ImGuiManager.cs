@@ -6,9 +6,11 @@ using System.Threading;
 using ImGuiNET;
 using UAlbion.Api.Eventing;
 using UAlbion.Api.Settings;
+using UAlbion.Core.Events;
 using UAlbion.Core.Veldrid.Events;
 using UAlbion.Core.Veldrid.Reflection;
 using Veldrid;
+using Veldrid.Sdl2;
 
 namespace UAlbion.Core.Veldrid.Diag;
 
@@ -29,8 +31,27 @@ public class ImGuiManager : ServiceComponent<IImGuiManager>, IImGuiManager
         On<InputEvent>(OnInput);
     }
 
+    /// <summary>
+    /// F1 has brought these windows, and it always takes them away again. The keys only reach the game through its own window: without one, or while somebody types into another,
+    /// nobody would get out of here
+    /// </summary>
+    static bool IsWayBack(InputEvent e)
+    {
+        if (e.Snapshot?.KeyEvents is { } keys)
+            foreach (var key in keys)
+                if (key is { Down: true, Repeat: false, Physical: Key.F1 })
+                    return true;
+        return false;
+    }
+
     void OnInput(InputEvent e)
     {
+        if (IsWayBack(e))
+        {
+            Raise(new ToggleDiagnosticsEvent());
+            return; // Otherwise the window of the game gets the key as well, and the windows would stay
+        }
+
         if (!_renderer.IsReady)
             return;
 
